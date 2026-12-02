@@ -1,0 +1,4438 @@
+openapi: 3.0.3
+info:
+  title: Alfa Calix Universal POS API
+  version: 0.1.0
+paths:
+  /api/v1/audit-events:
+    get:
+      operationId: api_v1_audit_events_list
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAuditEventList'
+          description: ''
+  /api/v1/audit-events/{id}:
+    get:
+      operationId: api_v1_audit_events_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this audit event.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEvent'
+          description: ''
+  /api/v1/auth/login:
+    post:
+      operationId: api_v1_auth_login_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+          description: ''
+  /api/v1/auth/logout:
+    post:
+      operationId: api_v1_auth_logout_create
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/me:
+    get:
+      operationId: api_v1_auth_me_retrieve
+      description: 'Who am I: user, business, device and effective permissions (for
+        UI gating only).'
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: ''
+  /api/v1/auth/refresh:
+    post:
+      operationId: api_v1_auth_refresh_create
+      description: |-
+        Not wrapped in the request transaction: a detected token reuse must commit the
+        session revocation even though the response is an error (see services.refresh).
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+          description: ''
+  /api/v1/auth/signup:
+    post:
+      operationId: api_v1_auth_signup_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupResponse'
+          description: ''
+  /api/v1/branches:
+    get:
+      operationId: api_v1_branches_list
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedBranchList'
+          description: ''
+    post:
+      operationId: api_v1_branches_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+          description: ''
+  /api/v1/branches/{id}:
+    get:
+      operationId: api_v1_branches_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this branch.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+          description: ''
+    patch:
+      operationId: api_v1_branches_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this branch.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedBranchRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+          description: ''
+  /api/v1/categories:
+    get:
+      operationId: api_v1_categories_list
+      description: Product categories (one level, step 3.2). Archive with is_active=false;
+        never deleted.
+      parameters:
+      - in: query
+        name: active
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCategoryList'
+          description: ''
+    post:
+      operationId: api_v1_categories_create
+      description: Product categories (one level, step 3.2). Archive with is_active=false;
+        never deleted.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+  /api/v1/categories/{id}:
+    get:
+      operationId: api_v1_categories_retrieve
+      description: Product categories (one level, step 3.2). Archive with is_active=false;
+        never deleted.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this category.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+    patch:
+      operationId: api_v1_categories_partial_update
+      description: Product categories (one level, step 3.2). Archive with is_active=false;
+        never deleted.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this category.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCategoryRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+  /api/v1/conflicts:
+    get:
+      operationId: api_v1_conflicts_list
+      description: Items needing a manager's attention, raised when a synced sale
+        broke a rule.
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: severity
+        schema:
+          type: string
+          enum:
+          - high
+          - info
+          - warning
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - dismissed
+          - open
+          - resolved
+      - in: query
+        name: type
+        schema:
+          type: string
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedConflictList'
+          description: ''
+  /api/v1/conflicts/{id}:
+    get:
+      operationId: api_v1_conflicts_retrieve
+      description: Items needing a manager's attention, raised when a synced sale
+        broke a rule.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this conflict record.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conflict'
+          description: ''
+  /api/v1/conflicts/{id}/close:
+    post:
+      operationId: api_v1_conflicts_close_create
+      description: Items needing a manager's attention, raised when a synced sale
+        broke a rule.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this conflict record.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CloseConflictRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conflict'
+          description: ''
+  /api/v1/customers:
+    get:
+      operationId: api_v1_customers_list
+      description: |-
+        Customers and what they owe (step 3.3). Customers are created and payments recorded
+        through sync push, so they work offline; details are edited here, online.
+      parameters:
+      - in: query
+        name: active
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - in: query
+        name: owing
+        schema:
+          type: boolean
+        description: Only customers who owe something
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Name contains, or phone digits
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCustomerList'
+          description: ''
+  /api/v1/customers/{id}:
+    get:
+      operationId: api_v1_customers_retrieve
+      description: |-
+        Customers and what they owe (step 3.3). Customers are created and payments recorded
+        through sync push, so they work offline; details are edited here, online.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this customer.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+          description: ''
+    patch:
+      operationId: api_v1_customers_partial_update
+      description: |-
+        Customers and what they owe (step 3.3). Customers are created and payments recorded
+        through sync push, so they work offline; details are edited here, online.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this customer.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCustomerUpdateRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+          description: ''
+  /api/v1/customers/{id}/statement:
+    get:
+      operationId: api_v1_customers_statement_retrieve
+      description: The customer's most recent ledger entries, newest first (up to
+        200).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this customer.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Statement'
+          description: ''
+  /api/v1/data-export:
+    get:
+      operationId: api_v1_data_export_retrieve
+      description: |-
+        Download all of the business's data as a migration package (step 3.7): one file per
+        kind of record, a manifest with counts, checksums and totals, and the result of the
+        package's own validation. Built while you wait; very large businesses get a background
+        export in Phase 9.
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/devices:
+    get:
+      operationId: api_v1_devices_list
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedDeviceList'
+          description: ''
+  /api/v1/devices/{id}:
+    get:
+      operationId: api_v1_devices_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this device.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+          description: ''
+  /api/v1/devices/{id}/revoke:
+    post:
+      operationId: api_v1_devices_revoke_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this device.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+          description: ''
+  /api/v1/devices/current/register:
+    post:
+      operationId: api_v1_devices_current_register_create
+      description: |-
+        Use the device making this request as the till for a register. The member must be
+        allowed to sell at that register.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignRegisterRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+          description: ''
+  /api/v1/expense-categories:
+    get:
+      operationId: api_v1_expense_categories_list
+      description: |-
+        Expense categories (step 3.4). Archive with is_active=false; never deleted. Devices
+        receive them through sync pull, so recording an expense works offline.
+      parameters:
+      - in: query
+        name: active
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedExpenseCategoryList'
+          description: ''
+    post:
+      operationId: api_v1_expense_categories_create
+      description: |-
+        Expense categories (step 3.4). Archive with is_active=false; never deleted. Devices
+        receive them through sync pull, so recording an expense works offline.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExpenseCategoryRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpenseCategory'
+          description: ''
+  /api/v1/expense-categories/{id}:
+    get:
+      operationId: api_v1_expense_categories_retrieve
+      description: |-
+        Expense categories (step 3.4). Archive with is_active=false; never deleted. Devices
+        receive them through sync pull, so recording an expense works offline.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this expense category.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpenseCategory'
+          description: ''
+    patch:
+      operationId: api_v1_expense_categories_partial_update
+      description: |-
+        Expense categories (step 3.4). Archive with is_active=false; never deleted. Devices
+        receive them through sync pull, so recording an expense works offline.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this expense category.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedExpenseCategoryRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpenseCategory'
+          description: ''
+  /api/v1/expenses:
+    get:
+      operationId: api_v1_expenses_list
+      description: |-
+        Expenses, newest first (step 3.4). Expenses are recorded through sync push, so they
+        work offline, and are never edited. Business-wide expenses (recorded on a device that is
+        not a till) are visible only to members not limited to particular branches.
+      parameters:
+      - in: query
+        name: branch
+        schema:
+          type: string
+      - in: query
+        name: category
+        schema:
+          type: string
+        description: Category id, or `none`
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - in: query
+        name: from
+        schema:
+          type: string
+        description: occurred_at >= this ISO date-time
+      - in: query
+        name: method
+        schema:
+          type: string
+          enum:
+          - bank_transfer
+          - card
+          - cash
+          - momo
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: to
+        schema:
+          type: string
+        description: occurred_at < this ISO date-time
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedExpenseList'
+          description: ''
+  /api/v1/expenses/{id}:
+    get:
+      operationId: api_v1_expenses_retrieve
+      description: |-
+        Expenses, newest first (step 3.4). Expenses are recorded through sync push, so they
+        work offline, and are never edited. Business-wide expenses (recorded on a device that is
+        not a till) are visible only to members not limited to particular branches.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this expense.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+          description: ''
+  /api/v1/expenses/totals:
+    get:
+      operationId: api_v1_expenses_totals_retrieve
+      description: Count and total of the expenses matching the same filters as the
+        list.
+      parameters:
+      - in: query
+        name: branch
+        schema:
+          type: string
+      - in: query
+        name: category
+        schema:
+          type: string
+        description: Category id, or `none`
+      - in: query
+        name: from
+        schema:
+          type: string
+        description: occurred_at >= this ISO date-time
+      - in: query
+        name: method
+        schema:
+          type: string
+          enum:
+          - bank_transfer
+          - card
+          - cash
+          - momo
+      - in: query
+        name: to
+        schema:
+          type: string
+        description: occurred_at < this ISO date-time
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpenseTotals'
+          description: ''
+  /api/v1/members:
+    get:
+      operationId: api_v1_members_list
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Member'
+          description: ''
+    post:
+      operationId: api_v1_members_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberCreateRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+          description: ''
+  /api/v1/members/{id}:
+    get:
+      operationId: api_v1_members_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this membership.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+          description: ''
+    patch:
+      operationId: api_v1_members_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this membership.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedMemberStatusRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+          description: ''
+  /api/v1/members/{id}/assignments:
+    post:
+      operationId: api_v1_members_assignments_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this membership.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignmentRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assignment'
+          description: ''
+  /api/v1/members/{id}/assignments/{assignment_id}:
+    delete:
+      operationId: api_v1_members_assignments_destroy
+      parameters:
+      - in: path
+        name: assignment_id
+        schema:
+          type: string
+          pattern: ^[0-9a-f-]{36}$
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this membership.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/organisation:
+    get:
+      operationId: api_v1_organisation_retrieve
+      description: The business's primary organisation (one per tenant in the MVP).
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organisation'
+          description: ''
+    patch:
+      operationId: api_v1_organisation_partial_update
+      description: The business's primary organisation (one per tenant in the MVP).
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedOrganisationRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organisation'
+          description: ''
+  /api/v1/permissions:
+    get:
+      operationId: api_v1_permissions_list
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Permission'
+          description: ''
+  /api/v1/products:
+    get:
+      operationId: api_v1_products_list
+      parameters:
+      - in: query
+        name: active
+        schema:
+          type: boolean
+      - in: query
+        name: category
+        schema:
+          type: string
+        description: Category id, or 'none'
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Name contains, or exact SKU / barcode
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductList'
+          description: ''
+    post:
+      operationId: api_v1_products_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductWriteRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+  /api/v1/products/{id}:
+    get:
+      operationId: api_v1_products_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this product.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+    patch:
+      operationId: api_v1_products_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this product.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProductWriteRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+  /api/v1/products/{id}/price:
+    post:
+      operationId: api_v1_products_price_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this product.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PriceChangeRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+  /api/v1/products/{id}/prices:
+    get:
+      operationId: api_v1_products_prices_list
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this product.
+        required: true
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPriceVersionList'
+          description: ''
+  /api/v1/registers:
+    get:
+      operationId: api_v1_registers_list
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRegisterList'
+          description: ''
+    post:
+      operationId: api_v1_registers_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Register'
+          description: ''
+  /api/v1/registers/{id}:
+    get:
+      operationId: api_v1_registers_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this register.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Register'
+          description: ''
+    patch:
+      operationId: api_v1_registers_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this register.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedRegisterRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Register'
+          description: ''
+  /api/v1/reports/daily-summary:
+    get:
+      operationId: api_v1_reports_daily_summary_retrieve
+      description: |-
+        What came in and went out on one day, in the business's timezone (step 3.5): sales,
+        takings by method, credit given, debts collected, expenses, cash expected in the drawer
+        (opening cash not included) and an estimated gross profit from current cost prices.
+        MoMo, card and bank amounts are recorded, not verified. Members limited to branches see
+        only those branches.
+      parameters:
+      - in: query
+        name: branch
+        schema:
+          type: string
+      - in: query
+        name: date
+        schema:
+          type: string
+        description: YYYY-MM-DD; default today (business)
+      - in: query
+        name: device
+        schema:
+          type: string
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailySummary'
+          description: ''
+  /api/v1/reports/plan-usage:
+    get:
+      operationId: api_v1_reports_plan_usage_retrieve
+      description: |-
+        How much of each plan limit is used, e.g. products 12 of 300 (step 3.6). For display
+        only; every limit is enforced where the record is created.
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanUsage'
+          description: ''
+  /api/v1/roles:
+    get:
+      operationId: api_v1_roles_list
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Role'
+          description: ''
+    post:
+      operationId: api_v1_roles_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+          description: ''
+  /api/v1/roles/{id}:
+    get:
+      operationId: api_v1_roles_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this role.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+          description: ''
+    patch:
+      operationId: api_v1_roles_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this role.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedRoleRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+          description: ''
+  /api/v1/sales:
+    get:
+      operationId: api_v1_sales_list
+      description: Sales as recorded on the server. Writes arrive only through sync
+        push.
+      parameters:
+      - in: query
+        name: branch
+        schema:
+          type: string
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - in: query
+        name: device
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: register
+        schema:
+          type: string
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSaleList'
+          description: ''
+  /api/v1/sales/{id}:
+    get:
+      operationId: api_v1_sales_retrieve
+      description: Sales as recorded on the server. Writes arrive only through sync
+        push.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this sale.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sale'
+          description: ''
+  /api/v1/stock-adjustments:
+    post:
+      operationId: api_v1_stock_adjustments_create
+      description: |-
+        Adjust stock by a change or a physical count. A product's first entry at a branch is
+        recorded as its opening stock.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockAdjustmentRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockAdjustmentResult'
+          description: ''
+  /api/v1/stock-levels:
+    get:
+      operationId: api_v1_stock_levels_list
+      parameters:
+      - in: query
+        name: branch
+        schema:
+          type: string
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: product
+        schema:
+          type: string
+      - in: query
+        name: variant
+        schema:
+          type: string
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedStockLevelList'
+          description: ''
+  /api/v1/stock-levels/{id}:
+    get:
+      operationId: api_v1_stock_levels_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this stock level.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockLevel'
+          description: ''
+  /api/v1/stock-movements:
+    get:
+      operationId: api_v1_stock_movements_list
+      parameters:
+      - in: query
+        name: branch
+        schema:
+          type: string
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: product
+        schema:
+          type: string
+      - in: query
+        name: variant
+        schema:
+          type: string
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedStockMovementList'
+          description: ''
+  /api/v1/stock-movements/{id}:
+    get:
+      operationId: api_v1_stock_movements_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this stock movement.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockMovement'
+          description: ''
+  /api/v1/subscription:
+    get:
+      operationId: api_v1_subscription_retrieve
+      description: |-
+        The tenant's plan and entitlements. Clients use this for UI gating only; the server
+        enforces every limit itself.
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+          description: ''
+  /api/v1/sync/bootstrap:
+    get:
+      operationId: api_v1_sync_bootstrap_retrieve
+      description: Everything this device needs, from scratch (new device, or after
+        `resync_required`).
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PullResponse'
+          description: ''
+  /api/v1/sync/pull:
+    get:
+      operationId: api_v1_sync_pull_retrieve
+      description: |-
+        Catalogue, prices, barcodes and stock changed since `cursor`. Repeat with the returned
+        cursor while `has_more` is true.
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: integer
+        description: Last cursor received; 0 or omitted = from the start
+      - in: query
+        name: limit
+        schema:
+          type: integer
+        description: 1-1000
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PullResponse'
+          description: ''
+  /api/v1/sync/push:
+    post:
+      operationId: api_v1_sync_push_create
+      description: |-
+        Send a batch of events (oldest first). Each event gets its own result; a failure in one
+        never undoes the others, so this view manages its own transactions.
+
+        Any signed-in member's device may push: a sale already completed offline is never refused
+        for permission reasons; it is recorded and flagged (`permission_changed`) instead.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushResponse'
+          description: ''
+  /api/v1/sync/status:
+    get:
+      operationId: api_v1_sync_status_retrieve
+      description: 'The server''s view of this device: highest sequence received,
+        gaps, open conflicts.'
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncStatus'
+          description: ''
+  /healthz:
+    get:
+      operationId: healthz_retrieve
+      description: Process is up. No auth, no dependencies.
+      tags:
+      - healthz
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+          description: ''
+  /readyz:
+    get:
+      operationId: readyz_retrieve
+      description: 'Ready to serve: database reachable.'
+      tags:
+      - readyz
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+          description: ''
+components:
+  schemas:
+    AssignRegisterRequest:
+      type: object
+      properties:
+        register:
+          type: string
+          format: uuid
+      required:
+      - register
+    Assignment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        role:
+          type: string
+          format: uuid
+        role_name:
+          type: string
+          readOnly: true
+        scope_type:
+          $ref: '#/components/schemas/ScopeTypeEnum'
+        scope_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required:
+      - id
+      - role
+      - role_name
+      - scope_type
+    AssignmentRequest:
+      type: object
+      properties:
+        role:
+          type: string
+          format: uuid
+        scope_type:
+          $ref: '#/components/schemas/ScopeTypeEnum'
+        scope_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required:
+      - role
+      - scope_type
+    AuditEvent:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        seq:
+          type: integer
+          readOnly: true
+        occurred_at:
+          type: string
+          format: date-time
+          readOnly: true
+        action:
+          type: string
+          readOnly: true
+        target_type:
+          type: string
+          readOnly: true
+        target_id:
+          type: string
+          readOnly: true
+        actor_membership_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        device_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        branch_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        approval_request_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        before:
+          readOnly: true
+          nullable: true
+        after:
+          readOnly: true
+          nullable: true
+        reason:
+          type: string
+          readOnly: true
+        correlation_id:
+          type: string
+          readOnly: true
+        hash:
+          type: string
+          readOnly: true
+      required:
+      - action
+      - actor_membership_id
+      - after
+      - approval_request_id
+      - before
+      - branch_id
+      - correlation_id
+      - device_id
+      - hash
+      - id
+      - occurred_at
+      - reason
+      - seq
+      - target_id
+      - target_type
+    Branch:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        code:
+          type: string
+          maxLength: 20
+        name:
+          type: string
+          maxLength: 200
+        address:
+          type: string
+        timezone:
+          type: string
+          maxLength: 50
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - code
+      - created_at
+      - id
+      - name
+    BranchRequest:
+      type: object
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 20
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        address:
+          type: string
+        timezone:
+          type: string
+          maxLength: 50
+        is_active:
+          type: boolean
+      required:
+      - code
+      - name
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 60
+        sort_order:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+        is_active:
+          type: boolean
+        server_version:
+          type: integer
+          readOnly: true
+      required:
+      - id
+      - name
+      - server_version
+    CategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        sort_order:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+        is_active:
+          type: boolean
+      required:
+      - name
+    CloseConflictRequest:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/CloseConflictStatusEnum'
+        note:
+          type: string
+          maxLength: 1000
+      required:
+      - status
+    CloseConflictStatusEnum:
+      enum:
+      - resolved
+      - dismissed
+      type: string
+      description: |-
+        * `resolved` - resolved
+        * `dismissed` - dismissed
+    Conflict:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        type:
+          type: string
+          readOnly: true
+        severity:
+          allOf:
+          - $ref: '#/components/schemas/SeverityEnum'
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ConflictStatusEnum'
+          readOnly: true
+        branch:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        sale_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        variant_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        details:
+          readOnly: true
+        resolution_note:
+          type: string
+          readOnly: true
+        resolved_by_membership_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        resolved_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - branch
+      - created_at
+      - details
+      - id
+      - resolution_note
+      - resolved_at
+      - resolved_by_membership_id
+      - sale_id
+      - severity
+      - status
+      - type
+      - variant_id
+    ConflictStatusEnum:
+      enum:
+      - open
+      - resolved
+      - dismissed
+      type: string
+      description: |-
+        * `open` - Open
+        * `resolved` - Resolved
+        * `dismissed` - Dismissed
+    Customer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        phone:
+          type: string
+          readOnly: true
+          nullable: true
+        credit_limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+          nullable: true
+        is_active:
+          type: boolean
+          readOnly: true
+        balance:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        details_version:
+          type: integer
+          readOnly: true
+        server_version:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - balance
+      - created_at
+      - credit_limit
+      - details_version
+      - id
+      - is_active
+      - name
+      - phone
+      - server_version
+      - updated_at
+    DailySummary:
+      type: object
+      properties:
+        takings:
+          type: object
+          additionalProperties:
+            type: string
+        date:
+          type: string
+          format: date
+        timezone:
+          type: string
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        currency:
+          type: string
+        branch:
+          type: string
+          format: uuid
+          nullable: true
+        device:
+          type: string
+          format: uuid
+          nullable: true
+        sales:
+          $ref: '#/components/schemas/SummarySales'
+        credit_given:
+          type: string
+        debts_collected:
+          $ref: '#/components/schemas/SummaryDebts'
+        expenses:
+          $ref: '#/components/schemas/SummaryExpenses'
+        money_in:
+          $ref: '#/components/schemas/SummaryMoneyIn'
+        cash_expected:
+          type: string
+        gross_profit:
+          $ref: '#/components/schemas/SummaryProfit'
+      required:
+      - branch
+      - cash_expected
+      - credit_given
+      - currency
+      - date
+      - debts_collected
+      - device
+      - expenses
+      - from
+      - gross_profit
+      - money_in
+      - sales
+      - takings
+      - timezone
+      - to
+    Device:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        installation_id:
+          type: string
+          format: uuid
+          readOnly: true
+        register:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        platform:
+          allOf:
+          - $ref: '#/components/schemas/PlatformEnum'
+          readOnly: true
+        label:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/DeviceStatusEnum'
+          readOnly: true
+        app_version:
+          type: string
+          readOnly: true
+        last_seen_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        registered_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        revoked_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - app_version
+      - created_at
+      - id
+      - installation_id
+      - label
+      - last_seen_at
+      - platform
+      - register
+      - registered_by
+      - revoked_at
+      - status
+    DeviceInfoRequest:
+      type: object
+      properties:
+        installation_id:
+          type: string
+          format: uuid
+        platform:
+          $ref: '#/components/schemas/PlatformEnum'
+        label:
+          type: string
+          maxLength: 100
+        register_id:
+          type: string
+          format: uuid
+          nullable: true
+        app_version:
+          type: string
+          maxLength: 50
+      required:
+      - installation_id
+      - platform
+    DeviceStatusEnum:
+      enum:
+      - active
+      - revoked
+      type: string
+      description: |-
+        * `active` - Active
+        * `revoked` - Revoked
+    EventResult:
+      type: object
+      properties:
+        event_id:
+          type: string
+          nullable: true
+        idempotency_key:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/EventResultStatusEnum'
+        original_status:
+          type: string
+        sale_id:
+          type: string
+          format: uuid
+        receipt_no:
+          type: string
+        server_total:
+          type: string
+        customer_id:
+          type: string
+          format: uuid
+        customer_version:
+          type: integer
+        payment_id:
+          type: string
+          format: uuid
+        expense_id:
+          type: string
+          format: uuid
+        conflicts:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        error_code:
+          type: string
+        error_detail:
+          type: string
+      required:
+      - event_id
+      - idempotency_key
+      - status
+    EventResultStatusEnum:
+      enum:
+      - accepted
+      - accepted_with_conflict
+      - duplicate
+      - rejected
+      type: string
+      description: |-
+        * `accepted` - accepted
+        * `accepted_with_conflict` - accepted_with_conflict
+        * `duplicate` - duplicate
+        * `rejected` - rejected
+    Expense:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        category:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        category_name:
+          type: string
+          readOnly: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        currency:
+          type: string
+          readOnly: true
+        method:
+          type: string
+          readOnly: true
+        reference:
+          type: string
+          readOnly: true
+        verification:
+          allOf:
+          - $ref: '#/components/schemas/ExpenseVerificationEnum'
+          readOnly: true
+        note:
+          type: string
+          readOnly: true
+        branch:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        register:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        membership:
+          type: string
+          format: uuid
+          readOnly: true
+        recorded_by:
+          type: string
+          readOnly: true
+        occurred_at:
+          type: string
+          format: date-time
+          readOnly: true
+        recorded_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - amount
+      - branch
+      - category
+      - category_name
+      - currency
+      - id
+      - membership
+      - method
+      - note
+      - occurred_at
+      - recorded_at
+      - recorded_by
+      - reference
+      - register
+      - verification
+    ExpenseCategory:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 60
+        sort_order:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+        is_active:
+          type: boolean
+        server_version:
+          type: integer
+          readOnly: true
+      required:
+      - id
+      - name
+      - server_version
+    ExpenseCategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        sort_order:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+        is_active:
+          type: boolean
+      required:
+      - name
+    ExpenseTotals:
+      type: object
+      properties:
+        count:
+          type: integer
+        total:
+          type: string
+        by_method:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+      - by_method
+      - count
+      - total
+    ExpenseVerificationEnum:
+      enum:
+      - not_required
+      - recorded
+      type: string
+      description: |-
+        * `not_required` - Not Required
+        * `recorded` - Recorded
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+      - status
+    KindEnum:
+      enum:
+      - credit_sale
+      - payment
+      type: string
+      description: |-
+        * `credit_sale` - Credit Sale
+        * `payment` - Payment
+    LedgerEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        seq:
+          type: integer
+          readOnly: true
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/KindEnum'
+          readOnly: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        balance_after:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        currency:
+          type: string
+          readOnly: true
+        sale_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        payment_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        receipt_no:
+          type: string
+          readOnly: true
+        method:
+          type: string
+          readOnly: true
+        reference:
+          type: string
+          readOnly: true
+        verification:
+          allOf:
+          - $ref: '#/components/schemas/TenderVerificationEnum'
+          readOnly: true
+        branch:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        register:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        membership:
+          type: string
+          format: uuid
+          readOnly: true
+        occurred_at:
+          type: string
+          format: date-time
+          readOnly: true
+        recorded_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - amount
+      - balance_after
+      - branch
+      - currency
+      - id
+      - kind
+      - membership
+      - method
+      - occurred_at
+      - payment_id
+      - receipt_no
+      - recorded_at
+      - reference
+      - register
+      - sale_id
+      - seq
+      - verification
+    LoginRequest:
+      type: object
+      properties:
+        identifier:
+          type: string
+          minLength: 1
+          description: Email address or phone number
+        password:
+          type: string
+          minLength: 1
+        organisation_id:
+          type: string
+          format: uuid
+          nullable: true
+        device:
+          $ref: '#/components/schemas/DeviceInfoRequest'
+      required:
+      - device
+      - identifier
+      - password
+    Me:
+      type: object
+      properties:
+        user:
+          type: object
+          additionalProperties: {}
+        membership_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        organisation:
+          type: object
+          additionalProperties: {}
+        device:
+          type: object
+          additionalProperties: {}
+        permissions:
+          type: array
+          items:
+            type: string
+      required:
+      - device
+      - membership_id
+      - organisation
+      - permissions
+      - tenant_id
+      - user
+    Member:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        user:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/MembershipStatusEnum'
+          readOnly: true
+        assignments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Assignment'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - assignments
+      - created_at
+      - id
+      - status
+      - user
+    MemberCreateRequest:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        email:
+          type: string
+          format: email
+          nullable: true
+          minLength: 1
+        phone:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 20
+        password:
+          type: string
+          writeOnly: true
+          nullable: true
+          minLength: 10
+        role:
+          type: string
+          format: uuid
+        scope_type:
+          $ref: '#/components/schemas/ScopeTypeEnum'
+        scope_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required:
+      - display_name
+      - role
+      - scope_type
+    MembershipStatusEnum:
+      enum:
+      - active
+      - suspended
+      - removed
+      type: string
+      description: |-
+        * `active` - Active
+        * `suspended` - Suspended
+        * `removed` - Removed
+    MethodEnum:
+      enum:
+      - cash
+      - momo
+      - card
+      - bank_transfer
+      - credit
+      type: string
+      description: |-
+        * `cash` - Cash
+        * `momo` - Mobile money
+        * `card` - Card
+        * `bank_transfer` - Bank transfer
+        * `credit` - On credit
+    Organisation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        legal_name:
+          type: string
+          maxLength: 200
+        trading_name:
+          type: string
+          maxLength: 200
+        tin:
+          type: string
+          title: Taxpayer identification number
+          maxLength: 50
+        vat_registered:
+          type: boolean
+        phone:
+          type: string
+          maxLength: 30
+        receipt_footer:
+          type: string
+          maxLength: 120
+        currency:
+          type: string
+          maxLength: 3
+        locale:
+          type: string
+          maxLength: 20
+        timezone:
+          type: string
+          maxLength: 50
+        rounding_rule:
+          $ref: '#/components/schemas/RoundingRuleEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - legal_name
+      - updated_at
+    PaginatedAuditEventList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+    PaginatedBranchList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Branch'
+    PaginatedCategoryList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+    PaginatedConflictList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Conflict'
+    PaginatedCustomerList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Customer'
+    PaginatedDeviceList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+    PaginatedExpenseCategoryList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExpenseCategory'
+    PaginatedExpenseList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Expense'
+    PaginatedPriceVersionList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PriceVersion'
+    PaginatedProductList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+    PaginatedRegisterList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Register'
+    PaginatedSaleList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Sale'
+    PaginatedStockLevelList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/StockLevel'
+    PaginatedStockMovementList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/StockMovement'
+    PatchedBranchRequest:
+      type: object
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 20
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        address:
+          type: string
+        timezone:
+          type: string
+          maxLength: 50
+        is_active:
+          type: boolean
+    PatchedCategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        sort_order:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+        is_active:
+          type: boolean
+    PatchedCustomerUpdateRequest:
+      type: object
+      properties:
+        details_version:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        phone:
+          type: string
+          nullable: true
+          maxLength: 30
+        credit_limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          nullable: true
+        is_active:
+          type: boolean
+    PatchedExpenseCategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        sort_order:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+        is_active:
+          type: boolean
+    PatchedMemberStatusRequest:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/MembershipStatusEnum'
+    PatchedOrganisationRequest:
+      type: object
+      properties:
+        legal_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        trading_name:
+          type: string
+          maxLength: 200
+        tin:
+          type: string
+          title: Taxpayer identification number
+          maxLength: 50
+        vat_registered:
+          type: boolean
+        phone:
+          type: string
+          maxLength: 30
+        receipt_footer:
+          type: string
+          maxLength: 120
+        currency:
+          type: string
+          minLength: 1
+          maxLength: 3
+        locale:
+          type: string
+          minLength: 1
+          maxLength: 20
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 50
+        rounding_rule:
+          $ref: '#/components/schemas/RoundingRuleEnum'
+    PatchedProductWriteRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 20
+        track_stock:
+          type: boolean
+        is_active:
+          type: boolean
+        category:
+          type: string
+          format: uuid
+          nullable: true
+        sku:
+          type: string
+          nullable: true
+          maxLength: 64
+        barcodes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+          maxItems: 20
+        cost_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          nullable: true
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+    PatchedRegisterRequest:
+      type: object
+      properties:
+        branch:
+          type: string
+          format: uuid
+        outlet:
+          type: string
+          format: uuid
+          nullable: true
+        code:
+          type: string
+          minLength: 1
+          maxLength: 20
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        is_active:
+          type: boolean
+    PatchedRoleRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 300
+        permissions:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          writeOnly: true
+    Permission:
+      type: object
+      properties:
+        code:
+          type: string
+          maxLength: 100
+        module:
+          type: string
+          maxLength: 50
+        description:
+          type: string
+          maxLength: 200
+      required:
+      - code
+      - description
+      - module
+    PlanUsage:
+      type: object
+      properties:
+        plan_code:
+          type: string
+        plan_name:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanUsageItem'
+      required:
+      - items
+      - plan_code
+      - plan_name
+    PlanUsageItem:
+      type: object
+      properties:
+        key:
+          type: string
+        used:
+          type: integer
+        limit:
+          type: integer
+          nullable: true
+      required:
+      - key
+      - limit
+      - used
+    PlatformEnum:
+      enum:
+      - web
+      - pwa
+      - capacitor
+      - electron
+      type: string
+      description: |-
+        * `web` - Web
+        * `pwa` - Pwa
+        * `capacitor` - Capacitor
+        * `electron` - Electron
+    PriceChangeRequest:
+      type: object
+      properties:
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+        reason:
+          type: string
+          maxLength: 300
+      required:
+      - amount
+    PriceVersion:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        currency:
+          type: string
+          readOnly: true
+        effective_from:
+          type: string
+          format: date-time
+          readOnly: true
+        created_by_membership_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+      required:
+      - amount
+      - created_by_membership_id
+      - currency
+      - effective_from
+      - id
+    Product:
+      type: object
+      description: A product with its default variant's fields flattened in.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        unit:
+          type: string
+          readOnly: true
+        track_stock:
+          type: boolean
+          readOnly: true
+        is_active:
+          type: boolean
+          readOnly: true
+        category:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        variant_id:
+          type: string
+          readOnly: true
+        sku:
+          type: string
+          nullable: true
+          readOnly: true
+        barcodes:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        price:
+          type: string
+          nullable: true
+          readOnly: true
+        price_version_id:
+          type: string
+          nullable: true
+          readOnly: true
+        currency:
+          type: string
+          nullable: true
+          readOnly: true
+        cost_price:
+          type: string
+          nullable: true
+          readOnly: true
+        server_version:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - barcodes
+      - category
+      - cost_price
+      - created_at
+      - currency
+      - description
+      - id
+      - is_active
+      - name
+      - price
+      - price_version_id
+      - server_version
+      - sku
+      - track_stock
+      - unit
+      - updated_at
+      - variant_id
+    ProductWriteRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 20
+        track_stock:
+          type: boolean
+        is_active:
+          type: boolean
+        category:
+          type: string
+          format: uuid
+          nullable: true
+        sku:
+          type: string
+          nullable: true
+          maxLength: 64
+        barcodes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+          maxItems: 20
+        cost_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          nullable: true
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+      required:
+      - name
+      - price
+    PullChanges:
+      type: object
+      properties:
+        customers:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        categories:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        expense_categories:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        products:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        variants:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        barcodes:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        stock_levels:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+      required:
+      - barcodes
+      - categories
+      - customers
+      - expense_categories
+      - products
+      - stock_levels
+      - variants
+    PullResponse:
+      type: object
+      properties:
+        cursor:
+          type: integer
+        has_more:
+          type: boolean
+        server_time:
+          type: string
+          format: date-time
+        changes:
+          $ref: '#/components/schemas/PullChanges'
+      required:
+      - changes
+      - cursor
+      - has_more
+      - server_time
+    PushRequest:
+      type: object
+      properties:
+        batch_id:
+          type: string
+          format: uuid
+        client_schema_version:
+          type: integer
+          minimum: 0
+        app_version:
+          type: string
+          maxLength: 50
+        events:
+          type: array
+          items: {}
+          maxItems: 200
+      required:
+      - batch_id
+      - client_schema_version
+      - events
+    PushResponse:
+      type: object
+      properties:
+        batch_id:
+          type: string
+          format: uuid
+        server_time:
+          type: string
+          format: date-time
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventResult'
+      required:
+      - batch_id
+      - results
+      - server_time
+    ReasonEnum:
+      enum:
+      - opening
+      - sale
+      - adjustment
+      type: string
+      description: |-
+        * `opening` - Opening
+        * `sale` - Sale
+        * `adjustment` - Adjustment
+    RefreshRequest:
+      type: object
+      properties:
+        refresh_token:
+          type: string
+          minLength: 1
+      required:
+      - refresh_token
+    Register:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        branch:
+          type: string
+          format: uuid
+        outlet:
+          type: string
+          format: uuid
+          nullable: true
+        code:
+          type: string
+          maxLength: 20
+        name:
+          type: string
+          maxLength: 200
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - branch
+      - code
+      - created_at
+      - id
+      - name
+    RegisterRequest:
+      type: object
+      properties:
+        branch:
+          type: string
+          format: uuid
+        outlet:
+          type: string
+          format: uuid
+          nullable: true
+        code:
+          type: string
+          minLength: 1
+          maxLength: 20
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        is_active:
+          type: boolean
+      required:
+      - branch
+      - code
+      - name
+    Role:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 300
+        template_code:
+          type: string
+          readOnly: true
+        is_system:
+          type: boolean
+          readOnly: true
+        grants_all:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - grants_all
+      - id
+      - is_system
+      - name
+      - template_code
+    RoleRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 300
+        permissions:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          writeOnly: true
+      required:
+      - name
+    RoundingRuleEnum:
+      enum:
+      - HALF_UP
+      - HALF_EVEN
+      type: string
+      description: |-
+        * `HALF_UP` - Half Up
+        * `HALF_EVEN` - Half Even
+    Sale:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        receipt_no:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/SaleStatusEnum'
+          readOnly: true
+        branch:
+          type: string
+          format: uuid
+          readOnly: true
+        register:
+          type: string
+          format: uuid
+          readOnly: true
+        device:
+          type: string
+          format: uuid
+          readOnly: true
+        membership:
+          type: string
+          format: uuid
+          readOnly: true
+        device_seq:
+          type: integer
+          readOnly: true
+        currency:
+          type: string
+          readOnly: true
+        subtotal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        tendered_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        change_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        device_created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        server_received_at:
+          type: string
+          format: date-time
+          readOnly: true
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/SaleLine'
+          readOnly: true
+        tenders:
+          type: array
+          items:
+            $ref: '#/components/schemas/SaleTender'
+          readOnly: true
+      required:
+      - branch
+      - change_total
+      - currency
+      - device
+      - device_created_at
+      - device_seq
+      - id
+      - lines
+      - membership
+      - receipt_no
+      - register
+      - server_received_at
+      - status
+      - subtotal
+      - tendered_total
+      - tenders
+      - total
+    SaleLine:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        line_no:
+          type: integer
+          readOnly: true
+        variant:
+          type: string
+          format: uuid
+          readOnly: true
+        product_name:
+          type: string
+          readOnly: true
+        quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,11}(?:\.\d{0,3})?$
+          readOnly: true
+        unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        price_version:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        line_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+      required:
+      - id
+      - line_no
+      - line_total
+      - price_version
+      - product_name
+      - quantity
+      - unit_price
+      - variant
+    SaleStatusEnum:
+      enum:
+      - completed
+      type: string
+      description: '* `completed` - Completed'
+    SaleTender:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        method:
+          allOf:
+          - $ref: '#/components/schemas/MethodEnum'
+          readOnly: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        change:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          readOnly: true
+        reference:
+          type: string
+          readOnly: true
+        verification:
+          allOf:
+          - $ref: '#/components/schemas/TenderVerificationEnum'
+          readOnly: true
+      required:
+      - amount
+      - change
+      - id
+      - method
+      - reference
+      - verification
+    ScopeTypeEnum:
+      enum:
+      - business
+      - branch
+      - register
+      type: string
+      description: |-
+        * `business` - Business
+        * `branch` - Branch
+        * `register` - Register
+    SeverityEnum:
+      enum:
+      - info
+      - warning
+      - high
+      type: string
+      description: |-
+        * `info` - Info
+        * `warning` - Warning
+        * `high` - High
+    SignupRequest:
+      type: object
+      properties:
+        business_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        owner_name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        email:
+          type: string
+          format: email
+          nullable: true
+          minLength: 1
+        phone:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 20
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+        currency:
+          type: string
+          minLength: 1
+          default: GHS
+          maxLength: 3
+        timezone:
+          type: string
+          minLength: 1
+          default: Africa/Accra
+          maxLength: 50
+        branch_name:
+          type: string
+          minLength: 1
+          default: Main branch
+          maxLength: 200
+        register_name:
+          type: string
+          minLength: 1
+          default: Till 1
+          maxLength: 200
+        device:
+          $ref: '#/components/schemas/DeviceInfoRequest'
+      required:
+      - business_name
+      - device
+      - owner_name
+      - password
+    SignupResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        access_expires_at:
+          type: string
+          format: date-time
+        refresh_token:
+          type: string
+        refresh_expires_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+        membership_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        organisation_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+        register_id:
+          type: string
+          format: uuid
+      required:
+      - access_expires_at
+      - access_token
+      - branch_id
+      - device_id
+      - membership_id
+      - organisation_id
+      - refresh_expires_at
+      - refresh_token
+      - register_id
+      - tenant_id
+    Statement:
+      type: object
+      properties:
+        customer:
+          $ref: '#/components/schemas/Customer'
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LedgerEntry'
+        entry_count:
+          type: integer
+      required:
+      - customer
+      - entries
+      - entry_count
+    StockAdjustmentRequest:
+      type: object
+      properties:
+        variant:
+          type: string
+          format: uuid
+        branch:
+          type: string
+          format: uuid
+        quantity_change:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,11}(?:\.\d{0,3})?$
+          nullable: true
+        counted_quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,11}(?:\.\d{0,3})?$
+          nullable: true
+        note:
+          type: string
+          maxLength: 300
+      required:
+      - branch
+      - variant
+    StockAdjustmentResult:
+      type: object
+      properties:
+        movement:
+          $ref: '#/components/schemas/StockMovement'
+        level:
+          $ref: '#/components/schemas/StockLevel'
+      required:
+      - level
+      - movement
+    StockLevel:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        variant:
+          type: string
+          format: uuid
+          readOnly: true
+        product_id:
+          type: string
+          format: uuid
+          readOnly: true
+        product_name:
+          type: string
+          readOnly: true
+        branch:
+          type: string
+          format: uuid
+          readOnly: true
+        on_hand:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,11}(?:\.\d{0,3})?$
+          readOnly: true
+        server_version:
+          type: integer
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - branch
+      - id
+      - on_hand
+      - product_id
+      - product_name
+      - server_version
+      - updated_at
+      - variant
+    StockMovement:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        variant:
+          type: string
+          format: uuid
+          readOnly: true
+        branch:
+          type: string
+          format: uuid
+          readOnly: true
+        qty_delta:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,11}(?:\.\d{0,3})?$
+          readOnly: true
+        balance_after:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,11}(?:\.\d{0,3})?$
+          readOnly: true
+        reason:
+          allOf:
+          - $ref: '#/components/schemas/ReasonEnum'
+          readOnly: true
+        source_type:
+          type: string
+          readOnly: true
+        source_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        unit_cost:
+          type: string
+          nullable: true
+          readOnly: true
+        note:
+          type: string
+          readOnly: true
+        actor_membership_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        occurred_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - actor_membership_id
+      - balance_after
+      - branch
+      - id
+      - note
+      - occurred_at
+      - qty_delta
+      - reason
+      - source_id
+      - source_type
+      - unit_cost
+      - variant
+    Subscription:
+      type: object
+      properties:
+        plan_code:
+          type: string
+        plan_name:
+          type: string
+        status:
+          type: string
+        entitlements:
+          type: object
+          additionalProperties: {}
+      required:
+      - entitlements
+      - plan_code
+      - plan_name
+      - status
+    SummaryDebts:
+      type: object
+      properties:
+        by_method:
+          type: object
+          additionalProperties:
+            type: string
+        count:
+          type: integer
+        total:
+          type: string
+      required:
+      - by_method
+      - count
+      - total
+    SummaryExpenses:
+      type: object
+      properties:
+        by_method:
+          type: object
+          additionalProperties:
+            type: string
+        count:
+          type: integer
+        total:
+          type: string
+      required:
+      - by_method
+      - count
+      - total
+    SummaryMoneyIn:
+      type: object
+      properties:
+        by_method:
+          type: object
+          additionalProperties:
+            type: string
+        total:
+          type: string
+      required:
+      - by_method
+      - total
+    SummaryProfit:
+      type: object
+      properties:
+        amount:
+          type: string
+        revenue_counted:
+          type: string
+        lines_without_cost:
+          type: integer
+        estimate_partial:
+          type: boolean
+      required:
+      - amount
+      - estimate_partial
+      - lines_without_cost
+      - revenue_counted
+    SummarySales:
+      type: object
+      properties:
+        count:
+          type: integer
+        total:
+          type: string
+      required:
+      - count
+      - total
+    SyncStatus:
+      type: object
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        highest_seq:
+          type: integer
+        missing_seqs:
+          type: array
+          items:
+            type: integer
+        gap_overflow:
+          type: boolean
+        last_push_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_pull_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_pull_cursor:
+          type: integer
+        server_cursor:
+          type: integer
+        min_client_schema:
+          type: integer
+        open_conflicts:
+          type: integer
+      required:
+      - device_id
+      - gap_overflow
+      - highest_seq
+      - last_pull_at
+      - last_pull_cursor
+      - last_push_at
+      - min_client_schema
+      - missing_seqs
+      - open_conflicts
+      - server_cursor
+    TenderVerificationEnum:
+      enum:
+      - not_applicable
+      - not_required
+      - recorded
+      type: string
+      description: |-
+        * `not_applicable` - Not Applicable
+        * `not_required` - Not Required
+        * `recorded` - Recorded
+    TokenPair:
+      type: object
+      properties:
+        access_token:
+          type: string
+        access_expires_at:
+          type: string
+          format: date-time
+        refresh_token:
+          type: string
+        refresh_expires_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+        membership_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+      required:
+      - access_expires_at
+      - access_token
+      - device_id
+      - membership_id
+      - refresh_expires_at
+      - refresh_token
+      - tenant_id
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque

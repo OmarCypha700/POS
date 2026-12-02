@@ -1,0 +1,539 @@
+{
+  "description": "Golden cases for cash-sale totals (ADR-043). Run by pytest (backend/tests/test_sale_vectors.py) and Vitest (frontend, step 2.3). Rule: each line total = quantity x unit_price rounded half-up to the currency's minor units; subtotal = sum of line totals; total = subtotal (no tax or discount in Phase 2); change = tendered - total, never negative. All values are decimal strings. Tender cases (step 3.1): tendered = sum of tender amounts; cash = sum of cash tenders; non_cash = the rest (momo, card, bank_transfer, and credit from step 3.3). Only cash gives change: change = min(max(tendered - total, 0), cash), given back from the cash tenders in order. paid_in_full = tendered >= total. non_cash_over_total = non_cash > total (the till refuses it; the server records the sale and flags it).",
+  "cases": [
+    {
+      "name": "single item",
+      "currency": "GHS",
+      "lines": [
+        {
+          "quantity": "1",
+          "unit_price": "35.00"
+        }
+      ],
+      "tendered": "50.00",
+      "expected": {
+        "line_totals": [
+          "35.00"
+        ],
+        "subtotal": "35.00",
+        "total": "35.00",
+        "change": "15.00"
+      }
+    },
+    {
+      "name": "several items and quantities",
+      "currency": "GHS",
+      "lines": [
+        {
+          "quantity": "2",
+          "unit_price": "12.50"
+        },
+        {
+          "quantity": "3",
+          "unit_price": "1.20"
+        },
+        {
+          "quantity": "1",
+          "unit_price": "0.99"
+        }
+      ],
+      "tendered": "30.00",
+      "expected": {
+        "line_totals": [
+          "25.00",
+          "3.60",
+          "0.99"
+        ],
+        "subtotal": "29.59",
+        "total": "29.59",
+        "change": "0.41"
+      }
+    },
+    {
+      "name": "weighed item rounds half up",
+      "currency": "GHS",
+      "lines": [
+        {
+          "quantity": "0.335",
+          "unit_price": "15.00"
+        }
+      ],
+      "tendered": "5.03",
+      "expected": {
+        "line_totals": [
+          "5.03"
+        ],
+        "subtotal": "5.03",
+        "total": "5.03",
+        "change": "0.00"
+      }
+    },
+    {
+      "name": "half cent rounds up, not to even",
+      "currency": "GHS",
+      "lines": [
+        {
+          "quantity": "0.5",
+          "unit_price": "0.25"
+        }
+      ],
+      "tendered": "1.00",
+      "expected": {
+        "line_totals": [
+          "0.13"
+        ],
+        "subtotal": "0.13",
+        "total": "0.13",
+        "change": "0.87"
+      }
+    },
+    {
+      "name": "rounding is per line, not on the sum",
+      "currency": "GHS",
+      "lines": [
+        {
+          "quantity": "0.333",
+          "unit_price": "1.00"
+        },
+        {
+          "quantity": "0.333",
+          "unit_price": "1.00"
+        },
+        {
+          "quantity": "0.334",
+          "unit_price": "1.00"
+        }
+      ],
+      "tendered": "1.00",
+      "expected": {
+        "line_totals": [
+          "0.33",
+          "0.33",
+          "0.33"
+        ],
+        "subtotal": "0.99",
+        "total": "0.99",
+        "change": "0.01"
+      }
+    },
+    {
+      "name": "free item",
+      "currency": "GHS",
+      "lines": [
+        {
+          "quantity": "1",
+          "unit_price": "0.00"
+        },
+        {
+          "quantity": "1",
+          "unit_price": "2.00"
+        }
+      ],
+      "tendered": "2.00",
+      "expected": {
+        "line_totals": [
+          "0.00",
+          "2.00"
+        ],
+        "subtotal": "2.00",
+        "total": "2.00",
+        "change": "0.00"
+      }
+    },
+    {
+      "name": "large amounts stay exact",
+      "currency": "GHS",
+      "lines": [
+        {
+          "quantity": "999.999",
+          "unit_price": "99999.99"
+        }
+      ],
+      "tendered": "100000000.00",
+      "expected": {
+        "line_totals": [
+          "99999890.00"
+        ],
+        "subtotal": "99999890.00",
+        "total": "99999890.00",
+        "change": "110.00"
+      }
+    },
+    {
+      "name": "zero-decimal currency",
+      "currency": "XOF",
+      "lines": [
+        {
+          "quantity": "1.5",
+          "unit_price": "333"
+        }
+      ],
+      "tendered": "1000",
+      "expected": {
+        "line_totals": [
+          "500"
+        ],
+        "subtotal": "500",
+        "total": "500",
+        "change": "500"
+      }
+    },
+    {
+      "name": "tendered less than total gives zero change",
+      "currency": "GHS",
+      "lines": [
+        {
+          "quantity": "1",
+          "unit_price": "10.00"
+        }
+      ],
+      "tendered": "5.00",
+      "expected": {
+        "line_totals": [
+          "10.00"
+        ],
+        "subtotal": "10.00",
+        "total": "10.00",
+        "change": "0.00"
+      }
+    }
+  ],
+  "tender_cases": [
+    {
+      "name": "cash only with change",
+      "currency": "GHS",
+      "total": "37.50",
+      "tenders": [
+        {
+          "method": "cash",
+          "amount": "50.00"
+        }
+      ],
+      "expected": {
+        "tendered": "50.00",
+        "cash": "50.00",
+        "non_cash": "0.00",
+        "change": "12.50",
+        "tender_changes": [
+          "12.50"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": false
+      }
+    },
+    {
+      "name": "momo exact",
+      "currency": "GHS",
+      "total": "37.50",
+      "tenders": [
+        {
+          "method": "momo",
+          "amount": "37.50"
+        }
+      ],
+      "expected": {
+        "tendered": "37.50",
+        "cash": "0.00",
+        "non_cash": "37.50",
+        "change": "0.00",
+        "tender_changes": [
+          "0.00"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": false
+      }
+    },
+    {
+      "name": "split momo and cash, change from cash",
+      "currency": "GHS",
+      "total": "37.50",
+      "tenders": [
+        {
+          "method": "momo",
+          "amount": "20.00"
+        },
+        {
+          "method": "cash",
+          "amount": "20.00"
+        }
+      ],
+      "expected": {
+        "tendered": "40.00",
+        "cash": "20.00",
+        "non_cash": "20.00",
+        "change": "2.50",
+        "tender_changes": [
+          "0.00",
+          "2.50"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": false
+      }
+    },
+    {
+      "name": "three methods exact",
+      "currency": "GHS",
+      "total": "100.00",
+      "tenders": [
+        {
+          "method": "card",
+          "amount": "50.00"
+        },
+        {
+          "method": "bank_transfer",
+          "amount": "30.00"
+        },
+        {
+          "method": "cash",
+          "amount": "20.00"
+        }
+      ],
+      "expected": {
+        "tendered": "100.00",
+        "cash": "20.00",
+        "non_cash": "80.00",
+        "change": "0.00",
+        "tender_changes": [
+          "0.00",
+          "0.00",
+          "0.00"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": false
+      }
+    },
+    {
+      "name": "two cash tenders, change from the first",
+      "currency": "GHS",
+      "total": "15.00",
+      "tenders": [
+        {
+          "method": "cash",
+          "amount": "10.00"
+        },
+        {
+          "method": "cash",
+          "amount": "10.00"
+        }
+      ],
+      "expected": {
+        "tendered": "20.00",
+        "cash": "20.00",
+        "non_cash": "0.00",
+        "change": "5.00",
+        "tender_changes": [
+          "5.00",
+          "0.00"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": false
+      }
+    },
+    {
+      "name": "change larger than first cash tender spills over",
+      "currency": "GHS",
+      "total": "12.00",
+      "tenders": [
+        {
+          "method": "cash",
+          "amount": "2.00"
+        },
+        {
+          "method": "momo",
+          "amount": "5.00"
+        },
+        {
+          "method": "cash",
+          "amount": "20.00"
+        }
+      ],
+      "expected": {
+        "tendered": "27.00",
+        "cash": "22.00",
+        "non_cash": "5.00",
+        "change": "15.00",
+        "tender_changes": [
+          "2.00",
+          "0.00",
+          "13.00"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": false
+      }
+    },
+    {
+      "name": "short payment",
+      "currency": "GHS",
+      "total": "50.00",
+      "tenders": [
+        {
+          "method": "momo",
+          "amount": "30.00"
+        },
+        {
+          "method": "cash",
+          "amount": "10.00"
+        }
+      ],
+      "expected": {
+        "tendered": "40.00",
+        "cash": "10.00",
+        "non_cash": "30.00",
+        "change": "0.00",
+        "tender_changes": [
+          "0.00",
+          "0.00"
+        ],
+        "paid_in_full": false,
+        "non_cash_over_total": false
+      }
+    },
+    {
+      "name": "card more than total cannot give change",
+      "currency": "GHS",
+      "total": "30.00",
+      "tenders": [
+        {
+          "method": "card",
+          "amount": "40.00"
+        }
+      ],
+      "expected": {
+        "tendered": "40.00",
+        "cash": "0.00",
+        "non_cash": "40.00",
+        "change": "0.00",
+        "tender_changes": [
+          "0.00"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": true
+      }
+    },
+    {
+      "name": "overpaid by card with cash, change limited to cash",
+      "currency": "GHS",
+      "total": "30.00",
+      "tenders": [
+        {
+          "method": "card",
+          "amount": "28.00"
+        },
+        {
+          "method": "cash",
+          "amount": "5.00"
+        }
+      ],
+      "expected": {
+        "tendered": "33.00",
+        "cash": "5.00",
+        "non_cash": "28.00",
+        "change": "3.00",
+        "tender_changes": [
+          "0.00",
+          "3.00"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": false
+      }
+    },
+    {
+      "name": "zero-decimal currency split",
+      "currency": "XOF",
+      "total": "1500",
+      "tenders": [
+        {
+          "method": "momo",
+          "amount": "1000"
+        },
+        {
+          "method": "cash",
+          "amount": "1000"
+        }
+      ],
+      "expected": {
+        "tendered": "2000",
+        "cash": "1000",
+        "non_cash": "1000",
+        "change": "500",
+        "tender_changes": [
+          "0",
+          "500"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": false
+      }
+    },
+    {
+      "name": "all on credit",
+      "currency": "GHS",
+      "total": "64.50",
+      "tenders": [
+        {
+          "method": "credit",
+          "amount": "64.50"
+        }
+      ],
+      "expected": {
+        "tendered": "64.50",
+        "cash": "0.00",
+        "non_cash": "64.50",
+        "change": "0.00",
+        "tender_changes": [
+          "0.00"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": false
+      }
+    },
+    {
+      "name": "part cash, rest on credit, change from cash",
+      "currency": "GHS",
+      "total": "64.50",
+      "tenders": [
+        {
+          "method": "cash",
+          "amount": "50.00"
+        },
+        {
+          "method": "credit",
+          "amount": "15.00"
+        }
+      ],
+      "expected": {
+        "tendered": "65.00",
+        "cash": "50.00",
+        "non_cash": "15.00",
+        "change": "0.50",
+        "tender_changes": [
+          "0.50",
+          "0.00"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": false
+      }
+    },
+    {
+      "name": "credit more than total cannot give change",
+      "currency": "GHS",
+      "total": "10.00",
+      "tenders": [
+        {
+          "method": "credit",
+          "amount": "12.00"
+        }
+      ],
+      "expected": {
+        "tendered": "12.00",
+        "cash": "0.00",
+        "non_cash": "12.00",
+        "change": "0.00",
+        "tender_changes": [
+          "0.00"
+        ],
+        "paid_in_full": true,
+        "non_cash_over_total": true
+      }
+    }
+  ]
+}

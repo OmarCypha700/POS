@@ -1,0 +1,6 @@
+# Normalise line endings so generated files (contracts/openapi.yaml) compare equally on
+# Windows development machines and Linux CI.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.woff2 binary

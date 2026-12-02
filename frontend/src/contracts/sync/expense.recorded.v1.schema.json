@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alfacalix.example/contracts/sync/expense.recorded.v1.schema.json",
+  "title": "expense.recorded v1",
+  "description": "Money the business paid out (step 3.4, doc 13): amount, optional category, how it was paid and an optional note. Recorded on a device, possibly offline; the device makes the id. Cash expenses reduce the cash expected in the drawer (D9). MoMo / card / bank are RECORDED, not verified. An unknown category is accepted without a category and flagged. `recorded_by_membership_id` is the member signed in when it was entered (as ADR-050). Expenses are never edited; corrections come with Phase 4.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "idempotency_key",
+    "type",
+    "schema",
+    "device_seq",
+    "device_created_at",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 100
+    },
+    "type": {
+      "const": "expense.recorded"
+    },
+    "schema": {
+      "const": 1
+    },
+    "device_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "device_created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expense"
+      ],
+      "properties": {
+        "expense": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "currency",
+            "method",
+            "amount",
+            "recorded_by_membership_id"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "register_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "category_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "method": {
+              "enum": [
+                "cash",
+                "momo",
+                "card",
+                "bank_transfer"
+              ]
+            },
+            "amount": {
+              "$ref": "#/$defs/positiveMoney"
+            },
+            "reference": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "recorded_by_membership_id": {
+              "$ref": "#/$defs/uuid"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "positiveDecimal": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,11}(\\.\\d{1,3})?$"
+    },
+    "positiveMoney": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,14}(\\.\\d{1,4})?$"
+    }
+  }
+}

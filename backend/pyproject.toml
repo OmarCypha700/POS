@@ -1,0 +1,53 @@
+[project]
+name = "acpos-backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["**/migrations/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "DJ", "S"]
+ignore = ["S101"]  # assert is fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S105", "S106"]
+"tests/**" = ["S105", "S106", "S311"]  # seeded random is fine in tests
+"conftest.py" = ["S105", "S106"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+python_files = ["test_*.py"]
+addopts = "-q -m 'not slow and not postgres'"
+markers = [
+    "slow: long-running load checks (spike S4); run with `pytest -m slow`",
+    "postgres: needs PostgreSQL; skipped on SQLite until PostgreSQL is introduced",
+]
+
+# Module layering (doc 05 §2). A higher layer may import a lower one, never the reverse.
+# Cross-layer calls upward go through platform_core.policy (dependency inversion).
+[tool.importlinter]
+root_package = "apps"
+
+[[tool.importlinter.contracts]]
+name = "Domain module layering"
+type = "layers"
+layers = [
+    "apps.migration",
+    "apps.onboarding",
+    "apps.sync",
+    "apps.reporting",
+    "apps.sales",
+    "apps.customers",
+    "apps.expenses",
+    "apps.inventory",
+    "apps.catalogue",
+    "apps.access_control",
+    "apps.accounts",
+    "apps.organisations",
+    "apps.subscriptions",
+    "apps.audit",
+    "apps.platform_core",
+]

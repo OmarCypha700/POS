@@ -1,0 +1,69 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+
+/**
+ * Registers the service worker (ADR-048) and offers updates without disrupting a sale.
+ *
+ * Only in production builds (the dev server's files change constantly) and only where the
+ * browser allows service workers: HTTPS or localhost (doc 11 §9).
+ */
+export function ServiceWorkerManager() {
+  const [waiting, setWaiting] = useState(null);
+
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production") return undefined;
+    if (!("serviceWorker" in navigator) || !window.isSecureContext) return undefined;
+    let cancelled = false;
+
+    const watch = (registration) => {
+      if (registration.waiting && navigator.serviceWorker.controller) setWaiting(registration.waiting);
+      registration.addEventListener("updatefound", () => {
+        const incoming = registration.installing;
+        incoming?.addEventListener("statechange", () => {
+          // "installed" with an existing controller = an update, not the first install.
+          if (incoming.state === "installed" && navigator.serviceWorker.controller && !cancelled) {
+            setWaiting(incoming);
+          }
+        });
+      });
+    };
+
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
+      .then(watch)
+      .catch(() => {
+        // Offline support is unavailable in this browser; the app still works online.
+      });
+
+    // Ask the browser to keep this site's data (sales not yet sent) under storage pressure.
+    navigator.storage?.persist?.().catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!waiting) return null;
+
+  function update() {
+    navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload(), {
+      once: true,
+    });
+    waiting.postMessage("SKIP_WAITING");
+  }
+
+  return (
+    <div
+      role="status"
+      className="no-print fixed inset-x-0 bottom-0 z-50 flex flex-wrap items-center justify-center gap-3 border-t bg-background p-3 text-sm shadow"
+    >
+      <span>A new version of the app is ready. Finish the current sale, then reload.</span>
+      <Button size="sm" onClick={update}>
+        Reload to update
+      </Button>
+    </div>
+  );
+}

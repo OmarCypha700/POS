@@ -1,0 +1,704 @@
+{
+  "description": "Golden cases for the daily summary (step 3.5, ADR-043). Run by pytest (backend/tests/test_daily_summary.py, apps/reporting/calc.py) and Vitest (src/domain/summary.js). Takings per method = amount - change (only cash gives change); credit is credit given, not money in. Money in = takings by cash/momo/card/bank_transfer + debt payments. Cash expected = cash in - cash expenses (opening cash not included). Gross profit is an estimate from current cost prices: sum of line_total - round_half_up(quantity x cost_price) over lines with a cost; lines without one are counted and make the estimate partial. Every method appears, with 0.00 when unused.",
+  "cases": [
+    {
+      "name": "an empty day",
+      "currency": "GHS",
+      "sales": [],
+      "payments": [],
+      "expenses": [],
+      "expected": {
+        "sales": {
+          "count": 0,
+          "total": "0.00"
+        },
+        "takings": {
+          "cash": "0.00",
+          "momo": "0.00",
+          "card": "0.00",
+          "bank_transfer": "0.00",
+          "credit": "0.00"
+        },
+        "credit_given": "0.00",
+        "debts_collected": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "expenses": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "money_in": {
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "cash_expected": "0.00",
+        "gross_profit": {
+          "amount": "0.00",
+          "revenue_counted": "0.00",
+          "lines_without_cost": 0,
+          "estimate_partial": false
+        }
+      }
+    },
+    {
+      "name": "cash sale with change",
+      "currency": "GHS",
+      "sales": [
+        {
+          "total": "70.00",
+          "tenders": [
+            {
+              "method": "cash",
+              "amount": "100.00",
+              "change": "30.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "2",
+              "line_total": "70.00",
+              "cost_price": "25.00"
+            }
+          ]
+        }
+      ],
+      "payments": [],
+      "expenses": [],
+      "expected": {
+        "sales": {
+          "count": 1,
+          "total": "70.00"
+        },
+        "takings": {
+          "cash": "70.00",
+          "momo": "0.00",
+          "card": "0.00",
+          "bank_transfer": "0.00",
+          "credit": "0.00"
+        },
+        "credit_given": "0.00",
+        "debts_collected": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "expenses": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "money_in": {
+          "total": "70.00",
+          "by_method": {
+            "cash": "70.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "cash_expected": "70.00",
+        "gross_profit": {
+          "amount": "20.00",
+          "revenue_counted": "70.00",
+          "lines_without_cost": 0,
+          "estimate_partial": false
+        }
+      }
+    },
+    {
+      "name": "split MoMo and cash, change from the cash, one line without a cost",
+      "currency": "GHS",
+      "sales": [
+        {
+          "total": "45.00",
+          "tenders": [
+            {
+              "method": "momo",
+              "amount": "20.00",
+              "change": "0.00"
+            },
+            {
+              "method": "cash",
+              "amount": "30.00",
+              "change": "5.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "1",
+              "line_total": "35.00",
+              "cost_price": null
+            },
+            {
+              "quantity": "1",
+              "line_total": "10.00",
+              "cost_price": "8.00"
+            }
+          ]
+        }
+      ],
+      "payments": [],
+      "expenses": [],
+      "expected": {
+        "sales": {
+          "count": 1,
+          "total": "45.00"
+        },
+        "takings": {
+          "cash": "25.00",
+          "momo": "20.00",
+          "card": "0.00",
+          "bank_transfer": "0.00",
+          "credit": "0.00"
+        },
+        "credit_given": "0.00",
+        "debts_collected": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "expenses": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "money_in": {
+          "total": "45.00",
+          "by_method": {
+            "cash": "25.00",
+            "momo": "20.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "cash_expected": "25.00",
+        "gross_profit": {
+          "amount": "2.00",
+          "revenue_counted": "10.00",
+          "lines_without_cost": 1,
+          "estimate_partial": true
+        }
+      }
+    },
+    {
+      "name": "credit given and debts collected",
+      "currency": "GHS",
+      "sales": [
+        {
+          "total": "70.00",
+          "tenders": [
+            {
+              "method": "cash",
+              "amount": "20.00",
+              "change": "0.00"
+            },
+            {
+              "method": "credit",
+              "amount": "50.00",
+              "change": "0.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "2",
+              "line_total": "70.00",
+              "cost_price": null
+            }
+          ]
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": "30.00"
+        },
+        {
+          "method": "momo",
+          "amount": "10.00"
+        }
+      ],
+      "expenses": [],
+      "expected": {
+        "sales": {
+          "count": 1,
+          "total": "70.00"
+        },
+        "takings": {
+          "cash": "20.00",
+          "momo": "0.00",
+          "card": "0.00",
+          "bank_transfer": "0.00",
+          "credit": "50.00"
+        },
+        "credit_given": "50.00",
+        "debts_collected": {
+          "count": 2,
+          "total": "40.00",
+          "by_method": {
+            "cash": "30.00",
+            "momo": "10.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "expenses": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "money_in": {
+          "total": "60.00",
+          "by_method": {
+            "cash": "50.00",
+            "momo": "10.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "cash_expected": "50.00",
+        "gross_profit": {
+          "amount": "0.00",
+          "revenue_counted": "0.00",
+          "lines_without_cost": 1,
+          "estimate_partial": true
+        }
+      }
+    },
+    {
+      "name": "only cash expenses lower the cash expected",
+      "currency": "GHS",
+      "sales": [
+        {
+          "total": "100.00",
+          "tenders": [
+            {
+              "method": "cash",
+              "amount": "100.00",
+              "change": "0.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "4",
+              "line_total": "100.00",
+              "cost_price": "20.00"
+            }
+          ]
+        }
+      ],
+      "payments": [],
+      "expenses": [
+        {
+          "method": "cash",
+          "amount": "15.00"
+        },
+        {
+          "method": "momo",
+          "amount": "120.00"
+        }
+      ],
+      "expected": {
+        "sales": {
+          "count": 1,
+          "total": "100.00"
+        },
+        "takings": {
+          "cash": "100.00",
+          "momo": "0.00",
+          "card": "0.00",
+          "bank_transfer": "0.00",
+          "credit": "0.00"
+        },
+        "credit_given": "0.00",
+        "debts_collected": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "expenses": {
+          "count": 2,
+          "total": "135.00",
+          "by_method": {
+            "cash": "15.00",
+            "momo": "120.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "money_in": {
+          "total": "100.00",
+          "by_method": {
+            "cash": "100.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "cash_expected": "85.00",
+        "gross_profit": {
+          "amount": "20.00",
+          "revenue_counted": "100.00",
+          "lines_without_cost": 0,
+          "estimate_partial": false
+        }
+      }
+    },
+    {
+      "name": "cost of a weighed line is rounded half-up per line",
+      "currency": "GHS",
+      "sales": [
+        {
+          "total": "4.66",
+          "tenders": [
+            {
+              "method": "cash",
+              "amount": "5.00",
+              "change": "0.34"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "0.333",
+              "line_total": "4.66",
+              "cost_price": "11.00"
+            }
+          ]
+        }
+      ],
+      "payments": [],
+      "expenses": [],
+      "expected": {
+        "sales": {
+          "count": 1,
+          "total": "4.66"
+        },
+        "takings": {
+          "cash": "4.66",
+          "momo": "0.00",
+          "card": "0.00",
+          "bank_transfer": "0.00",
+          "credit": "0.00"
+        },
+        "credit_given": "0.00",
+        "debts_collected": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "expenses": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "money_in": {
+          "total": "4.66",
+          "by_method": {
+            "cash": "4.66",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "cash_expected": "4.66",
+        "gross_profit": {
+          "amount": "1.00",
+          "revenue_counted": "4.66",
+          "lines_without_cost": 0,
+          "estimate_partial": false
+        }
+      }
+    },
+    {
+      "name": "selling below cost gives a negative profit",
+      "currency": "GHS",
+      "sales": [
+        {
+          "total": "5.00",
+          "tenders": [
+            {
+              "method": "card",
+              "amount": "5.00",
+              "change": "0.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "1",
+              "line_total": "5.00",
+              "cost_price": "6.00"
+            }
+          ]
+        }
+      ],
+      "payments": [],
+      "expenses": [],
+      "expected": {
+        "sales": {
+          "count": 1,
+          "total": "5.00"
+        },
+        "takings": {
+          "cash": "0.00",
+          "momo": "0.00",
+          "card": "5.00",
+          "bank_transfer": "0.00",
+          "credit": "0.00"
+        },
+        "credit_given": "0.00",
+        "debts_collected": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "expenses": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "money_in": {
+          "total": "5.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "5.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "cash_expected": "0.00",
+        "gross_profit": {
+          "amount": "-1.00",
+          "revenue_counted": "5.00",
+          "lines_without_cost": 0,
+          "estimate_partial": false
+        }
+      }
+    },
+    {
+      "name": "a busy day",
+      "currency": "GHS",
+      "sales": [
+        {
+          "total": "70.00",
+          "tenders": [
+            {
+              "method": "cash",
+              "amount": "100.00",
+              "change": "30.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "2",
+              "line_total": "70.00",
+              "cost_price": "25.00"
+            }
+          ]
+        },
+        {
+          "total": "45.00",
+          "tenders": [
+            {
+              "method": "momo",
+              "amount": "20.00",
+              "change": "0.00"
+            },
+            {
+              "method": "cash",
+              "amount": "30.00",
+              "change": "5.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "1",
+              "line_total": "35.00",
+              "cost_price": "25.00"
+            },
+            {
+              "quantity": "1",
+              "line_total": "10.00",
+              "cost_price": "8.00"
+            }
+          ]
+        },
+        {
+          "total": "70.00",
+          "tenders": [
+            {
+              "method": "cash",
+              "amount": "20.00",
+              "change": "0.00"
+            },
+            {
+              "method": "credit",
+              "amount": "50.00",
+              "change": "0.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "2",
+              "line_total": "70.00",
+              "cost_price": "25.00"
+            }
+          ]
+        },
+        {
+          "total": "12.00",
+          "tenders": [
+            {
+              "method": "bank_transfer",
+              "amount": "12.00",
+              "change": "0.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "1",
+              "line_total": "12.00",
+              "cost_price": null
+            }
+          ]
+        }
+      ],
+      "payments": [
+        {
+          "method": "cash",
+          "amount": "30.00"
+        },
+        {
+          "method": "card",
+          "amount": "10.00"
+        }
+      ],
+      "expenses": [
+        {
+          "method": "cash",
+          "amount": "15.00"
+        },
+        {
+          "method": "bank_transfer",
+          "amount": "300.00"
+        }
+      ],
+      "expected": {
+        "sales": {
+          "count": 4,
+          "total": "197.00"
+        },
+        "takings": {
+          "cash": "115.00",
+          "momo": "20.00",
+          "card": "0.00",
+          "bank_transfer": "12.00",
+          "credit": "50.00"
+        },
+        "credit_given": "50.00",
+        "debts_collected": {
+          "count": 2,
+          "total": "40.00",
+          "by_method": {
+            "cash": "30.00",
+            "momo": "0.00",
+            "card": "10.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "expenses": {
+          "count": 2,
+          "total": "315.00",
+          "by_method": {
+            "cash": "15.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "300.00"
+          }
+        },
+        "money_in": {
+          "total": "187.00",
+          "by_method": {
+            "cash": "145.00",
+            "momo": "20.00",
+            "card": "10.00",
+            "bank_transfer": "12.00"
+          }
+        },
+        "cash_expected": "130.00",
+        "gross_profit": {
+          "amount": "52.00",
+          "revenue_counted": "185.00",
+          "lines_without_cost": 1,
+          "estimate_partial": true
+        }
+      }
+    }
+  ]
+}

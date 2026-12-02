@@ -1,0 +1,134 @@
+import { afterEach, describe, expect, it } from "vitest";
+
+import { closeRepos, CONTEXT, freshRepo, MILO, seedStock } from "../test-support";
+import { recordSale, receiptNumber } from "./record-sale";
+
+afterEach(closeRepos);
+
+describe("recording a sale offline", () => {
+  it("saves the sale, its outbox event, the sequence number and local stock together", async () => {
+    const repo = freshRepo();
+    await seedStock(repo);
+    const sale = await recordSale({
+      repo, context: CONTEXT, cart: [{ item: MILO, quantity: "2" }], tendered: "100",
+    });
+
+    expect(sale).toMatchObject({
+      device_seq: 1, total: "70.00", change: "30.00", tendered: "100.00", sync_status: "pending",
+    });
+    expect(sale.receipt_no).toBe("ACC-R1-ABCD-000001");
+    expect(await repo.getMeta("device_seq")).toBe(1);
+
+    const [entry] = await repo.query("outbox");
+    expect(entry).toMatchObject({ state: "pending", device_seq: 1, attempts: 0 });
+    expect(entry.event.payload.sale).toMatchObject({
+      id: sale.id, register_id: CONTEXT.register_id, currency: "GHS",
+      totals: { subtotal: "70.00", total: "70.00" },
+    });
+    expect(entry.event.payload.sale.lines[0]).toMatchObject({ quantity: "2", unit_price: "35.00" });
+    // v3 (step 3.1) still names the seller, so a later sign-in by someone else does not take
+    // the credit (ADR-050).
+    expect(entry.event.schema).toBe(4);
+    expect(entry.event.payload.sale.tenders).toEqual([
+      { id: expect.any(String), method: "cash", amount: "100.00", change: "30.00" },
+    ]);
+    expect(entry.event.payload.sale.seller_membership_id).toBe(CONTEXT.seller_membership_id);
+    expect(sale.seller_membership_id).toBe(CONTEXT.seller_membership_id);
+
+    const [stock] = await repo.query("stock_levels");
+    expect(stock.on_hand).toBe("8.000");
+  });
+
+  it("records a split MoMo and cash payment, with change only from the cash", async () => {
+    const repo = freshRepo();
+    const sale = await recordSale({
+      repo,
+      context: CONTEXT,
+      cart: [{ item: MILO, quantity: "1" }],
+      payments: [
+        { method: "momo", amount: "20", reference: " MP2401.A5 " },
+        { method: "cash", amount: "20" },
+        { method: "card", amount: "" }, // an empty extra row is ignored
+      ],
+    });
+    expect(sale).toMatchObject({ total: "35.00", tendered: "40.00", change: "5.00" });
+    expect(sale.tenders.map(({ id: _id, ...t }) => t)).toEqual([
+      { method: "momo", amount: "20.00", reference: "MP2401.A5", change: "0.00" },
+      { method: "cash", amount: "20.00", change: "5.00" },
+    ]);
+    const [entry] = await repo.query("outbox");
+    expect(entry.event.payload.sale.tenders).toEqual(sale.tenders);
+  });
+
+  it.each([
+    [[{ method: "card", amount: "40" }], "non_cash_over_total"],
+    [[{ method: "momo", amount: "20" }, { method: "cash", amount: "10" }], "payment_short"],
+    [[{ method: "cheque", amount: "35" }], "invalid_method"],
+    [[{ method: "momo", amount: "0" }], "invalid_amount"],
+    [[{ method: "momo", amount: "35", reference: "x".repeat(101) }], "invalid_reference"],
+    [[{ method: "cash", amount: "" }], "invalid_amount"],
+  ])("refuses a payment the till must not accept (%#)", async (payments, code) => {
+    const repo = freshRepo();
+    await expect(
+      recordSale({ repo, context: CONTEXT, cart: [{ item: MILO, quantity: "1" }], payments }),
+    ).rejects.toMatchObject({ code });
+    expect(await repo.count("sales")).toBe(0);
+    expect(await repo.count("outbox")).toBe(0);
+  });
+
+  it("numbers sales consecutively", async () => {
+    const repo = freshRepo();
+    for (let i = 0; i < 3; i += 1) {
+      await recordSale({ repo, context: CONTEXT, cart: [{ item: MILO, quantity: "1" }], tendered: "35" });
+    }
+    const seqs = (await repo.query("sales")).map((s) => s.device_seq).sort();
+    expect(seqs).toEqual([1, 2, 3]);
+    expect(receiptNumber(CONTEXT, 12)).toBe("ACC-R1-ABCD-000012");
+  });
+
+  it.each([
+    [[], "35", "empty_cart"],
+    [[{ item: MILO, quantity: "0" }], "35", "invalid_quantity"],
+    [[{ item: MILO, quantity: "1.0001" }], "35", "invalid_quantity"],
+    [[{ item: MILO, quantity: "1" }], "34.99", "payment_short"],
+    [[{ item: MILO, quantity: "1" }], "abc", "invalid_amount"],
+  ])("refuses an invalid sale (%#) and writes nothing", async (cart, tendered, code) => {
+    const repo = freshRepo();
+    await expect(recordSale({ repo, context: CONTEXT, cart, tendered })).rejects.toMatchObject({ code });
+    expect(await repo.count("sales")).toBe(0);
+    expect(await repo.count("outbox")).toBe(0);
+  });
+
+  it("writes nothing at all if the event fails the shared contract", async () => {
+    const repo = freshRepo();
+    await seedStock(repo);
+    const broken = { ...MILO, variant_id: "not-a-uuid" };
+    await expect(
+      recordSale({ repo, context: CONTEXT, cart: [{ item: broken, quantity: "1" }], tendered: "35" }),
+    ).rejects.toMatchObject({ code: "invalid_event" });
+    expect(await repo.count("sales")).toBe(0);
+    expect(await repo.count("outbox")).toBe(0);
+    expect(await repo.getMeta("device_seq")).toBeUndefined();
+    expect((await repo.query("stock_levels"))[0].on_hand).toBe("10.000");
+  });
+
+  it("refuses to sell when nobody is signed in", async () => {
+    const repo = freshRepo();
+    await expect(
+      recordSale({
+        repo,
+        context: { ...CONTEXT, seller_membership_id: undefined },
+        cart: [{ item: MILO, quantity: "1" }],
+        tendered: "35",
+      }),
+    ).rejects.toMatchObject({ code: "not_signed_in" });
+    expect(await repo.count("sales")).toBe(0);
+  });
+
+  it("refuses to sell on a device that is not a till", async () => {
+    const repo = freshRepo();
+    await expect(
+      recordSale({ repo, context: { ...CONTEXT, register_id: null }, cart: [{ item: MILO, quantity: "1" }], tendered: "35" }),
+    ).rejects.toMatchObject({ code: "no_register" });
+  });
+});

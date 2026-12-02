@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alfacalix.example/contracts/sync/sale.completed.v2.schema.json",
+  "title": "sale.completed v2",
+  "description": "As v1, plus `seller_membership_id`: the member signed in on the device when the sale was made. The server credits the sale to that member only if they had signed in on this device before the sale; otherwise the sale is credited to the member who sent it and flagged `seller_unverified` (ADR-050). Amounts and quantities are decimal strings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "idempotency_key",
+    "type",
+    "schema",
+    "device_seq",
+    "device_created_at",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 100
+    },
+    "type": {
+      "const": "sale.completed"
+    },
+    "schema": {
+      "const": 2
+    },
+    "device_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "device_created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sale"
+      ],
+      "properties": {
+        "sale": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "register_id",
+            "receipt_no",
+            "currency",
+            "lines",
+            "tenders",
+            "totals",
+            "seller_membership_id"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "register_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "receipt_no": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "lines": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "variant_id",
+                  "name",
+                  "quantity",
+                  "unit_price",
+                  "price_version_id"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "variant_id": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "quantity": {
+                    "$ref": "#/$defs/positiveDecimal"
+                  },
+                  "unit_price": {
+                    "$ref": "#/$defs/decimal"
+                  },
+                  "price_version_id": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "tenders": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 10,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "method",
+                  "amount"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "method": {
+                    "const": "cash"
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/decimal"
+                  },
+                  "change": {
+                    "$ref": "#/$defs/decimal"
+                  }
+                }
+              }
+            },
+            "totals": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "subtotal",
+                "total"
+              ],
+              "properties": {
+                "subtotal": {
+                  "$ref": "#/$defs/decimal"
+                },
+                "total": {
+                  "$ref": "#/$defs/decimal"
+                }
+              }
+            },
+            "seller_membership_id": {
+              "$ref": "#/$defs/uuid"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "positiveDecimal": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,11}(\\.\\d{1,3})?$"
+    }
+  }
+}
