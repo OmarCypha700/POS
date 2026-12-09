@@ -14,6 +14,33 @@ _counter = itertools.count(1)
 PASSWORD = "correct-horse-battery"
 
 
+def pytest_sessionstart(session):
+    """With ACPOS_DB=postgres, stop at once with a plain message if PostgreSQL is not running,
+    instead of every test failing with a connection error."""
+    from django.conf import settings
+
+    db = settings.DATABASES["default"]
+    if "postgres" not in db["ENGINE"]:
+        return
+    import psycopg
+
+    try:
+        psycopg.connect(
+            host=db["HOST"] or "localhost",
+            port=db["PORT"] or 5432,
+            user=db["USER"],
+            password=db["PASSWORD"],
+            dbname=db["NAME"],
+            connect_timeout=3,
+        ).close()
+    except psycopg.OperationalError as exc:
+        pytest.exit(
+            "PostgreSQL is not reachable. Start it with: Start-Service postgresql-x64-18 "
+            f"(as administrator), or unset ACPOS_DB to use SQLite.\n{exc}",
+            returncode=2,
+        )
+
+
 def device_payload(label="Test device", register_id=None):
     data = {"installation_id": str(uuid.uuid4()), "platform": "pwa", "label": label}
     if register_id:
@@ -51,6 +78,12 @@ class Business:
 
     def add_staff(self, template_code, scope_type="business", scope_ids=None, name=None):
         """Create a staff member through the API and return a client signed in as them."""
+        return self.add_staff_with_role(
+            self.role_id(template_code), scope_type, scope_ids, name=name
+        )
+
+    def add_staff_with_role(self, role_id, scope_type="business", scope_ids=None, name=None):
+        """Like add_staff, for any role (a custom one) by its id."""
         n = next(_counter)
         email = f"staff{n}@example.test"
         resp = self.client.post(
@@ -59,7 +92,7 @@ class Business:
                 "display_name": name or f"Staff {n}",
                 "email": email,
                 "password": PASSWORD,
-                "role": self.role_id(template_code),
+                "role": str(role_id),
                 "scope_type": scope_type,
                 "scope_ids": [str(i) for i in (scope_ids or [])],
             },
@@ -74,8 +107,29 @@ class Business:
         assert login.status_code == 200, login.json()
         staff_client = authed_client(login.json()["access_token"])
         staff_client.membership_id = resp.json()["id"]
+        staff_client.email = email
         staff_client.tokens = login.json()
         return staff_client
+
+
+@pytest.fixture
+def rls_unforced(transactional_db):
+    """Lift FORCE ROW LEVEL SECURITY for a test that runs pg_dump. Tests connect as the
+    tables' owner with the policies forced on it; a real installation dumps as the owner
+    without FORCE, and pg_dump refuses (rightly) to dump a table whose rows policies
+    would hide. Forced again afterwards."""
+    from django.db import connection
+
+    from apps.platform_core import rls
+
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            for table, _nullable in rls.tenant_tables(connection):
+                quoted = connection.ops.quote_name(table)
+                cursor.execute(f"ALTER TABLE {quoted} NO FORCE ROW LEVEL SECURITY")
+    yield
+    if connection.vendor == "postgresql":
+        rls.apply_policies(connection, force=True)
 
 
 @pytest.fixture

@@ -46,6 +46,10 @@ class User(AbstractBaseUser, UUIDModel, TimestampedModel):
     display_name = models.CharField(max_length=150)
     is_active = models.BooleanField(default=True)
     is_platform_staff = models.BooleanField(default=False)
+    # Step 5.6 (D-P9): wrong passwords in a row, and the pause they lead to. Per account, so
+    # the same for every business the person belongs to.
+    failed_sign_ins = models.PositiveSmallIntegerField(default=0)
+    paused_until = models.DateTimeField(null=True, blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["display_name"]
@@ -160,6 +164,64 @@ class DeviceToken(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     used_at = models.DateTimeField(null=True, blank=True)  # refresh tokens are single-use
     revoked_at = models.DateTimeField(null=True, blank=True)
+    # Step 5.5: someone who must use two-step sign-in and has not set it up signs in only to
+    # set it up; the session can do nothing else until they have.
+    setup_only = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.kind} token {self.id}"  # never the token itself
+
+
+# ---------------------------------------------------------------- two-step sign-in (step 5.5)
+
+
+class TwoStep(models.Model):
+    """An account's authenticator app (TOTP). Global like User: one per person, used for every
+    business they belong to. The secret is stored encrypted (accounts/two_step.py)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="two_step")
+    secret = models.TextField()  # Fernet token, never the secret itself
+    confirmed_at = models.DateTimeField(null=True, blank=True)  # null = set-up not finished
+    last_step = models.BigIntegerField(null=True, blank=True)  # a code is never used twice
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"two-step for {self.user_id}"
+
+    @property
+    def enabled(self):
+        return self.confirmed_at is not None
+
+
+class RecoveryCode(models.Model):
+    """One of an account's one-time recovery codes, stored as a SHA-256 hash."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="recovery_codes")
+    code_hash = models.CharField(max_length=64)
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"recovery code {self.id}"
+
+
+class SignInChallenge(models.Model):
+    """The second step of a sign-in: the password was right; the code is still to come.
+    Short-lived, one-time, and a few wrong codes end it. Holds what the sign-in needs to
+    finish (the business chosen and the device), so the code step sends only the code."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    membership_id = models.UUIDField()
+    tenant_id = models.UUIDField()
+    device = models.JSONField()
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"sign-in challenge {self.id}"

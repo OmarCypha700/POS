@@ -72,15 +72,50 @@ def _problem(status_code, code, title, detail, extra=None):
     return Response(body, status=status_code, content_type=PROBLEM_CONTENT_TYPE)
 
 
+def _deliberate(context):
+    """Database aliases the view keeps out of the request transaction (non_atomic_requests)."""
+    dispatch = getattr(context.get("view"), "dispatch", None)
+    return getattr(dispatch, "_non_atomic_requests", set())
+
+
+def _roll_back_request(context):
+    """Undo whatever the request wrote before the error, as DRF does for its own errors.
+
+    Views marked non_atomic_requests commit on purpose before raising (a reused refresh token
+    is revoked, a wrong PIN is counted), so their databases are left alone.
+    """
+    from django.db import connections
+
+    deliberate = _deliberate(context)
+    for connection in connections.all():
+        if (
+            connection.alias not in deliberate
+            and connection.settings_dict.get("ATOMIC_REQUESTS")
+            and connection.in_atomic_block
+        ):
+            connection.set_rollback(True)
+
+
 def problem_exception_handler(exc, context):
     if isinstance(exc, DomainError):
+        _roll_back_request(context)
         return _problem(exc.status_code, exc.code, exc.title, str(exc.detail), exc.extra)
 
     # Imported here: rest_framework.views imports the authentication classes at module load,
     # and those import domain services that import this module.
+    from django.db import connections
     from rest_framework.views import exception_handler
 
+    # DRF's handler marks every open transaction for rollback. A non-atomic view has none of
+    # its own; an outer one (a test's, or a caller's) is not the request's to undo.
+    kept = {
+        alias: connections[alias].needs_rollback
+        for alias in _deliberate(context)
+        if connections[alias].in_atomic_block
+    }
     response = exception_handler(exc, context)
+    for alias, needs_rollback in kept.items():
+        connections[alias].needs_rollback = needs_rollback
     if response is None:
         return None  # unhandled: Django returns 500 and the error is logged
 

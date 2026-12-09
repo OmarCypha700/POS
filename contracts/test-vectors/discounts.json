@@ -1,0 +1,208 @@
+{
+  "description": "Golden cases for discounts (step 4.3, ADR-043). Run by pytest (backend/tests/test_sale_vectors.py) and Vitest (frontend/src/domain/sale.test.js). Rules: each line total = quantity x unit_price rounded half-up to the currency's minor units. A line discount is {type: percent|amount, value}: percent = line total x value / 100 rounded half-up (value 0 to 100); amount = value rounded. It comes off its line first and can never be more than the line. A sale discount works the same on what is left after line discounts, and is then spread over the lines in proportion to what each has left, to the minor unit, by largest remainder: each share is rounded down, then the leftover units go one each to the lines with the largest remainders, earlier lines first on ties. Net line total = line total - line discount - share. subtotal = sum of line totals; discount_total = line discounts + sale discount; total = subtotal - discount_total. max_discount_percent = the largest (line discount + share) / line total x 100 over lines with a line total above zero, rounded half-up to 2 places; this is what a role's discount limit is checked against. A discount that is more than what it applies to is refused with discount_too_large; a percentage outside 0 to 100 or an unknown type with invalid_discount.",
+  "cases": [
+    {
+      "name": "no discount",
+      "currency": "GHS",
+      "lines": [
+        { "quantity": "2", "unit_price": "12.50" },
+        { "quantity": "1", "unit_price": "0.99" }
+      ],
+      "sale_discount": null,
+      "expected": {
+        "line_totals": ["25.00", "0.99"],
+        "line_discounts": ["0.00", "0.00"],
+        "sale_discount_shares": ["0.00", "0.00"],
+        "net_line_totals": ["25.00", "0.99"],
+        "subtotal": "25.99",
+        "sale_discount": "0.00",
+        "discount_total": "0.00",
+        "total": "25.99",
+        "max_discount_percent": "0.00"
+      }
+    },
+    {
+      "name": "percentage off one line",
+      "currency": "GHS",
+      "lines": [
+        { "quantity": "3", "unit_price": "12.50", "discount": { "type": "percent", "value": "10" } },
+        { "quantity": "1", "unit_price": "8.00" }
+      ],
+      "sale_discount": null,
+      "expected": {
+        "line_totals": ["37.50", "8.00"],
+        "line_discounts": ["3.75", "0.00"],
+        "sale_discount_shares": ["0.00", "0.00"],
+        "net_line_totals": ["33.75", "8.00"],
+        "subtotal": "45.50",
+        "sale_discount": "0.00",
+        "discount_total": "3.75",
+        "total": "41.75",
+        "max_discount_percent": "10.00"
+      }
+    },
+    {
+      "name": "amount off one line, percentage rounded",
+      "currency": "GHS",
+      "lines": [{ "quantity": "1", "unit_price": "35.00", "discount": { "type": "amount", "value": "2" } }],
+      "sale_discount": null,
+      "expected": {
+        "line_totals": ["35.00"],
+        "line_discounts": ["2.00"],
+        "sale_discount_shares": ["0.00"],
+        "net_line_totals": ["33.00"],
+        "subtotal": "35.00",
+        "sale_discount": "0.00",
+        "discount_total": "2.00",
+        "total": "33.00",
+        "max_discount_percent": "5.71"
+      }
+    },
+    {
+      "name": "percentage discount rounds half up",
+      "currency": "GHS",
+      "lines": [{ "quantity": "1", "unit_price": "3.30", "discount": { "type": "percent", "value": "15" } }],
+      "sale_discount": null,
+      "expected": {
+        "line_totals": ["3.30"],
+        "line_discounts": ["0.50"],
+        "sale_discount_shares": ["0.00"],
+        "net_line_totals": ["2.80"],
+        "subtotal": "3.30",
+        "sale_discount": "0.00",
+        "discount_total": "0.50",
+        "total": "2.80",
+        "max_discount_percent": "15.15"
+      }
+    },
+    {
+      "name": "sale percentage spread by largest remainder",
+      "currency": "GHS",
+      "lines": [
+        { "quantity": "1", "unit_price": "10.00" },
+        { "quantity": "1", "unit_price": "20.00" },
+        { "quantity": "1", "unit_price": "3.33" }
+      ],
+      "sale_discount": { "type": "percent", "value": "10" },
+      "expected": {
+        "line_totals": ["10.00", "20.00", "3.33"],
+        "line_discounts": ["0.00", "0.00", "0.00"],
+        "sale_discount_shares": ["1.00", "2.00", "0.33"],
+        "net_line_totals": ["9.00", "18.00", "3.00"],
+        "subtotal": "33.33",
+        "sale_discount": "3.33",
+        "discount_total": "3.33",
+        "total": "30.00",
+        "max_discount_percent": "10.00"
+      }
+    },
+    {
+      "name": "line discount then sale amount, both counted per line",
+      "currency": "GHS",
+      "lines": [
+        { "quantity": "2", "unit_price": "10.00", "discount": { "type": "percent", "value": "10" } },
+        { "quantity": "1", "unit_price": "12.00" }
+      ],
+      "sale_discount": { "type": "amount", "value": "5.00" },
+      "expected": {
+        "line_totals": ["20.00", "12.00"],
+        "line_discounts": ["2.00", "0.00"],
+        "sale_discount_shares": ["3.00", "2.00"],
+        "net_line_totals": ["15.00", "10.00"],
+        "subtotal": "32.00",
+        "sale_discount": "5.00",
+        "discount_total": "7.00",
+        "total": "25.00",
+        "max_discount_percent": "25.00"
+      }
+    },
+    {
+      "name": "leftover unit goes to the earlier line on a tie",
+      "currency": "GHS",
+      "lines": [
+        { "quantity": "1", "unit_price": "1.00" },
+        { "quantity": "1", "unit_price": "1.00" },
+        { "quantity": "1", "unit_price": "1.00" }
+      ],
+      "sale_discount": { "type": "amount", "value": "0.01" },
+      "expected": {
+        "line_totals": ["1.00", "1.00", "1.00"],
+        "line_discounts": ["0.00", "0.00", "0.00"],
+        "sale_discount_shares": ["0.01", "0.00", "0.00"],
+        "net_line_totals": ["0.99", "1.00", "1.00"],
+        "subtotal": "3.00",
+        "sale_discount": "0.01",
+        "discount_total": "0.01",
+        "total": "2.99",
+        "max_discount_percent": "1.00"
+      }
+    },
+    {
+      "name": "a free item",
+      "currency": "GHS",
+      "lines": [
+        { "quantity": "1", "unit_price": "5.00", "discount": { "type": "percent", "value": "100" } },
+        { "quantity": "1", "unit_price": "7.00" }
+      ],
+      "sale_discount": null,
+      "expected": {
+        "line_totals": ["5.00", "7.00"],
+        "line_discounts": ["5.00", "0.00"],
+        "sale_discount_shares": ["0.00", "0.00"],
+        "net_line_totals": ["0.00", "7.00"],
+        "subtotal": "12.00",
+        "sale_discount": "0.00",
+        "discount_total": "5.00",
+        "total": "7.00",
+        "max_discount_percent": "100.00"
+      }
+    },
+    {
+      "name": "currency without minor units",
+      "currency": "XOF",
+      "lines": [{ "quantity": "3", "unit_price": "333" }],
+      "sale_discount": { "type": "percent", "value": "10" },
+      "expected": {
+        "line_totals": ["999"],
+        "line_discounts": ["0"],
+        "sale_discount_shares": ["100"],
+        "net_line_totals": ["899"],
+        "subtotal": "999",
+        "sale_discount": "100",
+        "discount_total": "100",
+        "total": "899",
+        "max_discount_percent": "10.01"
+      }
+    }
+  ],
+  "error_cases": [
+    {
+      "name": "amount off a line is more than the line",
+      "currency": "GHS",
+      "lines": [{ "quantity": "1", "unit_price": "5.00", "discount": { "type": "amount", "value": "6.00" } }],
+      "sale_discount": null,
+      "error": "discount_too_large"
+    },
+    {
+      "name": "sale amount is more than what is left",
+      "currency": "GHS",
+      "lines": [{ "quantity": "1", "unit_price": "5.00", "discount": { "type": "amount", "value": "1.00" } }],
+      "sale_discount": { "type": "amount", "value": "4.01" },
+      "error": "discount_too_large"
+    },
+    {
+      "name": "percentage above 100",
+      "currency": "GHS",
+      "lines": [{ "quantity": "1", "unit_price": "5.00", "discount": { "type": "percent", "value": "120" } }],
+      "sale_discount": null,
+      "error": "invalid_discount"
+    },
+    {
+      "name": "unknown discount type",
+      "currency": "GHS",
+      "lines": [{ "quantity": "1", "unit_price": "5.00" }],
+      "sale_discount": { "type": "coupon", "value": "1" },
+      "error": "invalid_discount"
+    }
+  ]
+}

@@ -16,7 +16,8 @@ def _create_triggers(schema_editor, table):
         schema_editor.execute(
             "CREATE OR REPLACE FUNCTION acpos_forbid_modification() RETURNS trigger "
             "LANGUAGE plpgsql AS $$ BEGIN "
-            "RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END; $$;"
+            "RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END; $$;",
+            params=None,  # no parameters: keep psycopg from reading '%' as a placeholder
         )
         schema_editor.execute(f"DROP TRIGGER IF EXISTS {table}_append_only ON {table};")
         schema_editor.execute(

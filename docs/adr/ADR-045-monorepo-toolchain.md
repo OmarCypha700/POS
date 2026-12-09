@@ -3,7 +3,7 @@
 **Status:** Proposed (layout confirmed by product owner, 30 Nov 2026)
 
 ## Decision
-A monorepo at `D:\POS Backend` (backend, frontend, electron, mobile, contracts, deploy, control-centre, docs). `D:\POS Frontend` is not used.
+A monorepo at `D:\POS` (named `D:\POS Backend` until 5 Dec 2026) (backend, frontend, electron, mobile, contracts, deploy, control-centre, docs). `D:\POS Frontend` is not used.
 
 Toolchain, with versions confirmed against current releases at scaffold time:
 - Backend: Python 3.12, Django 5.2 LTS, DRF, drf-spectacular, PostgreSQL 16 or 17.

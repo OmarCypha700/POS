@@ -24,6 +24,9 @@ STAFF = [
     ("manager@demo.test", "Kofi Asante", "general_manager", "business", None),
     ("branch@demo.test", "Efua Boateng", "branch_manager", "branch", "kumasi_branch"),
     ("cashier@demo.test", "Yaw Owusu", "cashier", "register", "main_register"),
+    # Step 4.6: receives transfers and counts stock in Kumasi; large stocktake differences
+    # go to Efua, the Kumasi branch manager.
+    ("stock@demo.test", "Akosua Darko", "stock_clerk", "branch", "kumasi_branch"),
 ]
 
 
@@ -47,10 +50,20 @@ PRODUCTS = [
     ("Phone charging", "each", "2.00", None, "SVC-CHG", None, None, None, False),
 ]
 
+# Step 4.8: a product sold in sizes, each with its own price, SKU, barcode, cost and stock.
+# (size, price, cost, sku, barcode, stock at Accra, stock at Kumasi); the first is the default.
+SIZED_PRODUCT = (
+    "Fanta",
+    [
+        ("330ml", "6.00", "4.50", "FANTA-330", "6001012", "24", "24"),
+        ("500ml", "8.00", "6.20", "FANTA-500", "6001013", "12", "12"),
+    ],
+)
+
 
 # Till buttons, in order (step 3.2). Products not listed here stay uncategorised.
 CATEGORIES = {
-    "Drinks": ["Milo 400g", "Peak Milk 160g", "Voltic Water 500ml", "Coca-Cola 500ml"],
+    "Drinks": ["Milo 400g", "Peak Milk 160g", "Voltic Water 500ml", "Coca-Cola 500ml", "Fanta"],
     "Food": [
         "Sugar 1kg",
         "Bread (sliced)",
@@ -88,6 +101,38 @@ def _seed_products(owner, branches):
         if not tracks:
             continue
         variant = catalogue.default_variant(product)
+        for branch, quantity in zip(branches, (accra, kumasi), strict=True):
+            inventory.set_opening_stock(
+                actor=owner, variant=variant, branch=branch, quantity=quantity
+            )
+
+    name, sizes = SIZED_PRODUCT
+    (first, price, cost, sku, barcode, *_), *others = sizes
+    product = catalogue.create_product(
+        actor=owner,
+        name=name,
+        price=price,
+        cost_price=cost,
+        sku=sku,
+        barcodes=[barcode],
+        category=category_of.get(name),
+    )
+    variants = [catalogue.default_variant(product)]
+    for size, price, cost, sku, barcode, *_ in others:
+        variants.append(
+            catalogue.add_variant(
+                product,
+                actor=owner,
+                name=size,
+                default_name=first,
+                price=price,
+                cost_price=cost,
+                sku=sku,
+                barcodes=[barcode],
+            )
+        )
+    for variant, (*_, accra, kumasi) in zip(variants, sizes, strict=True):
+        variant.refresh_from_db()
         for branch, quantity in zip(branches, (accra, kumasi), strict=True):
             inventory.set_opening_stock(
                 actor=owner, variant=variant, branch=branch, quantity=quantity

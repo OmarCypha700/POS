@@ -10,14 +10,20 @@ Guard rules:
 5. A business always keeps at least one active owner.
 """
 
+from decimal import Decimal
 from importlib import import_module
 
 from django.apps import apps as django_apps
 from django.db import transaction
+from django.db.models import Q
 
+from apps.accounts import selectors as account_selectors
 from apps.accounts import services as account_services
+from apps.accounts import two_step as account_two_step
 from apps.accounts.models import Membership
 from apps.audit import services as audit
+from apps.organisations import selectors as org_selectors
+from apps.organisations import services as org_services
 from apps.organisations.models import Branch, Register
 from apps.platform_core.context import platform_scope
 from apps.platform_core.errors import ConflictError, DomainError, PermissionDeniedError
@@ -27,6 +33,10 @@ from .models import Permission, Role, RolePermission, ScopeAssignment
 from .templates import OWNER, ROLE_TEMPLATES
 
 MANAGE_MEMBERS = "access_control.member.edit"
+
+# A limited permission added to a role by hand starts at the safe end of its limit, never at
+# "no limit" (an empty condition): e.g. a discount limit of 0% (step 4.3).
+NEW_PERMISSION_CONDITIONS = {"sales.discount.give": {"max_percent": "0"}}
 
 # ---------------------------------------------------------------- seeding
 
@@ -57,7 +67,12 @@ def _set_role_permissions(role, codes):
     RolePermission.objects.filter(role=role).exclude(permission_id__in=codes).delete()
     existing = set(RolePermission.objects.filter(role=role).values_list("permission_id", flat=True))
     RolePermission.objects.bulk_create(
-        [RolePermission(role=role, permission_id=c) for c in sorted(set(codes) - existing)]
+        [
+            RolePermission(
+                role=role, permission_id=c, conditions=NEW_PERMISSION_CONDITIONS.get(c, {})
+            )
+            for c in sorted(set(codes) - existing)
+        ]
     )
 
 
@@ -80,6 +95,12 @@ def seed_role_templates():
                 },
             )
             _set_role_permissions(role, spec["permissions"])
+            conditions = spec.get("conditions", {})
+            for rp in RolePermission.objects.filter(role=role):
+                wanted = conditions.get(rp.permission_id, {})
+                if rp.conditions != wanted:
+                    rp.conditions = wanted
+                    rp.save(update_fields=["conditions"])
 
 
 @transaction.atomic
@@ -118,7 +139,7 @@ def sync_template_roles():
 
     with platform_scope():
         templates = {
-            t.template_code: set(t.role_permissions.values_list("permission_id", flat=True))
+            t.template_code: dict(t.role_permissions.values_list("permission_id", "conditions"))
             for t in Role.all_tenants.filter(tenant__isnull=True, grants_all=False)
         }
         copies = list(
@@ -126,13 +147,19 @@ def sync_template_roles():
         )
     for role in copies:
         offered = set(role.template_permissions_offered)
-        new = templates[role.template_code] - offered
+        template = templates[role.template_code]
+        new = set(template) - offered
         if not new:
             continue
         with tenant_context(role.tenant_id), transaction.atomic():
             existing = set(role.role_permissions.values_list("permission_id", flat=True))
             RolePermission.objects.bulk_create(
-                [RolePermission(role=role, permission_id=c) for c in sorted(new - existing)]
+                [
+                    # With the template's conditions, e.g. a discount limit (step 4.3): a
+                    # permission added without its limit would mean "no limit".
+                    RolePermission(role=role, permission_id=c, conditions=template[c] or {})
+                    for c in sorted(new - existing)
+                ]
             )
             role.template_permissions_offered = sorted(offered | new)
             role.save(update_fields=["template_permissions_offered", "updated_at"])
@@ -322,6 +349,64 @@ def set_member_status(*, actor, membership, status):
     return account_services.set_membership_status(membership, status, actor=actor)
 
 
+def set_member_password(*, actor, membership, password):
+    """A manager gives a staff member a new password (they forgot theirs). Not allowed for an
+    account that is also used for another business: that business's data is not ours to
+    open."""
+    _require_can_manage(actor, membership)
+    if account_selectors.belongs_to_other_business(membership.user, membership.tenant_id):
+        raise PermissionDeniedError(
+            "This person also uses their account for another business, so only they can "
+            "change its password.",
+            code="shared_account",
+        )
+    account_services.set_password(membership.user, password, actor=actor)
+
+
+def lift_member_pause(*, actor, membership):
+    """Let a staff member sign in again before their pause after wrong passwords ends
+    (step 5.6, D-P9). Like a new password: not an owner's unless you are one, and not for an
+    account also used for another business (the pause protects that business too)."""
+    _require_can_manage(actor, membership)
+    if account_selectors.belongs_to_other_business(membership.user, membership.tenant_id):
+        raise PermissionDeniedError(
+            "This person also uses their account for another business, so the pause cannot be "
+            "lifted here; it ends by itself after 15 minutes.",
+            code="shared_account",
+        )
+    account_services.lift_pause(membership, actor=actor)
+
+
+def reset_member_two_step(*, actor, membership):
+    """Turn off a staff member's two-step sign-in (they lost their phone); they set it up
+    again. Like a new password: not your own (use Settings), an owner's only by an owner,
+    and not for an account also used for another business."""
+    _require_can_manage(actor, membership)
+    if account_selectors.belongs_to_other_business(membership.user, membership.tenant_id):
+        raise PermissionDeniedError(
+            "This person also uses their account for another business, so only they can "
+            "change its two-step sign-in.",
+            code="shared_account",
+        )
+    account_two_step.reset_for(membership, actor=actor)
+
+
+def two_step_requirement():
+    return org_selectors.two_step_for()
+
+
+def set_two_step_requirement(*, actor, organisation, permissions):
+    """Who must use two-step sign-in: everyone holding any of these permissions."""
+    known = set(Permission.objects.values_list("code", flat=True))
+    unknown = sorted(set(permissions) - known)
+    if unknown:
+        raise DomainError(
+            f"Unknown permissions: {', '.join(unknown)}.",
+            code="invalid_value",
+        )
+    return org_services.set_two_step_for(organisation, permissions, actor=actor)
+
+
 @transaction.atomic
 def add_member(
     *,
@@ -386,12 +471,30 @@ def _ensure_unique_role_name(name, exclude_id=None):
         raise ConflictError(f"A role named '{name}' already exists.", code="duplicate_name")
 
 
+def _catalogue_codes():
+    return sorted(Permission.objects.values_list("code", flat=True))
+
+
+def _require_editable(role):
+    """The owner role never changes; the other built-in roles (copies of the templates) are
+    read-only too (D-P1): copy one to make your own. Their discount limits can still be set
+    (set_permission_limit), as before."""
+    if role.is_system:
+        raise PermissionDeniedError("This role cannot be edited.", code="system_role")
+    if role.template_code:
+        raise PermissionDeniedError(
+            "Built-in roles cannot be changed. Copy it to make your own.", code="template_role"
+        )
+
+
 @transaction.atomic
 def create_role(*, actor, name, description="", permissions=()):
     codes = _validate_codes(permissions)
     _require_subset(actor, codes)
     _ensure_unique_role_name(name)
-    role = Role(name=name, description=description)
+    # For a custom role, template_permissions_offered is the permission list it was made
+    # against: any permission added to the system later is "new since you made this role".
+    role = Role(name=name, description=description, template_permissions_offered=_catalogue_codes())
     role.tenant_id = _current_tenant_or_fail()
     role.save()
     _set_role_permissions(role, codes)
@@ -405,16 +508,144 @@ def create_role(*, actor, name, description="", permissions=()):
     return role
 
 
+def _capped(actor, code, conditions):
+    """A limited permission copied from another role, capped at the copier's own limit."""
+    key = next(iter(NEW_PERMISSION_CONDITIONS.get(code, {})), None)
+    if key is None:
+        return dict(conditions)
+    own = evaluator.limit(actor, code, key)
+    value = conditions.get(key)
+    if own is not None and (value is None or Decimal(str(value)) > own):
+        return {**conditions, key: str(own)}
+    return dict(conditions)
+
+
 @transaction.atomic
-def update_role(role, *, actor, name=None, description=None, permissions=None):
+def copy_role(source, *, actor, name, description=None):
+    """A new custom role with the same permissions and limits as `source` (D-P1). Limits
+    above the copier's own are lowered to theirs; the owner role cannot be copied."""
+    if source.grants_all:
+        raise PermissionDeniedError(
+            "The owner role cannot be copied. Copy the General Manager role instead.",
+            code="system_role",
+        )
+    held = dict(source.role_permissions.values_list("permission_id", "conditions"))
+    _require_subset(actor, held)
+    _ensure_unique_role_name(name)
+    role = Role(
+        name=name,
+        description=source.description if description is None else description,
+        template_permissions_offered=_catalogue_codes(),
+    )
+    role.tenant_id = _current_tenant_or_fail()
+    role.save()
+    RolePermission.objects.bulk_create(
+        [
+            RolePermission(role=role, permission_id=code, conditions=_capped(actor, code, c or {}))
+            for code, c in sorted(held.items())
+        ]
+    )
+    audit.record(
+        action="role.created",
+        target_type="role",
+        target_id=role.id,
+        actor=actor,
+        after={**_role_snapshot(role), "copied_from": source.name},
+    )
+    return role
+
+
+def people_with_role(role):
+    """Active people who have this role somewhere."""
+    return (
+        ScopeAssignment.objects.filter(role=role, membership__status=Membership.Status.ACTIVE)
+        .values("membership_id")
+        .distinct()
+        .count()
+    )
+
+
+@transaction.atomic
+def delete_role(role, *, actor):
+    """Only a custom role that nobody has (people whose access is off included: their records
+    name it)."""
+    _require_editable(role)
+    if ScopeAssignment.objects.filter(role=role).exists():
+        raise ConflictError(
+            "People have this role. Give them another role first.", code="role_in_use"
+        )
+    before = _role_snapshot(role)
+    role_id = role.id
+    role.delete()
+    audit.record(
+        action="role.deleted", target_type="role", target_id=role_id, actor=actor, before=before
+    )
+
+
+def roles_holding(code):
+    """Names of this business's roles that hold a permission, the owner's included."""
+    rows = Role.objects.filter(Q(grants_all=True) | Q(role_permissions__permission_id=code))
+    return sorted(set(rows.values_list("name", flat=True)))
+
+
+def roles_with_limit(code, key):
+    """(role, limit) for each role that holds a limited permission; limit None = no limit.
+    The owner's role (every permission, no limit) is left out."""
+    rows = (
+        RolePermission.objects.filter(
+            permission_id=code, role__in=Role.objects.filter(grants_all=False)
+        )
+        .select_related("role")
+        .order_by("role__name")
+    )
+    return [(rp.role, rp.conditions.get(key)) for rp in rows]
+
+
+@transaction.atomic
+def set_permission_limit(role, *, actor, code, key, value):
+    """Change the limit a role has under a permission (e.g. the discount limit, step 4.3).
+    `value` None = no limit. Nobody can give a role more than they may do themselves."""
     if role.is_system:
         raise PermissionDeniedError("This role cannot be edited.", code="system_role")
+    rp = RolePermission.objects.select_for_update().filter(role=role, permission_id=code).first()
+    if rp is None:
+        raise DomainError(
+            "This role does not have that permission.", code="not_found", status_code=404
+        )
+    own = evaluator.limit(actor, code, key)
+    if own is not None and (value is None or value > own):
+        raise PermissionDeniedError(
+            "You cannot give a role more than you may do yourself.",
+            code="privilege_escalation",
+        )
+    before = dict(rp.conditions)
+    conditions = {k: v for k, v in before.items() if k != key}
+    if value is not None:
+        conditions[key] = str(value)
+    rp.conditions = conditions
+    rp.save(update_fields=["conditions"])
+    audit.record(
+        action="role.limit_changed",
+        target_type="role",
+        target_id=role.id,
+        actor=actor,
+        before={"permission": code, "conditions": before},
+        after={"permission": code, "conditions": conditions},
+    )
+    return rp
+
+
+@transaction.atomic
+def update_role(role, *, actor, name=None, description=None, permissions=None):
+    _require_editable(role)
     before = _role_snapshot(role)
     if permissions is not None:
         codes = _validate_codes(permissions)
         # Removing permissions is always allowed; adding requires holding them.
         _require_subset(actor, codes - set(before["permissions"]))
         _set_role_permissions(role, codes)
+        # The editor has now seen every permission there is: none is "new" any more.
+        role.template_permissions_offered = _catalogue_codes()
     if name is not None and name != role.name:
         _ensure_unique_role_name(name, exclude_id=role.id)
         role.name = name

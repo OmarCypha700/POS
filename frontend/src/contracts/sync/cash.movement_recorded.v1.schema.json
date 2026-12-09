@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alfacalix.example/contracts/sync/cash.movement_recorded.v1.schema.json",
+  "title": "cash.movement_recorded v1",
+  "description": "Cash put into (pay_in) or taken out of (payout, drop to the safe) the drawer during a shift, other than sales, debt payments and expenses (step 4.1). Never edited.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "idempotency_key",
+    "type",
+    "schema",
+    "device_seq",
+    "device_created_at",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 100
+    },
+    "type": {
+      "const": "cash.movement_recorded"
+    },
+    "schema": {
+      "const": 1
+    },
+    "device_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "device_created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "movement"
+      ],
+      "properties": {
+        "movement": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "shift_id",
+            "kind",
+            "currency",
+            "amount",
+            "recorded_by_membership_id"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "shift_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "kind": {
+              "enum": [
+                "pay_in",
+                "payout",
+                "drop"
+              ]
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "amount": {
+              "$ref": "#/$defs/positiveMoney"
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "recorded_by_membership_id": {
+              "$ref": "#/$defs/uuid"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "positiveDecimal": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,11}(\\.\\d{1,3})?$"
+    },
+    "positiveMoney": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "money": {
+      "type": "string",
+      "pattern": "^\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "signedMoney": {
+      "type": "string",
+      "pattern": "^-?\\d{1,14}(\\.\\d{1,4})?$"
+    }
+  }
+}

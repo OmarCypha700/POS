@@ -1,0 +1,45 @@
+[project]
+name = "acpos-control-centre"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["**/migrations/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "DJ", "S"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "cc.settings.test"
+python_files = ["test_*.py"]
+addopts = "-q"
+
+# The control centre shares no code with the POS (ADR-058), and its parts are layered: a
+# higher one may import a lower one, never the reverse.
+[tool.importlinter]
+root_package = "cc"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Control centre layering"
+type = "layers"
+layers = [
+    "cc.provisioning",
+    "cc.vault | cc.licensing",
+    "cc.registry",
+    "cc.staff",
+    "cc.stafflog",
+    "cc.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "Nothing from the POS backend"
+type = "forbidden"
+source_modules = ["cc"]
+forbidden_modules = ["apps", "config"]

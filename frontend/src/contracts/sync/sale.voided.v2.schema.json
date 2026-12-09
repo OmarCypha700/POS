@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alfacalix.example/contracts/sync/sale.voided.v2.schema.json",
+  "title": "sale.voided v2",
+  "description": "Step 4.4: a whole sale is undone. Every item goes back in stock and every payment is refunded. It never changes the sale: the server records a new reversal pointing to it. Refunds go back the way the customer paid or in cash; a `credit` refund takes the amount off what the sale's customer owes (D6). The server works out what the items were worth (contracts/test-vectors/reversals.json) and checks it against what was already reversed and what was paid: going past either, or doing it without an approval the rules required (D4), is recorded and flagged for a manager, never refused. `approvals` names the approval requests it relies on (target: the sale). Step 4.5 (v2): an approval may instead be signed by a manager on this till without internet (`offline`).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "idempotency_key",
+    "type",
+    "schema",
+    "device_seq",
+    "device_created_at",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 100
+    },
+    "type": {
+      "const": "sale.voided"
+    },
+    "schema": {
+      "const": 2
+    },
+    "device_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "device_created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "void"
+      ],
+      "properties": {
+        "void": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "sale_id",
+            "register_id",
+            "receipt_no",
+            "currency",
+            "reason",
+            "recorded_by_membership_id",
+            "refunds",
+            "totals"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "sale_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "register_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "receipt_no": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "The refund receipt's own number, from this device's sequence."
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "recorded_by_membership_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "shift_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The till shift the refund was given in; null or absent when shifts are off."
+            },
+            "refunds": {
+              "type": "array",
+              "minItems": 0,
+              "maxItems": 10,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "method",
+                  "amount"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "method": {
+                    "enum": [
+                      "cash",
+                      "momo",
+                      "card",
+                      "bank_transfer",
+                      "credit"
+                    ]
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/positiveMoney"
+                  },
+                  "reference": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                }
+              }
+            },
+            "totals": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "refund_total"
+              ],
+              "properties": {
+                "refund_total": {
+                  "$ref": "#/$defs/decimal"
+                }
+              }
+            },
+            "approvals": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "request_id",
+                      "action"
+                    ],
+                    "properties": {
+                      "request_id": {
+                        "$ref": "#/$defs/uuid"
+                      },
+                      "action": {
+                        "type": "string",
+                        "maxLength": 60
+                      }
+                    },
+                    "description": "Approved online: the id of a request a manager approved (step 4.2)."
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "offline"
+                    ],
+                    "description": "Approved by a manager on this till without internet (step 4.5, ADR-038): their PIN unlocked a key kept on the till, which signed the text in contracts/test-vectors/offline-approval.json.",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "maxLength": 60
+                      },
+                      "offline": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "delegation_id",
+                          "approver_membership_id",
+                          "amount",
+                          "signed_at",
+                          "signature"
+                        ],
+                        "properties": {
+                          "delegation_id": {
+                            "$ref": "#/$defs/uuid"
+                          },
+                          "approver_membership_id": {
+                            "$ref": "#/$defs/uuid"
+                          },
+                          "amount": {
+                            "type": "string",
+                            "pattern": "^\\d{1,14}(\\.\\d{1,4})?$",
+                            "description": "What the manager approved: the refund, or the discount total."
+                          },
+                          "percent": {
+                            "type": "string",
+                            "pattern": "^\\d{1,3}(\\.\\d{1,4})?$",
+                            "description": "Discounts only: the biggest discount on an item, in percent."
+                          },
+                          "signed_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "signature": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9+/]{86}==$",
+                            "description": "Ed25519 signature, base64."
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "positiveDecimal": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,11}(\\.\\d{1,3})?$"
+    },
+    "positiveMoney": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,14}(\\.\\d{1,4})?$"
+    }
+  }
+}

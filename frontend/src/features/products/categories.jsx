@@ -84,7 +84,7 @@ export function Categories({
       </CardHeader>
       <CardContent className="grid gap-3">
         {active.length > 0 && (
-          <ul className="divide-y rounded-md border" aria-label={title}>
+          <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-card" aria-label={title}>
             {active.map((category, index) => (
               <li key={category.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm">
                 {editing?.id === category.id ? (

@@ -1,0 +1,27 @@
+{
+  "description": "One licence signed by a TEST-ONLY key (step 8.4). The control centre must produce exactly `document` from `body` with this seed, and the POS must accept `document` with `public_key`. The seed is published: it must never sign a real licence, and its public key must never be in the app's licence_keys.py.",
+  "test_only_seed": "sLfOULuNKpa8rcG7fQ1YYU9IJWiz2Mug5P1ZbEluq48=",
+  "kid": "test-vector-1",
+  "public_key": "ckM1JlMErSbJg21ybAOHlB7+hwDXZFlam47GH0TsCBQ=",
+  "body": {
+    "licence_id": "0193a5b2-7c41-7e2a-9d10-5f3b8c2e4a61",
+    "installation_id": "5d0c6a1e-3b7f-4c2d-8e9a-1f2b3c4d5e6f",
+    "deployment": "local",
+    "plan": "business",
+    "entitlements": {
+      "features.cloud_sync": true,
+      "limits.branches": 5,
+      "limits.customers": null,
+      "limits.staff": 50
+    },
+    "issued_at": "2026-12-08T09:00:00Z",
+    "valid_until": "2027-01-22T09:00:00Z",
+    "refresh_after": "2026-12-09T09:00:00Z"
+  },
+  "document": {
+    "format": 1,
+    "kid": "test-vector-1",
+    "body": "eyJkZXBsb3ltZW50IjoibG9jYWwiLCJlbnRpdGxlbWVudHMiOnsiZmVhdHVyZXMuY2xvdWRfc3luYyI6dHJ1ZSwibGltaXRzLmJyYW5jaGVzIjo1LCJsaW1pdHMuY3VzdG9tZXJzIjpudWxsLCJsaW1pdHMuc3RhZmYiOjUwfSwiaW5zdGFsbGF0aW9uX2lkIjoiNWQwYzZhMWUtM2I3Zi00YzJkLThlOWEtMWYyYjNjNGQ1ZTZmIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0wOFQwOTowMDowMFoiLCJsaWNlbmNlX2lkIjoiMDE5M2E1YjItN2M0MS03ZTJhLTlkMTAtNWYzYjhjMmU0YTYxIiwicGxhbiI6ImJ1c2luZXNzIiwicmVmcmVzaF9hZnRlciI6IjIwMjYtMTItMDlUMDk6MDA6MDBaIiwidmFsaWRfdW50aWwiOiIyMDI3LTAxLTIyVDA5OjAwOjAwWiJ9",
+    "sig": "fSjusPoOA6-q8G5tqU0Ubt85v5KJzGdCAK_oJzhDAGUVxz7WC3SfRIoNE5gzY1XvkN2se1HRG0HOYJYV0MusDw"
+  }
+}

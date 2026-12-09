@@ -24,7 +24,7 @@ Because nothing exists, the repository structure in §5 is a proposal for a new 
 
 | Decision | Outcome | Recorded in |
 |---|---|---|
-| Repository layout | **Monorepo at `D:\POS Backend`**. `D:\POS Frontend` is not used. | ADR-045 |
+| Repository layout | **Monorepo at `D:\POS`** (named `D:\POS Backend` until 5 Dec 2026). `D:\POS Frontend` is not used. | ADR-045 |
 | Free Mobile POS account model | **One-time online sign-up is required.** After that the app works offline. No account-less, device-only mode in the MVP. | ADR-046 |
 
 The second decision simplifies the design: every device always belongs to a cloud tenant, so "offline mobile to cloud migration" becomes ordinary sync rather than a separate claim-and-import workflow.
@@ -77,7 +77,7 @@ Summary only; each has a proposed ADR in [04-TECHNICAL-DECISIONS-REGISTER.md](04
 ## 5. Proposed repository structure
 
 ```text
-D:\POS Backend\
+D:\POS\
   backend/                    Django project
     config/                   settings/{base,shared,dedicated,local,hybrid,test}.py, urls.py, asgi.py, wsgi.py
     apps/                     one Django app per domain module (created per phase, see doc 05 §2)

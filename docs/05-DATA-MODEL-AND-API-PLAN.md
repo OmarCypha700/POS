@@ -78,7 +78,7 @@ Within layer 4, `sales` may call `catalogue`, `pricing`, `inventory`, `customers
 | Organisation | id, tenant_id, legal_name, trading_name, tin, vat_registered, currency, locale, timezone, rounding_rule | One per tenant in MVP; schema allows several for groups. |
 | Branch | id, tenant_id, organisation_id, code, name, address, timezone override | Physical location. Not a tenant. |
 | Outlet | id, tenant_id, branch_id, name | Optional department/sub-location (also used later for mall units). |
-| Register | id, tenant_id, branch_id, outlet_id?, code (unique per branch), name, status | A checkout station. Receipt prefix derives from branch code + register code. |
+| Register | id, tenant_id, branch_id, outlet_id?, code (unique per branch), name, status, receipt_paper (`80mm`/`58mm`, step 7.3) | A checkout station. Receipt prefix derives from branch code + register code. Receipts print at its paper width. |
 
 ### 3.2 Identity (accounts)
 
@@ -277,7 +277,7 @@ Fee for a gross amount `G`: `fee(G) = clamp(r·G + f, m, c)`.
 ## 10. Labels and barcodes (Phase 7)
 
 - `LabelTemplate` versioned JSON layout: page/label size (mm), DPI, margins, grid, fields (business name/logo, product name, price, unit, variant, SKU, barcode, promo text), fonts.
-- Barcode generation server-side through a tested library (candidate: `python-barcode` / `reportlab` graphics for EAN-13, EAN-8, UPC-A, Code 128; QR via `segno`) — confirmed in spike S10. In-store barcodes generated for products without one use a tenant prefix in the GS1 "restricted circulation" range (20–29) for EAN-13; this must be documented as in-store only.
+- Barcode generation server-side with ReportLab's barcode module (EAN-13, EAN-8, UPC-A, Code 128, QR), confirmed in spike S10 (ADR-053). In-store barcodes generated for products without one use the GS1 restricted-circulation range for use **within a company, 040–049** ("04" + 10 digits + check digit), unique per business and documented as in-store only. *(Corrected in S10, 6 Dec 2026: this read "20–29", which GS1 assigns to geographic regions defined by the national GS1 office.)*
 - A4 PDF output server-side (ReportLab) — preview is the same PDF.
 - Thermal output: (1) PDF at label size through OS print dialog (browser/PWA), (2) ESC/POS / ZPL / TSPL via Electron hardware bridge for tested printers only. Compatibility matrix in `docs/hardware-matrix.md` (Phase 7).
 - `PrintJob` records template version and the `PriceVersion` printed so stale labels can be listed after price changes.

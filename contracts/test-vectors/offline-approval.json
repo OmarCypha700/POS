@@ -1,0 +1,67 @@
+{
+  "description": "Step 4.5 (ADR-038, spike S6): the text a till signs when a manager approves without internet, and its Ed25519 signature. Run by pytest (apps.approvals.services.offline_message, cryptography) and Vitest (src/domain/offline-approval.js, WebCrypto). The key here is a TEST KEY made from the bytes 1..32: it is public and must never be used for anything else.",
+  "key": {
+    "algorithm": "Ed25519",
+    "public_key": "ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=",
+    "private_key_pkcs8": "MC4CAQAwBQYDK2VwBCIEIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g"
+  },
+  "cases": [
+    {
+      "name": "return",
+      "fields": {
+        "delegation_id": "01938a00-0000-7000-8000-000000000001",
+        "action": "sales.refund",
+        "record_id": "01938a00-0000-7000-8000-000000000010",
+        "target_type": "sale",
+        "target_id": "01938a00-0000-7000-8000-000000000020",
+        "amount": "18.00",
+        "currency": "GHS",
+        "percent": null,
+        "requested_by": "01938a00-0000-7000-8000-000000000030",
+        "signed_at": "2026-12-03T09:15:00.000Z"
+      },
+      "message": "acpos-approval-v1\ndelegation:01938a00-0000-7000-8000-000000000001\naction:sales.refund\nrecord:01938a00-0000-7000-8000-000000000010\ntarget:sale:01938a00-0000-7000-8000-000000000020\namount:18.00 GHS\npercent:\nrequested_by:01938a00-0000-7000-8000-000000000030\nsigned_at:2026-12-03T09:15:00.000Z",
+      "signature": "SYmzV1WeZMQccS8kjbDu1RMcxuySxcClmE25AuD3UGJa5+ac0MDMNofaZEw1tCgHTaRudx6yNMSSao4S9+cmCg=="
+    },
+    {
+      "name": "discount",
+      "fields": {
+        "delegation_id": "01938a00-0000-7000-8000-000000000001",
+        "action": "sales.discount",
+        "record_id": "01938a00-0000-7000-8000-000000000040",
+        "target_type": "sale",
+        "target_id": "01938a00-0000-7000-8000-000000000040",
+        "amount": "4.81",
+        "currency": "GHS",
+        "percent": "14.50",
+        "requested_by": "01938a00-0000-7000-8000-000000000030",
+        "signed_at": "2026-12-03T09:20:00.000Z"
+      },
+      "message": "acpos-approval-v1\ndelegation:01938a00-0000-7000-8000-000000000001\naction:sales.discount\nrecord:01938a00-0000-7000-8000-000000000040\ntarget:sale:01938a00-0000-7000-8000-000000000040\namount:4.81 GHS\npercent:14.50\nrequested_by:01938a00-0000-7000-8000-000000000030\nsigned_at:2026-12-03T09:20:00.000Z",
+      "signature": "wowq+mNPUpQin5rTCniMyTq8nvfDCz9xv1PIvli0250CaoQjlSYa7J+fn5Q9PGaUuAtQWpUFMlKhAMOrpSmNCQ=="
+    }
+  ],
+  "tampered": [
+    {
+      "case": "return",
+      "change": {
+        "amount": "180.00"
+      },
+      "valid": false
+    },
+    {
+      "case": "discount",
+      "change": {
+        "percent": "50.00"
+      },
+      "valid": false
+    },
+    {
+      "case": "return",
+      "change": {
+        "record_id": "01938a00-0000-7000-8000-000000000011"
+      },
+      "valid": false
+    }
+  ]
+}

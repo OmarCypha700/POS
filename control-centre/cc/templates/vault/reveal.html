@@ -1,0 +1,18 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div id="content-main" style="max-width: 36rem">
+  {% if value is not None %}
+    <p>Shown once. This was written to the staff log.</p>
+    <p><code style="font-size: 1.1em; user-select: all">{{ value }}</code></p>
+    <p><a href="{% url 'admin:vault_secret_changelist' %}">Back to secrets</a></p>
+  {% else %}
+    <p>Showing a secret is logged with your reason. You need a new code from your app, not the
+      one you signed in with.</p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_div }}
+      <div class="submit-row"><input type="submit" value="Show"></div>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

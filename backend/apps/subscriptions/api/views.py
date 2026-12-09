@@ -25,10 +25,11 @@ class SubscriptionView(APIView):
     )
     def get(self, request):
         sub = services.current_subscription()
+        plan = services.plan_in_force()
         return Response(
             {
-                "plan_code": sub.plan.code,
-                "plan_name": sub.plan.name,
+                "plan_code": plan.code,
+                "plan_name": plan.name,
                 "status": sub.status,
                 "entitlements": services.entitlements(),
             }

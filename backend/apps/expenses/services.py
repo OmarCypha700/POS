@@ -11,6 +11,7 @@ from django.utils import timezone
 from apps.audit import services as audit
 from apps.organisations import services as orgs
 from apps.platform_core.errors import ConflictError, DomainError
+from apps.platform_core.models import taken_anywhere
 from apps.platform_core.money import format_money, validate_money
 
 from .models import Expense, ExpenseCategory
@@ -117,7 +118,7 @@ def create_default_categories(*, actor):
 
 
 @transaction.atomic
-def record_expense(*, expense, actor, device, register, branch_id, occurred_at):
+def record_expense(*, expense, actor, device, register, branch_id, occurred_at, shift_id=None):
     """Record an `expense.recorded` payload. Returns (expense, issues)."""
     currency = _currency()
     if expense["currency"] != currency:
@@ -126,8 +127,7 @@ def record_expense(*, expense, actor, device, register, branch_id, occurred_at):
             f"currency {currency}.",
             code="currency_mismatch",
         )
-    if Expense.all_tenants.filter(pk=expense["id"]).exists():
-        # Any tenant: ids are global, and naming another business's record must not leak it.
+    if taken_anywhere(Expense, pk=expense["id"]):
         raise DomainError(
             "A different event already recorded an expense with this id.",
             code="expense_id_conflict",
@@ -173,6 +173,7 @@ def record_expense(*, expense, actor, device, register, branch_id, occurred_at):
         membership=actor,
         occurred_at=occurred_at,
         recorded_at=timezone.now(),
+        shift_id=shift_id,
     )
     audit.record(
         action="expense.recorded",

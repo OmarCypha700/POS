@@ -24,8 +24,17 @@ const REFERENCE_HINT = {
  * RECORDS after checking it outside the app: nothing here verifies those payments.
  * `methods` adds "credit" for staff allowed to sell on credit (step 3.3).
  */
-export function PaymentPanel({ payments, onChange, total, currency, summary, disabled, methods = PAYMENT_METHODS }) {
-  const single = payments.length === 1;
+export function PaymentPanel({
+  payments,
+  onChange,
+  total,
+  currency,
+  summary,
+  disabled,
+  methods = PAYMENT_METHODS,
+  confirmedBy = "the provider",
+}) {
+  const single = payments.filter((p) => !p.payment_attempt_id).length === 1 && payments.length === 1;
   const nothingDue = new Big(total).lte(0);
   const { allocation, due } = summary;
 
@@ -36,8 +45,22 @@ export function PaymentPanel({ payments, onChange, total, currency, summary, dis
         const amountId = `pay-amount-${row.key}`;
         const refId = `pay-ref-${row.key}`;
         const label = single ? "Payment" : `Payment ${index + 1}`;
+        if (row.payment_attempt_id) {
+          // Step 6.3: confirmed by the provider to the server. Locked: it is exactly what was paid.
+          return (
+            <div key={row.key} className="grid gap-1 rounded-lg bg-success/10 p-2.5" data-testid="payment-row">
+              <p className="flex justify-between text-sm font-medium">
+                <span>
+                  {label}: {PAYMENT_LABELS[row.method]}, confirmed by {confirmedBy}
+                </span>
+                <span>{formatMoney(row.amount, currency)}</span>
+              </p>
+              <p className="text-xs text-muted-foreground">Reference {row.reference}</p>
+            </div>
+          );
+        }
         return (
-          <div key={row.key} className="grid gap-2 rounded-md border p-2" data-testid="payment-row">
+          <div key={row.key} className="grid gap-2 rounded-lg bg-muted/60 p-2.5" data-testid="payment-row">
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium">{label}</span>
               {!single && (
@@ -111,7 +134,7 @@ export function PaymentPanel({ payments, onChange, total, currency, summary, dis
                   value={row.reference}
                   onChange={(e) => onChange(updatePayment(payments, row.key, { reference: e.target.value }))}
                 />
-                <p className="text-xs text-amber-700 dark:text-amber-400">
+                <p className="text-xs text-warning">
                   Recorded, not verified. {REFERENCE_HINT[row.method]}
                 </p>
               </>

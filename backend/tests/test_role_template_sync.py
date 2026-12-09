@@ -34,13 +34,13 @@ def test_new_template_permission_is_added_to_existing_copies_and_audited(make_bu
 
 
 def test_permission_removed_by_owner_is_not_added_back(make_business):
+    """Built-in roles are read-only since step 5.1, but a business may have removed one
+    from its copy before then."""
     biz = make_business()
     _add_to_cashier_template(NEW)
     sync_template_roles()
-    role_id = biz.role_id("cashier")
-    keep = sorted(_cashier_codes(biz) - {NEW})
-    resp = biz.client.patch(f"/api/v1/roles/{role_id}", {"permissions": keep}, format="json")
-    assert resp.status_code == 200
+    with tenant_context(biz.tenant_id):
+        RolePermission.objects.filter(role__template_code="cashier", permission_id=NEW).delete()
     sync_template_roles()
     assert NEW not in _cashier_codes(biz)
 

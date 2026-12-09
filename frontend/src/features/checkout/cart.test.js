@@ -5,10 +5,14 @@ import {
   amountDue,
   cartTotals,
   changeQuantity,
+  discountLabel,
+  discountOverLimit,
   formatQuantity,
   isOutOfStock,
   isValidQuantity,
+  parseDiscount,
   removeLine,
+  setLineDiscount,
   setQuantity,
   stockWarning,
   suggestedCash,
@@ -74,5 +78,37 @@ describe("cart", () => {
     expect(formatQuantity("0.250")).toBe("0.25");
     expect(isOutOfStock("0.000")).toBe(true);
     expect(isOutOfStock(null)).toBe(false);
+  });
+
+  it("applies line and sale discounts, and reports one that does not fit (step 4.3)", () => {
+    let cart = addItem(addItem([], milo), sugar);
+    cart = setLineDiscount(cart, milo.variant_id, { type: "percent", value: "10" });
+    const totals = cartTotals(cart, "50", "GHS", { type: "amount", value: "1.00" });
+    expect(totals).toMatchObject({ subtotal: "53.00", discount_total: "4.50", total: "48.50", change: "1.50" });
+    expect(totals.discount_error).toBeNull();
+
+    cart = setLineDiscount(cart, milo.variant_id, { type: "amount", value: "40" });
+    const broken = cartTotals(cart, "0", "GHS");
+    expect(broken.discount_error).toMatchObject({ code: "discount_too_large", lineNo: 1 });
+    expect(broken.total).toBe("53.00"); // shown without the bad discount until it is fixed
+    expect(cartTotals(setLineDiscount(cart, milo.variant_id, null), "0", "GHS").total).toBe("53.00");
+  });
+
+  it("reads what the cashier typed as a discount", () => {
+    expect(parseDiscount("percent", "10", "GHS")).toEqual({ type: "percent", value: "10" });
+    expect(parseDiscount("percent", "12.5%", "GHS")).toEqual({ type: "percent", value: "12.5" });
+    expect(parseDiscount("amount", "2.5", "GHS")).toEqual({ type: "amount", value: "2.50" });
+    expect(parseDiscount("amount", "", "GHS")).toBeNull();
+    expect(parseDiscount("percent", "0", "GHS")).toBeNull();
+    expect(parseDiscount("percent", "101", "GHS")).toHaveProperty("error");
+    expect(parseDiscount("amount", "1.005", "GHS")).toHaveProperty("error");
+    expect(discountLabel({ type: "percent", value: "12.50" }, "GHS")).toBe("12.5%");
+    expect(discountLabel({ type: "amount", value: "2" }, "GHS")).toBe("GHS 2.00");
+  });
+
+  it("knows when a discount is above the seller's limit", () => {
+    expect(discountOverLimit({ max_discount_percent: "5.00" }, "5")).toBe(false);
+    expect(discountOverLimit({ max_discount_percent: "5.01" }, "5")).toBe(true);
+    expect(discountOverLimit({ max_discount_percent: "90.00" }, null)).toBe(false);
   });
 });

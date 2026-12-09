@@ -41,8 +41,11 @@ def test_sqlite_settings_queue_writers_instead_of_failing(module, monkeypatch, t
     monkeypatch.setenv("DEMO_SECRET_FILE", str(tmp_path / "secret"))
     settings_module = importlib.import_module(f"config.settings.{module}")
     db = settings_module.DATABASES["default"]
-    assert "sqlite" in db["ENGINE"]
     assert db["ATOMIC_REQUESTS"] is True
+    if module != "demo" and "postgres" in db["ENGINE"]:
+        return  # ACPOS_DB=postgres (step 4.0): the SQLite options do not apply. The demo
+        # always stays on SQLite.
+    assert "sqlite" in db["ENGINE"]
     assert db["OPTIONS"]["transaction_mode"] == "IMMEDIATE"
     assert db["OPTIONS"]["timeout"] >= 10
     assert "journal_mode=WAL" in db["OPTIONS"]["init_command"]
@@ -105,6 +108,8 @@ def test_every_append_only_table_has_its_database_triggers():
         "inventory_stockmovement",
         "customers_customerledgerentry",
         "expenses_expense",
+        "cash_management_cashmovement",
+        "approvals_approvaldecision",
     } <= tables
     missing = sorted(t for t in tables if not append_only_triggers_present(connection, t))
     assert not missing, f"Append-only triggers missing on {missing}; see platform_core/db.py"

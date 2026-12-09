@@ -1,4 +1,4 @@
 PERMISSIONS = [
-    ("accounts.device.view", "View registered devices"),
-    ("accounts.device.revoke", "Revoke a device"),
+    ("accounts.device.view", "View the business's phones and computers"),
+    ("accounts.device.revoke", "Block a phone or computer from the business"),
 ]

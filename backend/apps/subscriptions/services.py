@@ -22,6 +22,7 @@ SEED_PLANS = {
             "limits.products": 300,  # doc 13 D3 (was 100)
             "limits.customers": 200,  # doc 13 D3 (placeholder)
             "features.cloud_sync": True,
+            "defaults.shifts_on": False,  # doc 16 D3: do tills use shifts by default?
         },
     },
     "paid_mobile": {
@@ -34,6 +35,8 @@ SEED_PLANS = {
             "limits.products": 2000,  # doc 13 D3 (was 1000)
             "limits.customers": 5000,  # doc 13 D3 (placeholder)
             "features.cloud_sync": True,
+            "features.labels": True,  # doc 22 D7-10 (step 7.1)
+            "defaults.shifts_on": False,  # doc 16 D3: do tills use shifts by default?
         },
     },
     "business": {
@@ -46,6 +49,9 @@ SEED_PLANS = {
             "limits.products": 20000,
             "limits.customers": None,  # doc 13 D3 (placeholder)
             "features.cloud_sync": True,
+            "features.labels": True,  # doc 22 D7-10 (step 7.1)
+            "defaults.shifts_on": True,  # doc 16 D3: do tills use shifts by default?
+            "features.payments_gateway": True,  # doc 21 D6-4 (step 6.1)
         },
     },
     "enterprise": {
@@ -58,6 +64,9 @@ SEED_PLANS = {
             "limits.products": None,
             "limits.customers": None,
             "features.cloud_sync": True,
+            "features.labels": True,  # doc 22 D7-10 (step 7.1)
+            "defaults.shifts_on": True,  # doc 16 D3: do tills use shifts by default?
+            "features.payments_gateway": True,  # doc 21 D6-4 (step 6.1)
         },
     },
 }
@@ -81,7 +90,27 @@ def current_subscription():
     return TenantSubscription.objects.select_related("plan").get()
 
 
+def plan_in_force():
+    """The plan the business runs on: its licence's where one is in force, else its own."""
+    from . import licence
+
+    found = licence.current()
+    if found.plan is not None:
+        return Plan.objects.filter(code=found.plan).first() or Plan(
+            code=found.plan, name=found.plan
+        )
+    return current_subscription().plan
+
+
 def entitlements():
+    """The plan's values. Where a licence is in force (local servers and dedicated
+    installations, ADR-057) they come from it, even after it runs out: an expired licence
+    pauses admin changes, it never shrinks what a business already has."""
+    from . import licence
+
+    found = licence.current()
+    if found.entitlements is not None:
+        return dict(found.entitlements)
     sub = current_subscription()
     values = {e.key: e.value for e in sub.plan.entitlements.all()}
     values.update(sub.overrides or {})
@@ -101,7 +130,12 @@ def feature(key):
 
 
 def check_limit(key, current_count):
-    """Raise EntitlementExceeded if adding one more would exceed the plan limit."""
+    """Raise EntitlementExceeded if adding one more would exceed the plan limit, or
+    LicencePaused if adding staff, a branch or a till is paused by an expired licence."""
+    from . import licence
+
+    if key in licence.ADMIN_LIMITS:
+        licence.require_admin_allowed()
     maximum = limit(key)
     if maximum is not None and current_count >= maximum:
         raise EntitlementExceeded(

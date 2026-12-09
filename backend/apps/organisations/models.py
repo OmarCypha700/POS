@@ -35,12 +35,18 @@ class Organisation(TenantOwnedModel):
     # Shown on receipts (step 3.6). The address printed is the branch's.
     phone = models.CharField(max_length=30, blank=True)
     receipt_footer = models.CharField(max_length=120, blank=True)
+    # Till shifts with a counted float and cash-up (step 4.1, doc 16 D3). None = the plan's
+    # default (entitlement "defaults.shifts_on"); True/False = the owner's choice.
+    use_shifts = models.BooleanField(null=True, blank=True)
     currency = models.CharField(max_length=3, default="GHS")
     locale = models.CharField(max_length=20, default="en-GH")
     timezone = models.CharField(max_length=50, default="Africa/Accra")
     rounding_rule = models.CharField(
         max_length=10, choices=Rounding.choices, default=Rounding.HALF_UP
     )
+    # Step 5.5 (D-P7): permission codes that make someone "must use two-step sign-in".
+    # Empty = nobody is required to (the default).
+    two_step_for = models.JSONField(default=list, blank=True)
 
     def __str__(self):
         return self.trading_name or self.legal_name
@@ -82,6 +88,11 @@ class Outlet(TenantOwnedModel):
 class Register(TenantOwnedModel):
     """A checkout station. Receipt prefixes derive from branch code + register code."""
 
+    class ReceiptPaper(models.TextChoices):
+        # Step 7.3 (doc 22 §5.5): the width of the till's receipt printer paper.
+        MM80 = "80mm", "80 mm"
+        MM58 = "58mm", "58 mm"
+
     branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name="+")
     outlet = models.ForeignKey(
         Outlet, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
@@ -89,6 +100,9 @@ class Register(TenantOwnedModel):
     code = models.CharField(max_length=20)
     name = models.CharField(max_length=200)
     is_active = models.BooleanField(default=True)
+    receipt_paper = models.CharField(
+        max_length=10, choices=ReceiptPaper.choices, default=ReceiptPaper.MM80
+    )
 
     class Meta:
         constraints = [

@@ -10,6 +10,7 @@ from apps.platform_core.errors import ConflictError, DomainError
 from apps.platform_core.money import format_money, validate_money
 from apps.subscriptions import services as subscriptions
 
+from . import barcodes as barcode_rules
 from .models import Barcode, Category, PriceVersion, Product, Variant
 
 PRODUCT_FIELDS = ["name", "description", "unit", "track_stock", "is_active", "category_id"]
@@ -132,10 +133,20 @@ def _ensure_unique_sku(sku, exclude_variant_id=None):
 
 
 def set_barcodes(variant, codes):
-    """Make `codes` the variant's active barcodes. Codes are reused, never deleted."""
+    """Make `codes` the variant's active barcodes. Codes are reused, never deleted.
+
+    Step 7.1: a newly entered code shaped like a supplier barcode (8, 12 or 13 digits) must
+    have the right check digit. Codes the variant already has are left as they are."""
     codes = [c.strip() for c in codes if c and c.strip()]
     if len(set(codes)) != len(codes):
         raise DomainError("The same barcode is listed twice.", code="duplicate_barcode")
+    kept = set(
+        Barcode.objects.filter(variant=variant, is_active=True).values_list("code", flat=True)
+    )
+    for code in codes:
+        problem = None if code in kept else barcode_rules.problem_with(code)
+        if problem:
+            raise DomainError(problem, code="invalid_barcode", extra={"barcode": code})
     for code in codes:
         existing = Barcode.objects.filter(code=code).first()
         if existing is None:
@@ -285,3 +296,274 @@ def change_price(product, *, actor, amount, reason=""):
         reason=reason,
     )
     return version
+
+
+def record_received_cost(variant, *, unit_cost, actor, source_type, source_id):
+    """Goods arrived at this cost (step 4.7, D11): the variant's cost price becomes the
+    latest received cost. Each stock movement keeps its own unit cost, so an average cost
+    can be worked out later. Audited only when the cost changes."""
+    unit_cost = validate_money(unit_cost, _currency(), field="Unit cost")
+    if variant.cost_price is not None and variant.cost_price == unit_cost:
+        return variant
+    before = format_money(variant.cost_price, _currency())
+    variant.cost_price = unit_cost
+    variant.save()
+    audit.record(
+        action="product.cost_updated",
+        target_type="product",
+        target_id=variant.product_id,
+        actor=actor,
+        before={"cost_price": before, "variant": str(variant.id)},
+        after={
+            "cost_price": format_money(unit_cost, _currency()),
+            "variant": str(variant.id),
+            "source": f"{source_type}:{source_id}",
+        },
+    )
+    return variant
+
+
+# ---------------------------------------------------------------- variants (step 4.8)
+
+MAX_VARIANTS = 50  # sizes/options of one product
+
+
+def _clean_variant_name(name):
+    return " ".join(str(name or "").split())[:100]
+
+
+def _ensure_unique_variant_name(product, name, exclude_id=None):
+    qs = Variant.objects.filter(product=product, name__iexact=name)
+    if exclude_id:
+        qs = qs.exclude(pk=exclude_id)
+    if qs.exists():
+        raise ConflictError(
+            f"{product.name} already has a size or option called '{name}'.",
+            code="duplicate_variant",
+        )
+
+
+def _variant_snapshot(variant):
+    return {
+        "variant": str(variant.id),
+        "name": variant.name,
+        "sku": variant.sku,
+        "is_active": variant.is_active,
+        "cost_price": format_money(variant.cost_price, _currency()),
+        "barcodes": sorted(
+            Barcode.objects.filter(variant=variant, is_active=True).values_list("code", flat=True)
+        ),
+    }
+
+
+@transaction.atomic
+def add_variant(
+    product,
+    *,
+    actor,
+    name,
+    price,
+    sku=None,
+    barcodes=(),
+    cost_price=None,
+    default_name=None,
+):
+    """Another size or option of a product, with its own price, SKU, barcodes, cost and stock
+    (step 4.8). Variants count towards the products limit as one product (D15). Once a
+    product has more than one variant every variant needs a name, so the till can tell them
+    apart: `default_name` names the existing one when it has none yet."""
+    if Variant.objects.filter(product=product).count() >= MAX_VARIANTS:
+        raise DomainError(
+            f"A product can have up to {MAX_VARIANTS} sizes or options.", code="too_many_variants"
+        )
+    name = _clean_variant_name(name)
+    if not name:
+        raise DomainError("Name the size or option, e.g. 500ml.", code="variant_name_required")
+    default = default_variant(product)
+    if not default.name:
+        default_name = _clean_variant_name(default_name)
+        if not default_name:
+            raise DomainError(
+                f"Name the size {product.name} is sold in now as well, e.g. 330ml.",
+                code="variant_name_required",
+                extra={"field": "default_name"},
+            )
+        if default_name.lower() == name.lower():
+            raise ConflictError("The two sizes need different names.", code="duplicate_variant")
+        before = _variant_snapshot(default)
+        default.name = default_name
+        default.save()
+        audit.record(
+            action="variant.updated",
+            target_type="product",
+            target_id=product.id,
+            actor=actor,
+            before=before,
+            after=_variant_snapshot(default),
+        )
+    _ensure_unique_variant_name(product, name)
+    currency = _currency()
+    price = validate_money(price, currency, field="Price")
+    if cost_price is not None:
+        cost_price = validate_money(cost_price, currency, field="Cost price")
+    sku = sku or None
+    _ensure_unique_sku(sku)
+    variant = Variant.objects.create(
+        product=product, name=name, sku=sku, cost_price=cost_price, is_default=False
+    )
+    set_barcodes(variant, barcodes)
+    _new_price(variant, price, currency, actor)
+    audit.record(
+        action="variant.created",
+        target_type="product",
+        target_id=product.id,
+        actor=actor,
+        after={**_variant_snapshot(variant), "price": format_money(price, currency)},
+    )
+    return variant
+
+
+@transaction.atomic
+def update_variant(
+    variant, *, actor, name=..., sku=..., barcodes=..., cost_price=..., is_active=...
+):
+    """Edit one size or option. `...` means "not provided". The default variant stays for
+    sale while the product is (archive the product instead); a name can only be removed
+    when the product has a single variant."""
+    product = variant.product
+    before = _variant_snapshot(variant)
+    if name is not ...:
+        name = _clean_variant_name(name)
+        if not name and Variant.objects.filter(product=product).exclude(pk=variant.pk).exists():
+            raise DomainError("Each size or option needs a name.", code="variant_name_required")
+        if name:
+            _ensure_unique_variant_name(product, name, exclude_id=variant.id)
+        variant.name = name
+    if sku is not ...:
+        sku = sku or None
+        _ensure_unique_sku(sku, exclude_variant_id=variant.id)
+        variant.sku = sku
+    if cost_price is not ...:
+        variant.cost_price = (
+            None
+            if cost_price is None
+            else validate_money(cost_price, _currency(), field="Cost price")
+        )
+    if is_active is not ...:
+        if not is_active and variant.is_default:
+            raise DomainError(
+                f"The first size of {product.name} cannot be taken off sale on its own. "
+                "Take the whole product off sale instead.",
+                code="default_variant",
+            )
+        variant.is_active = bool(is_active)
+    variant.save()
+    if barcodes is not ...:
+        set_barcodes(variant, barcodes)
+    after = _variant_snapshot(variant)
+    if after != before:
+        audit.record(
+            action="variant.updated",
+            target_type="product",
+            target_id=product.id,
+            actor=actor,
+            before=before,
+            after=after,
+        )
+    return variant
+
+
+@transaction.atomic
+def change_variant_price(variant, *, actor, amount, reason="", approval_request_id=None, note=None):
+    """New price version for one variant. Same rules as change_price. The pricing assistant
+    (step 6.7) names its approval and adds `note` (the run) to the audit entry."""
+    currency = _currency()
+    amount = validate_money(amount, currency, field="Price")
+    old = variant.current_price
+    if old is not None and old.amount == amount:
+        return old
+    version = _new_price(variant, amount, currency, actor)
+    audit.record(
+        action="price.changed",
+        target_type="product",
+        target_id=variant.product_id,
+        actor=actor,
+        before={
+            "variant": str(variant.id),
+            "price": format_money(old.amount, currency) if old else None,
+            "price_version_id": str(old.id) if old else None,
+        },
+        after={
+            "variant": str(variant.id),
+            "price": format_money(amount, currency),
+            "price_version_id": str(version.id),
+            **(note or {}),
+        },
+        reason=reason,
+        approval_request_id=approval_request_id,
+    )
+    return version
+
+
+# ---------------------------------------------------------------- in-store barcodes (7.1)
+
+MAX_GIVE_BARCODES = 500
+
+
+@transaction.atomic
+def give_in_store_barcodes(variant_ids, *, actor):
+    """Give each listed variant that has no barcode an in-store EAN-13 ("04…", doc 22 §5.4,
+    ADR-053), numbered on from the business's highest in-store code. Variants that already
+    have a barcode are skipped, never changed. Returns (given, skipped) lists."""
+    ids = list(dict.fromkeys(str(i) for i in variant_ids))
+    if not ids:
+        raise DomainError("Choose at least one product.", code="validation_error")
+    if len(ids) > MAX_GIVE_BARCODES:
+        raise DomainError(
+            f"Give barcodes to at most {MAX_GIVE_BARCODES} products at a time.",
+            code="validation_error",
+        )
+    variants = {
+        str(v.id): v
+        for v in Variant.objects.select_related("product")
+        .select_for_update()
+        .filter(pk__in=ids, is_active=True, product__is_active=True)
+    }
+    unknown = [i for i in ids if i not in variants]
+    if unknown:
+        raise DomainError(
+            "Some products are not part of this business or are not for sale.",
+            code="unknown_variant",
+            extra={"variants": unknown},
+        )
+    numbers = [
+        barcode_rules.in_store_number(code)
+        for code in Barcode.objects.filter(
+            code__startswith=barcode_rules.IN_STORE_PREFIX
+        ).values_list("code", flat=True)
+    ]
+    last = max((n for n in numbers if n is not None), default=0)
+    has_code = set(
+        Barcode.objects.filter(variant_id__in=ids, is_active=True).values_list(
+            "variant_id", flat=True
+        )
+    )
+    given, skipped = [], []
+    for vid in ids:
+        variant = variants[vid]
+        if variant.id in has_code:
+            skipped.append({"variant": vid, "reason": "already_has_barcode"})
+            continue
+        last += 1
+        code = barcode_rules.in_store_code(last)
+        Barcode.objects.create(variant=variant, code=code)
+        given.append({"variant": vid, "name": str(variant), "code": code})
+    if given:
+        audit.record(
+            action="product.barcodes_given",
+            target_type="business",
+            target_id="",
+            actor=actor,
+            after={"count": len(given), "first": given[0]["code"], "last": given[-1]["code"]},
+        )
+    return given, skipped

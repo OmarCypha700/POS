@@ -20,10 +20,11 @@ ignore = ["S101"]  # assert is fine in tests
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings.test"
 python_files = ["test_*.py"]
-addopts = "-q -m 'not slow and not postgres'"
+addopts = "-q -m 'not slow and not postgres and not paystack'"
 markers = [
     "slow: long-running load checks (spike S4); run with `pytest -m slow`",
-    "postgres: needs PostgreSQL; skipped on SQLite until PostgreSQL is introduced",
+    "postgres: needs PostgreSQL (ACPOS_DB=postgres); run with `pytest -m postgres`; skipped on SQLite",
+    "paystack: calls Paystack's TEST mode; needs PAYSTACK_TEST_SECRET_KEY and ACPOS_PAYSTACK_LIVE=1; run with `pytest -m paystack`",
 ]
 
 # Module layering (doc 05 §2). A higher layer may import a lower one, never the reverse.
@@ -39,11 +40,17 @@ layers = [
     "apps.onboarding",
     "apps.sync",
     "apps.reporting",
+    "apps.labels",
+    "apps.cash_management",
     "apps.sales",
+    "apps.pricing",
+    "apps.payments",
     "apps.customers",
     "apps.expenses",
+    "apps.purchasing",
     "apps.inventory",
     "apps.catalogue",
+    "apps.approvals",
     "apps.access_control",
     "apps.accounts",
     "apps.organisations",

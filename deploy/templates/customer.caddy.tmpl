@@ -1,0 +1,25 @@
+# {{ slug }}: made by provisioning from deploy/templates/customer.caddy.tmpl. Do not edit.
+{{ domain }} {
+	import common
+	@api path /api/* /healthz /readyz
+	handle @api {
+		reverse_proxy acpos-{{ slug }}-backend:8000 {
+			health_uri /healthz
+			health_interval 30s
+			# Django accepts only the customer's own host name (ALLOWED_HOSTS).
+			health_headers {
+				Host {{ domain }}
+			}
+		}
+	}
+	handle {
+		root * /srv/frontend/{{ frontend_version }}
+		import static_app
+	}
+	# Unknown app pages get the app's own 404 page. API errors come from Django.
+	handle_errors 404 {
+		root * /srv/frontend/{{ frontend_version }}
+		rewrite * /404.html
+		file_server
+	}
+}

@@ -1,15 +1,20 @@
+/* Hallmark · checked: 2026-12-08 · genre: modern-minimal (inferred) · shape: app screen · surface: absolute for printed receipts only
+ * critique: a till first; colour marks state and money, figures stay in the body face, one card level deep
+ * built: the project · redesign: polish */
+/* Hallmark · waive 7b · .receipt-print print-ink token · printed receipts go to thermal printers that need pure black on white paper */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+/* Dark mode: <html data-theme="dark">, set before paint from the saved choice or the device (lib/theme.js). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
+  --font-heading: var(--font-display), var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -17,6 +22,7 @@
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
   --color-sidebar: var(--sidebar);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
@@ -27,6 +33,14 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-highlight: var(--highlight);
+  --color-highlight-foreground: var(--highlight-foreground);
+  --color-highlight-hover: var(--highlight-hover);
+  --color-primary-hover: var(--primary-hover);
+  --color-status-foreground: var(--status-foreground);
+  --color-overlay: var(--overlay);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -46,94 +60,306 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --shadow-card: 0 1px 2px oklch(0.25 0.03 200 / 0.05), 0 2px 8px -2px oklch(0.25 0.03 200 / 0.06);
+  --shadow-lift: 0 2px 4px oklch(0.25 0.03 200 / 0.06), 0 12px 28px -8px oklch(0.25 0.03 200 / 0.18);
+  --shadow-btn: inset 0 1px 0 oklch(0.99 0.005 190 / 0.18), 0 1px 2px oklch(0.3 0.06 190 / 0.25);
+  --shadow-btn-highlight: inset 0 1px 0 oklch(0.99 0.005 190 / 0.3), 0 1px 2px oklch(0.5 0.1 70 / 0.3);
+  --shadow-inset-light: inset 0 1px 0 oklch(0.99 0.005 190 / 0.35);
 }
 
+/*
+ * Palette — "Lagoon & Marigold"
+ *   Ink      #12302E  text, sidebar
+ *   Lagoon   #0E7C74  primary actions, focus
+ *   Marigold #F2A93B  money moments, the active place in the app
+ *   Mist     #F5F8F8  page surface
+ *   Coral    #E2553F  errors, destructive
+ *   Leaf     #2F9E6A  success, online
+ */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --background: oklch(0.977 0.005 195);
+  --foreground: oklch(0.27 0.035 195);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.27 0.035 195);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --popover-foreground: oklch(0.27 0.035 195);
+  --primary: oklch(0.52 0.1 184);
+  --primary-foreground: oklch(0.99 0.005 190);
+  --secondary: oklch(0.95 0.018 190);
+  --secondary-foreground: oklch(0.33 0.06 190);
+  --muted: oklch(0.955 0.007 195);
+  --muted-foreground: oklch(0.5 0.022 200);
+  --accent: oklch(0.95 0.025 185);
+  --accent-foreground: oklch(0.3 0.06 188);
+  --destructive: oklch(0.6 0.19 30);
+  --success: oklch(0.6 0.13 158);
+  --warning: oklch(0.53 0.12 62);
+  --highlight: oklch(0.8 0.15 72);
+  --highlight-foreground: oklch(0.28 0.06 60);
+  --highlight-hover: oklch(0.75 0.15 72);
+  --primary-hover: oklch(0.47 0.1 184);
+  --status-foreground: oklch(0.99 0.005 190);
+  --overlay: oklch(0.2 0.03 200 / 0.45);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23708a8a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  --border: oklch(0.915 0.01 195);
+  --input: oklch(0.88 0.014 195);
+  --ring: oklch(0.6 0.1 184);
+  /* Categorical order for charts, checked with the dataviz validator (lightness band, chroma,
+     colour-blind and normal-vision separation) against the card surface. Kept clear of the
+     status colours. */
+  --chart-1: oklch(0.56 0.11 175); /* teal */
+  --chart-2: oklch(0.72 0.15 68); /* marigold */
+  --chart-3: oklch(0.5 0.15 268); /* indigo */
+  --chart-4: oklch(0.58 0.12 50); /* copper */
+  --chart-5: oklch(0.48 0.16 320); /* plum */
+  --radius: 0.7rem;
+  --sidebar: oklch(0.25 0.035 192);
+  --sidebar-foreground: oklch(0.93 0.015 190);
+  --sidebar-muted: oklch(0.7 0.03 190);
+  --sidebar-primary: oklch(0.82 0.15 74);
+  --sidebar-primary-foreground: oklch(0.25 0.05 60);
+  --sidebar-accent: oklch(0.31 0.04 190);
+  --sidebar-accent-foreground: oklch(0.98 0.01 190);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: oklch(0.82 0.15 74);
+  color-scheme: light;
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+:root[data-theme="dark"] {
+  --background: oklch(0.19 0.018 200);
+  --foreground: oklch(0.94 0.01 190);
+  --card: oklch(0.225 0.02 200);
+  --card-foreground: oklch(0.94 0.01 190);
+  --popover: oklch(0.25 0.022 200);
+  --popover-foreground: oklch(0.94 0.01 190);
+  --primary: oklch(0.72 0.11 182);
+  --primary-foreground: oklch(0.2 0.03 190);
+  --secondary: oklch(0.29 0.03 195);
+  --secondary-foreground: oklch(0.92 0.02 185);
+  --muted: oklch(0.26 0.018 200);
+  --muted-foreground: oklch(0.7 0.02 195);
+  --accent: oklch(0.3 0.04 188);
+  --accent-foreground: oklch(0.95 0.02 185);
+  --destructive: oklch(0.7 0.17 28);
+  --success: oklch(0.74 0.14 158);
+  --warning: oklch(0.8 0.13 72);
+  --highlight: oklch(0.82 0.15 74);
+  --highlight-foreground: oklch(0.25 0.05 60);
+  --highlight-hover: oklch(0.86 0.14 74);
+  --primary-hover: oklch(0.78 0.1 182);
+  --status-foreground: oklch(0.99 0.005 190);
+  --overlay: oklch(0.08 0.01 200 / 0.6);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a9bcbc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.72 0.11 182);
+  --chart-1: oklch(0.66 0.11 175);
+  --chart-2: oklch(0.69 0.14 70);
+  --chart-3: oklch(0.6 0.15 268);
+  --chart-4: oklch(0.64 0.13 45);
+  --chart-5: oklch(0.58 0.17 325);
+  --sidebar: oklch(0.155 0.016 200);
+  --sidebar-foreground: oklch(0.9 0.012 190);
+  --sidebar-muted: oklch(0.65 0.02 195);
+  --sidebar-accent: oklch(0.23 0.022 195);
+  --sidebar-border: oklch(1 0 0 / 7%);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.3);
+  --shadow-lift: 0 12px 28px -8px oklch(0 0 0 / 0.5);
+  color-scheme: dark;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html,
   body {
-    @apply bg-background text-foreground;
+    overflow-x: clip;
   }
   html {
     @apply font-sans;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "cv11", "ss01";
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+    min-width: 0;
+  }
+  h1 {
+    font-weight: 650;
+    letter-spacing: -0.025em;
+  }
+  html {
+    scrollbar-color: color-mix(in oklch, var(--muted-foreground) 45%, transparent) transparent;
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--highlight) 45%, transparent);
+  }
+  /* Money and counts line up in columns everywhere. */
+  td,
+  th,
+  [data-testid$="total"],
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--primary);
+    width: 1rem;
+    height: 1rem;
+  }
+  /* Native selects share the input look, with a drawn chevron. */
+  select {
+    appearance: none;
+    border-color: var(--input);
+    background-color: var(--card);
+    background-image: var(--select-chevron);
+    background-repeat: no-repeat;
+    background-position: right 0.6rem center;
+    padding-right: 2.25rem !important;
+    transition: border-color 0.15s;
+  }
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 30%, transparent);
+  }
+  textarea {
+    border-color: var(--input);
+    background-color: var(--card);
+    border-radius: var(--radius-lg);
+  }
+  fieldset {
+    border-radius: var(--radius-lg);
+  }
+  legend {
+    font-weight: 600;
+  }
+  /* Plain tables: quiet header, hairline rows, a hover band. */
+  table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  thead th {
+    font-weight: 500;
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+    border-bottom: 1px solid var(--border);
+    padding: 0.5rem 0.75rem;
+  }
+  tbody td {
+    border-bottom: 1px solid var(--border);
+    padding: 0.6rem 0.75rem;
+  }
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  tbody tr {
+    transition: background-color 0.12s;
+  }
+  tbody tr:hover {
+    background: color-mix(in oklch, var(--muted) 70%, transparent);
+  }
+  details > summary {
+    cursor: pointer;
+  }
+  a:focus-visible,
+  button:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Printing a receipt: only the receipt itself. */
 @media print {
   .no-print {
     display: none !important;
   }
   body {
-    background: white;
+    background: var(--print-paper);
+  }
+}
+
+/* Receipts on paper (step 7.3, doc 22 §5.5): a second copy of the receipt, off screen, at the
+   till's paper width. While printing a receipt only that copy shows; the page size comes from
+   a rule added just before printing (receipt-paper.js). */
+:root {
+  /* Printed receipts only: thermal printers need pure black on white, never a tint. */
+  --print-ink: #000;
+  --print-paper: #fff;
+  --font-receipt: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+.receipt-print {
+  position: absolute;
+  top: 0;
+  left: -10000px;
+  box-sizing: border-box;
+  background: var(--print-paper);
+  color: var(--print-ink);
+  font-family: var(--font-receipt);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.receipt-print[data-paper="80mm"] {
+  width: 80mm;
+  padding: 2mm 4mm 0;
+  font-size: 9pt;
+}
+.receipt-print[data-paper="58mm"] {
+  width: 58mm;
+  padding: 2mm 3mm 0;
+  font-size: 8pt;
+}
+.receipt-print * {
+  color: var(--print-ink) !important;
+  border-color: var(--print-ink) !important;
+  font-size: inherit;
+}
+.receipt-print h2,
+.receipt-print .receipt-big {
+  font-size: 1.2em;
+  font-weight: 700;
+}
+.receipt-print .receipt-small {
+  font-size: 0.85em;
+}
+.receipt-print hr {
+  border: 0;
+  border-top: 1px dashed var(--print-ink);
+  margin: 1.5mm 0;
+}
+.receipt-print .receipt-copy {
+  border: 1px solid var(--print-ink);
+  text-align: center;
+  font-weight: 700;
+  margin-bottom: 1.5mm;
+  padding: 0.5mm 0;
+}
+@media print {
+  html.printing-receipt body > *:not(.receipt-print[data-printing]) {
+    display: none !important;
+  }
+  html.printing-receipt .receipt-print[data-printing] {
+    position: static;
+    left: auto;
   }
 }

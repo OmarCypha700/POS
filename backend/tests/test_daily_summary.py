@@ -30,6 +30,7 @@ def test_daily_summary_vector(case):
         sales=case["sales"],
         payments=case["payments"],
         expenses=case["expenses"],
+        reversals=case.get("reversals", []),
     )
     assert result == case["expected"]
 

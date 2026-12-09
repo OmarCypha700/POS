@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alfacalix.example/contracts/sync/shift.opened.v1.schema.json",
+  "title": "shift.opened v1",
+  "description": "A till shift opened with a counted float (step 4.1, doc 16 D3). Recorded on the till, possibly offline; the device makes the id. `opened_by_membership_id` is the member signed in (as ADR-050). Two open shifts on one till are accepted and flagged.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "idempotency_key",
+    "type",
+    "schema",
+    "device_seq",
+    "device_created_at",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 100
+    },
+    "type": {
+      "const": "shift.opened"
+    },
+    "schema": {
+      "const": 1
+    },
+    "device_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "device_created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shift"
+      ],
+      "properties": {
+        "shift": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "register_id",
+            "currency",
+            "opening_float",
+            "opened_by_membership_id"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "register_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "opening_float": {
+              "$ref": "#/$defs/money"
+            },
+            "opened_by_membership_id": {
+              "$ref": "#/$defs/uuid"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "positiveDecimal": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,11}(\\.\\d{1,3})?$"
+    },
+    "positiveMoney": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "money": {
+      "type": "string",
+      "pattern": "^\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "signedMoney": {
+      "type": "string",
+      "pattern": "^-?\\d{1,14}(\\.\\d{1,4})?$"
+    }
+  }
+}

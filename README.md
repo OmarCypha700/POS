@@ -10,7 +10,8 @@ Monorepo for the Alfa Calix Universal POS and Business Management Platform.
 |---|---|
 | `backend/` | Django + DRF modular monolith (`apps/`), tests, settings for each deployment mode |
 | `frontend/` | Next.js (JavaScript) static-export app: PWA now, Capacitor/Electron later |
-| `contracts/` | Generated `openapi.yaml` and stable error codes (`errors.json`) |
+| `contracts/` | Generated `openapi.yaml`, the permission matrix (`permission-matrix.json`, readable in doc 20) and stable error codes (`errors.json`) |
+| `tools/` | `verify_audit.py`: checks an audit export (standard-library Python; a copy comes in every export) |
 | `docs/` | Planning documents, ADRs, implementation reports |
 | `.github/workflows/` | CI for backend and frontend |
 
@@ -25,7 +26,7 @@ cd frontend; npm install; npm run build; cd ..\backend
 
 ## Running locally for development (Windows, PowerShell)
 
-Development uses SQLite until PostgreSQL is introduced (ADR-036 note).
+Development uses SQLite by default. PostgreSQL (production's database) is used when you ask for it; see "Using PostgreSQL" below.
 
 Backend (http://127.0.0.1:8000):
 
@@ -66,7 +67,35 @@ cd backend
 $env:DJANGO_SETTINGS_MODULE = "config.settings.test"; .\.venv\Scripts\python manage.py spectacular --file ..\contracts\openapi.yaml --fail-on-warn --validate
 ```
 
-Environment variables (backend): `DEPLOYMENT_MODE` (`shared`/`dedicated`/`local`/`hybrid`, selected via `DJANGO_SETTINGS_MODULE=config.settings.<mode>`), `SECRET_KEY`, `DATABASE_URL`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `ACCESS_TOKEN_TTL_MINUTES`, `REFRESH_TOKEN_TTL_DAYS`, `LOG_LEVEL`.
+Regenerate the permission matrix after an intended change to who may do what (a test fails until you do):
+
+```powershell
+cd backend
+$env:DJANGO_SETTINGS_MODULE = "config.settings.test"; .\.venv\Scripts\python -m tests.permission_matrix
+```
+
+### Using PostgreSQL (step 4.0)
+
+PostgreSQL 18 is installed as a Windows service with **Manual** start. It runs only when you start it (PowerShell as administrator: `Start-Service postgresql-x64-18`, `Stop-Service postgresql-x64-18`, or Win+R → `services.msc`).
+
+The project has its own database user and database, `acpos_dev`. Its connection string is `POSTGRES_URL` in `backend\.env`, which is never committed. It is used only when `ACPOS_DB=postgres` is set:
+
+```powershell
+cd backend
+$env:ACPOS_DB = "postgres"
+.\.venv\Scripts\python manage.py migrate
+.\.venv\Scripts\python manage.py runserver 127.0.0.1:8000
+.\.venv\Scripts\python -m pytest -m "not slow"   # the whole suite, including the concurrency tests
+Remove-Item Env:ACPOS_DB                          # back to SQLite in this window
+```
+
+Tests create and drop their own `test_acpos_dev…` databases. If PostgreSQL is stopped, the tests stop at once and say so. The demo always uses SQLite.
+
+To set it up on another machine:
+1. Create a user with `CREATEDB` and a database it owns.
+2. Put `POSTGRES_URL=postgres://user:password@localhost:5432/dbname` in `backend\.env`.
+
+Environment variables (backend): `DEPLOYMENT_MODE` (`shared`/`dedicated`/`local`/`hybrid`, selected via `DJANGO_SETTINGS_MODULE=config.settings.<mode>`), `SECRET_KEY`, `DATABASE_URL` (wins over everything; servers), `ACPOS_DB` and `POSTGRES_URL` (developer machines), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `ACCESS_TOKEN_TTL_MINUTES`, `REFRESH_TOKEN_TTL_DAYS`, `LOG_LEVEL`.
 
 ## Planning documents
 

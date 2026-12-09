@@ -4,6 +4,7 @@ import { v7 as uuidv7 } from "uuid";
 import { formatAmount, parseAmount } from "@/domain/money";
 import { PAYMENT_METHODS } from "@/domain/sale";
 
+import { openShiftId } from "../shifts/shifts";
 import { validateEvent } from "../sync/events";
 
 /**
@@ -65,11 +66,12 @@ export async function recordExpense({
     throw new ExpenseError("invalid_reference", `The reference is longer than ${REFERENCE_MAX} characters.`);
   }
 
-  return repo.transaction(["meta", "expenses", "expense_categories", "outbox"], async () => {
+  return repo.transaction(["meta", "expenses", "expense_categories", "outbox", "shifts"], async () => {
     const category = categoryId ? await repo.get("expense_categories", categoryId) : null;
     if (categoryId && !category) {
       throw new ExpenseError("unknown_category", "This category is not on this device.");
     }
+    const shiftId = await openShiftId(repo, context);
     const seq = ((await repo.getMeta("device_seq")) ?? 0) + 1;
     const createdAt = new Date(now()).toISOString();
     const id = uuidv7();
@@ -78,7 +80,7 @@ export async function recordExpense({
       event_id: eventId,
       idempotency_key: eventId,
       type: "expense.recorded",
-      schema: 1,
+      schema: 2,
       device_seq: seq,
       device_created_at: createdAt,
       payload: {
@@ -91,6 +93,7 @@ export async function recordExpense({
           amount: value,
           ...(ref ? { reference: ref } : {}),
           ...(cleanNote ? { note: cleanNote } : {}),
+          ...(shiftId ? { shift_id: shiftId } : {}),
           recorded_by_membership_id: context.seller_membership_id,
         },
       },
@@ -107,6 +110,7 @@ export async function recordExpense({
       reference: ref || null,
       note: cleanNote || null,
       category_id: categoryId,
+      shift_id: shiftId,
       category_name: category?.name ?? null,
       branch_id: context.branch_id ?? null,
       recorded_by_membership_id: context.seller_membership_id,

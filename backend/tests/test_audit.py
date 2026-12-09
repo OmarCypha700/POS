@@ -124,8 +124,9 @@ def test_audit_rows_cannot_be_updated_or_deleted_through_the_orm(make_business):
     ],
 )
 def test_audit_rows_cannot_be_changed_with_raw_sql(make_business, sql):
-    make_business()
-    with pytest.raises(DatabaseError), connection.cursor() as cursor:
+    biz = make_business()
+    # In the business's scope, so row-level security shows the rows and the trigger fires.
+    with tenant_context(biz.tenant_id), pytest.raises(DatabaseError), connection.cursor() as cursor:
         cursor.execute(sql)
 
 

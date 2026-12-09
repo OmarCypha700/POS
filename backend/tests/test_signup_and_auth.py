@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import DeviceToken
+from apps.platform_core.context import tenant_context
 from conftest import PASSWORD, authed_client, device_payload
 
 pytestmark = pytest.mark.django_db
@@ -126,9 +127,11 @@ def test_invalid_token_is_rejected(api):
 
 def test_expired_access_token_is_rejected(make_business):
     biz = make_business()
-    DeviceToken.objects.filter(kind="access").update(
-        expires_at=timezone.now() - timedelta(seconds=1)
-    )
+    with tenant_context(biz.tenant_id):
+        expired = DeviceToken.objects.filter(kind="access").update(
+            expires_at=timezone.now() - timedelta(seconds=1)
+        )
+    assert expired == 1
     assert biz.client.get("/api/v1/branches").status_code == 401
 
 

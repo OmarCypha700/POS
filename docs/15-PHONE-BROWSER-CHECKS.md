@@ -31,7 +31,7 @@ Use fictional data only (doc 10).
 | # | Step | Expected |
 |---|---|---|
 | 1 | Open the address and sign in as `cashier@demo.test` (or a new business) | The till opens |
-| 2 | **Settings → This device** | ✓ Secure address, ✓ App saved for offline use, storage space shown. Note "Storage kept by the browser" and "Installed" |
+| 2 | **Settings → This device** | ✓ Secure address, ✓ App saved for offline use, storage space shown. Note "Storage kept by the browser", "Installed" and **"Manager approvals without internet"** (spike S6, Phase 4) |
 | 3 | Install the app (browser menu → Install app / Add to Home Screen) and open it from the home screen | It opens without the browser's address bar. **This device** shows ✓ Installed. Note whether "Storage kept" changed to ✓ |
 | 4 | Turn on **airplane mode**. Close the app completely (swipe it away), then open it again from the home screen | The app opens and the products are there. The status line shows it can't reach the server |
 | 5 | Offline: sell 2 items for cash; sell 1 item with **MoMo** + cash split; add an **expense** if the role allows | Receipts show "Saved on this device…". The status line shows the number waiting to send |
@@ -51,7 +51,7 @@ Use fictional data only (doc 10).
 | Browser and version | |
 | Installed? | |
 | Address used (A or B) | |
-| **This device** before install: secure / offline / storage kept / space / share | |
+| **This device** before install: secure / offline / storage kept / space / share / manager approvals without internet | |
 | **This device** after install: storage kept / installed | |
 
 | Step | Pass / Fail | Notes (what happened, screenshots if failed) |
@@ -74,4 +74,6 @@ Use fictional data only (doc 10).
 - Copy the tables into `docs/spikes/S2-browser-storage.md` under "Phones", and update its status.
 - **Any failure in steps 4–8 or 11** (offline sales missing or sent twice) is a blocker: tell me straight away, with the phone model.
 - If iPhone storage is cleared in step 11 even when added to the Home Screen, record it. iOS stays "supported with caveats", and spike S3 (the Capacitor app) becomes the plan for iPhone shops.
+- If **Manager approvals without internet** shows ✗ on a phone shops really use, tell me the phone and browser: I then add the fallback described in spike S6.
+- On a phone used as a till, after a manager has approved something there with their PIN, open **Settings → Manager approvals without internet** and note the "set up in … s" time. Over about 2 seconds on a low-cost phone, I will propose fewer rounds for slow phones (S6).
 - If **Share** fails on Android Chrome over a secure address, that is a 3.6 defect. On an insecure address it is expected: the receipt is copied instead.

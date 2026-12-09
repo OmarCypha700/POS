@@ -17,6 +17,7 @@ from apps.platform_core.context import (
     TenantContextMissing,
     current_correlation_id,
     current_tenant_id,
+    tenant_context,
 )
 
 from .models import AuditChainHead, AuditEvent
@@ -121,10 +122,16 @@ def verify_chain(tenant_id, using="default"):
     """Return (True, None) if the tenant's chain is intact, else (False, first_bad_seq)."""
     prev = GENESIS_HASH
     expected_seq = 1
-    events = AuditEvent.all_tenants.db_manager(using).filter(tenant_id=tenant_id).order_by("seq")
-    for event in events.iterator():
-        if event.seq != expected_seq or event.prev_hash != prev or _hash(prev, event) != event.hash:
-            return False, event.seq
-        prev = event.hash
-        expected_seq += 1
+    # In that business's scope: callers may run with no business set (commands, imports).
+    with tenant_context(tenant_id):
+        events = AuditEvent.all_tenants.db_manager(using).filter(tenant_id=tenant_id)
+        for event in events.order_by("seq").iterator():
+            if (
+                event.seq != expected_seq
+                or event.prev_hash != prev
+                or _hash(prev, event) != event.hash
+            ):
+                return False, event.seq
+            prev = event.hash
+            expected_seq += 1
     return True, None

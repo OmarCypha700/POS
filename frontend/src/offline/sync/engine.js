@@ -2,6 +2,8 @@ import { v7 as uuidv7 } from "uuid";
 
 import { APP_VERSION } from "@/lib/config";
 
+import { settleShiftEvent } from "../shifts/shifts";
+
 import { downloadCatalogue as defaultDownload } from "./catalogue-download";
 import { SYNC_CLIENT_SCHEMA_VERSION } from "./events";
 
@@ -74,16 +76,19 @@ export function createSyncEngine({
 
   const notify = () => listeners.forEach((fn) => fn());
 
-  async function readyEntries() {
+  async function readyEntries({ retryNow = false } = {}) {
     const t = now();
     const rows = [];
     for (const state of READY_STATES) {
       rows.push(...(await repo.query("outbox", { index: "state", equals: state })));
     }
-    return rows
-      .filter((row) => (row.next_attempt_at ?? 0) <= t)
-      .sort((a, b) => a.device_seq - b.device_seq)
-      .slice(0, maxBatch);
+    // Strictly in the order they were made: a later event can depend on an earlier one (a
+    // shift's cash moves and close on its open, a sale on a new customer). So stop at the
+    // first event still waiting out its back-off, even if newer ones are ready.
+    rows.sort((a, b) => a.device_seq - b.device_seq);
+    // `retryNow` (someone pressed Sync now, or the network just came back) skips the wait.
+    const due = retryNow ? -1 : rows.findIndex((row) => (row.next_attempt_at ?? 0) > t);
+    return rows.slice(0, due === -1 ? rows.length : due).slice(0, maxBatch);
   }
 
   async function recoverInterrupted() {
@@ -98,7 +103,9 @@ export function createSyncEngine({
   /** Save each entry's new outbox state, and mirror the outcome onto the local records the
    * event made: the sale, its customer entry (credit or payment), or a new customer. */
   async function settle(entries, update) {
-    const stores = ["outbox", "sales", "customers", "customer_entries", "expenses"];
+    const stores = [
+      "outbox", "sales", "customers", "customer_entries", "expenses", "shifts", "cash_movements", "reversals",
+    ];
     await repo.transaction(stores, async () => {
       for (const entry of entries) {
         const { outbox, sale: outcome } = update(entry);
@@ -131,6 +138,18 @@ export function createSyncEngine({
             conflicts: outcome.conflicts ?? expense.conflicts ?? [],
           });
         }
+        await settleShiftEvent(repo, entry.event, outcome, outbox.result);
+        const reversalId = (payload.void ?? payload.return)?.id;
+        const reversal = reversalId && (await repo.get("reversals", reversalId));
+        if (reversal) {
+          await repo.put("reversals", {
+            ...reversal,
+            sync_status: outcome.sync_status,
+            error_code: outcome.error_code ?? null,
+            conflicts: outcome.conflicts ?? reversal.conflicts ?? [],
+            server_refund_total: outbox.result?.refund_total ?? reversal.server_refund_total ?? null,
+          });
+        }
         const created = payload.customer?.id && (await repo.get("customers", payload.customer.id));
         if (created?.local) {
           await repo.put("customers", {
@@ -143,8 +162,8 @@ export function createSyncEngine({
     });
   }
 
-  async function sendOneBatch() {
-    const entries = await readyEntries();
+  async function sendOneBatch(options) {
+    const entries = await readyEntries(options);
     if (!entries.length) return 0;
     await repo.transaction(["outbox"], async () => {
       for (const e of entries) await repo.put("outbox", { ...e, state: "sending" });
@@ -234,12 +253,12 @@ export function createSyncEngine({
     }
   }
 
-  async function runSync({ catalogue = true } = {}) {
+  async function runSync({ catalogue = true, retryNow = false } = {}) {
     await recoverInterrupted();
     let pushError = null;
     try {
       for (let i = 0; i < MAX_BATCHES_PER_SYNC; i += 1) {
-        if ((await sendOneBatch()) < maxBatch) break;
+        if ((await sendOneBatch({ retryNow: retryNow && i === 0 })) < maxBatch) break;
       }
     } catch (error) {
       pushError = error;

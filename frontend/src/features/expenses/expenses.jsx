@@ -57,7 +57,7 @@ export function Expenses() {
   return (
     <section className="grid gap-4">
       <div>
-        <h1 className="text-2xl font-semibold">Expenses</h1>
+        <h1 className="text-2xl font-semibold sm:text-[1.75rem]">Expenses</h1>
         <p className="text-sm text-muted-foreground">
           Money paid out of the business. Expenses cannot be changed once saved.
         </p>
@@ -159,7 +159,7 @@ function RecordExpense({ currency, onSaved }) {
             <>
               <FormField id="expense-reference" label="Reference (optional)" value={reference} maxLength={100}
                 placeholder="e.g. transaction ID" autoComplete="off" onChange={(e) => setReference(e.target.value)} />
-              <p className="text-xs text-amber-700 dark:text-amber-400">Recorded, not verified.</p>
+              <p className="text-xs text-warning">Recorded, not verified.</p>
             </>
           )}
           <div className="grid gap-1.5">
@@ -170,7 +170,7 @@ function RecordExpense({ currency, onSaved }) {
               placeholder="e.g. Trotro to the market" onChange={(e) => setNote(e.target.value)} />
           </div>
           <FormError>{error}</FormError>
-          {done && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">{done}</p>}
+          {done && <p role="status" className="text-sm text-success">{done}</p>}
           <div>
             <Button type="submit" disabled={busy || !amount.trim()}>{busy ? "Saving…" : "Save expense"}</Button>
           </div>
@@ -202,20 +202,20 @@ function Totals({ totals, currency, testId }) {
 
 function ExpenseRow({ expense, currency, note }) {
   return (
-    <li className="grid gap-0.5 rounded-md border px-3 py-2 text-sm" data-testid="expense-row">
+    <li className="grid gap-0.5 rounded-xl border bg-card shadow-card px-3 py-2 text-sm" data-testid="expense-row">
       <div className="flex justify-between gap-2">
         <span>
           <span className="font-medium">{expense.category_name ?? "No category"}</span>
-          {expense.note && <span className="text-muted-foreground"> · {expense.note}</span>}
+          {expense.note && <span className="text-muted-foreground">, {expense.note}</span>}
         </span>
         <span className="font-medium">{formatMoney(expense.amount, currency)}</span>
       </div>
       <div className="flex justify-between gap-2 text-xs text-muted-foreground">
         <span>
           {new Date(expense.created_at ?? expense.occurred_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-          {" · "}{PAYMENT_LABELS[expense.method] ?? expense.method}
-          {expense.reference && ` · Ref ${expense.reference}`}
-          {expense.recorded_by && ` · ${expense.recorded_by}`}
+          {", "}{PAYMENT_LABELS[expense.method] ?? expense.method}
+          {expense.reference && `, Ref ${expense.reference}`}
+          {expense.recorded_by && `, ${expense.recorded_by}`}
         </span>
         {note && <span>{note}</span>}
       </div>

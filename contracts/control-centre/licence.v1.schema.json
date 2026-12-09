@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alfacalix.example/contracts/control-centre/licence.v1.schema.json",
+  "title": "licence v1",
+  "description": "A signed licence (ADR-057). The control centre signs `body` (base64url of canonical JSON: sorted keys, no spaces, UTF-8) with Ed25519; the POS checks it offline with the public key named by `kid`. A licence never stops a sale.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "kid", "body", "sig"],
+  "properties": {
+    "format": {"const": 1},
+    "kid": {"type": "string", "pattern": "^[a-z0-9-]{1,32}$"},
+    "body": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 8192},
+    "sig": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86}$"}
+  },
+  "$defs": {
+    "body": {
+      "title": "licence body v1",
+      "description": "What `body` decodes to. Entitlements use the POS's own names (subscriptions): an integer limit, null for no limit, or true/false for a feature.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "licence_id",
+        "installation_id",
+        "deployment",
+        "plan",
+        "entitlements",
+        "issued_at",
+        "valid_until",
+        "refresh_after"
+      ],
+      "properties": {
+        "licence_id": {"type": "string", "format": "uuid"},
+        "installation_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{3,64}$"},
+        "deployment": {"enum": ["local", "dedicated"]},
+        "plan": {"type": "string", "pattern": "^[a-z_]{1,32}$"},
+        "entitlements": {
+          "type": "object",
+          "maxProperties": 100,
+          "propertyNames": {"pattern": "^[a-z_]+\\.[a-z_]+$"},
+          "additionalProperties": {"type": ["integer", "boolean", "null"]}
+        },
+        "issued_at": {"type": "string", "format": "date-time"},
+        "valid_until": {"type": "string", "format": "date-time"},
+        "refresh_after": {"type": "string", "format": "date-time"}
+      }
+    }
+  }
+}

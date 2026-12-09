@@ -1,0 +1,253 @@
+{
+  "description": "Golden cases for the cash expected in a till drawer at the end of a shift (step 4.1, doc 16 §4.3, ADR-043). Run by pytest (backend/tests/test_shifts.py, apps/cash_management/calc.py) and Vitest (src/domain/shift.js). expected = opening float + cash sales (cash handed over - change) + cash debt payments + pay-ins - payouts - drops - cash refunds - cash expenses. `refunds` (voids and returns given at this till, step 4.4) may be left out: none. MoMo, card, bank transfer and credit never enter the drawer. difference = counted - expected (positive: over; negative: short). Money is shown at the currency's precision.",
+  "cases": [
+    {
+      "name": "a shift with nothing but the float",
+      "currency": "GHS",
+      "opening_float": "100.00",
+      "sales": [],
+      "payments": [],
+      "expenses": [],
+      "movements": [],
+      "expected": {
+        "opening_float": "100.00",
+        "cash_sales": "0.00",
+        "cash_debt_payments": "0.00",
+        "pay_ins": "0.00",
+        "payouts": "0.00",
+        "drops": "0.00",
+        "cash_refunds": "0.00",
+        "cash_expenses": "0.00",
+        "sales_count": 0,
+        "expected": "100.00"
+      }
+    },
+    {
+      "name": "cash sales count net of the change given",
+      "currency": "GHS",
+      "opening_float": "50.00",
+      "sales": [
+        { "tenders": [{ "method": "cash", "amount": "50.00", "change": "15.00" }] },
+        { "tenders": [{ "method": "cash", "amount": "12.50", "change": "0.00" }] }
+      ],
+      "payments": [],
+      "expenses": [],
+      "movements": [],
+      "expected": {
+        "opening_float": "50.00",
+        "cash_sales": "47.50",
+        "cash_debt_payments": "0.00",
+        "pay_ins": "0.00",
+        "payouts": "0.00",
+        "drops": "0.00",
+        "cash_refunds": "0.00",
+        "cash_expenses": "0.00",
+        "sales_count": 2,
+        "expected": "97.50"
+      }
+    },
+    {
+      "name": "only the cash part of a split sale enters the drawer; MoMo, card, bank and credit never do",
+      "currency": "GHS",
+      "opening_float": "0.00",
+      "sales": [
+        {
+          "tenders": [
+            { "method": "momo", "amount": "15.00", "change": "0.00" },
+            { "method": "cash", "amount": "20.00", "change": "5.00" }
+          ]
+        },
+        { "tenders": [{ "method": "card", "amount": "30.00", "change": "0.00" }] },
+        { "tenders": [{ "method": "bank_transfer", "amount": "40.00", "change": "0.00" }] },
+        {
+          "tenders": [
+            { "method": "cash", "amount": "10.00", "change": "0.00" },
+            { "method": "credit", "amount": "25.00", "change": "0.00" }
+          ]
+        }
+      ],
+      "payments": [],
+      "expenses": [],
+      "movements": [],
+      "expected": {
+        "opening_float": "0.00",
+        "cash_sales": "25.00",
+        "cash_debt_payments": "0.00",
+        "pay_ins": "0.00",
+        "payouts": "0.00",
+        "drops": "0.00",
+        "cash_refunds": "0.00",
+        "cash_expenses": "0.00",
+        "sales_count": 4,
+        "expected": "25.00"
+      }
+    },
+    {
+      "name": "cash debt payments add, cash expenses take away; other methods are left out",
+      "currency": "GHS",
+      "opening_float": "20.00",
+      "sales": [],
+      "payments": [
+        { "method": "cash", "amount": "10.00" },
+        { "method": "momo", "amount": "5.00" }
+      ],
+      "expenses": [
+        { "method": "cash", "amount": "12.00" },
+        { "method": "momo", "amount": "3.00" }
+      ],
+      "movements": [],
+      "expected": {
+        "opening_float": "20.00",
+        "cash_sales": "0.00",
+        "cash_debt_payments": "10.00",
+        "pay_ins": "0.00",
+        "payouts": "0.00",
+        "drops": "0.00",
+        "cash_refunds": "0.00",
+        "cash_expenses": "12.00",
+        "sales_count": 0,
+        "expected": "18.00"
+      }
+    },
+    {
+      "name": "pay-ins add; payouts and drops to the safe take away",
+      "currency": "GHS",
+      "opening_float": "100.00",
+      "sales": [{ "tenders": [{ "method": "cash", "amount": "200.00", "change": "0.00" }] }],
+      "payments": [],
+      "expenses": [],
+      "movements": [
+        { "kind": "pay_in", "amount": "50.00" },
+        { "kind": "payout", "amount": "7.50" },
+        { "kind": "drop", "amount": "150.00" },
+        { "kind": "drop", "amount": "50.00" }
+      ],
+      "expected": {
+        "opening_float": "100.00",
+        "cash_sales": "200.00",
+        "cash_debt_payments": "0.00",
+        "pay_ins": "50.00",
+        "payouts": "7.50",
+        "drops": "200.00",
+        "cash_refunds": "0.00",
+        "cash_expenses": "0.00",
+        "sales_count": 1,
+        "expected": "142.50"
+      }
+    },
+    {
+      "name": "more paid out than came in: expected is negative, never hidden",
+      "currency": "GHS",
+      "opening_float": "0.00",
+      "sales": [],
+      "payments": [],
+      "expenses": [{ "method": "cash", "amount": "5.00" }],
+      "movements": [{ "kind": "payout", "amount": "20.00" }],
+      "expected": {
+        "opening_float": "0.00",
+        "cash_sales": "0.00",
+        "cash_debt_payments": "0.00",
+        "pay_ins": "0.00",
+        "payouts": "20.00",
+        "drops": "0.00",
+        "cash_refunds": "0.00",
+        "cash_expenses": "5.00",
+        "sales_count": 0,
+        "expected": "-25.00"
+      }
+    },
+    {
+      "name": "a full shift: float, split and credit sales, a debt payment, an expense, a pay-in, a payout and a drop",
+      "currency": "GHS",
+      "opening_float": "150.00",
+      "sales": [
+        { "tenders": [{ "method": "cash", "amount": "100.00", "change": "30.00" }] },
+        {
+          "tenders": [
+            { "method": "momo", "amount": "20.00", "change": "0.00" },
+            { "method": "cash", "amount": "20.00", "change": "4.50" }
+          ]
+        },
+        {
+          "tenders": [
+            { "method": "cash", "amount": "15.00", "change": "0.00" },
+            { "method": "credit", "amount": "20.00", "change": "0.00" }
+          ]
+        }
+      ],
+      "payments": [{ "method": "cash", "amount": "35.00" }],
+      "expenses": [{ "method": "cash", "amount": "18.00" }],
+      "movements": [
+        { "kind": "pay_in", "amount": "40.00" },
+        { "kind": "payout", "amount": "10.00" },
+        { "kind": "drop", "amount": "200.00" }
+      ],
+      "expected": {
+        "opening_float": "150.00",
+        "cash_sales": "100.50",
+        "cash_debt_payments": "35.00",
+        "pay_ins": "40.00",
+        "payouts": "10.00",
+        "drops": "200.00",
+        "cash_refunds": "0.00",
+        "cash_expenses": "18.00",
+        "sales_count": 3,
+        "expected": "97.50"
+      }
+    },
+    {
+      "name": "amounts stored with four decimal places are shown at the currency's precision",
+      "currency": "GHS",
+      "opening_float": "10.0000",
+      "sales": [{ "tenders": [{ "method": "cash", "amount": "35.0000", "change": "0.0000" }] }],
+      "payments": [],
+      "expenses": [],
+      "movements": [],
+      "expected": {
+        "opening_float": "10.00",
+        "cash_sales": "35.00",
+        "cash_debt_payments": "0.00",
+        "pay_ins": "0.00",
+        "payouts": "0.00",
+        "drops": "0.00",
+        "cash_refunds": "0.00",
+        "cash_expenses": "0.00",
+        "sales_count": 1,
+        "expected": "45.00"
+      }
+    },
+    {
+      "name": "cash refunds (voids and returns) come out of the drawer; MoMo and credit refunds do not",
+      "currency": "GHS",
+      "opening_float": "100.00",
+      "sales": [{ "tenders": [{ "method": "cash", "amount": "50.00", "change": "5.00" }] }],
+      "payments": [],
+      "expenses": [],
+      "movements": [],
+      "refunds": [
+        { "method": "cash", "amount": "12.50" },
+        { "method": "momo", "amount": "20.00" },
+        { "method": "credit", "amount": "8.00" },
+        { "method": "cash", "amount": "3.25" }
+      ],
+      "expected": {
+        "opening_float": "100.00",
+        "cash_sales": "45.00",
+        "cash_debt_payments": "0.00",
+        "pay_ins": "0.00",
+        "payouts": "0.00",
+        "drops": "0.00",
+        "cash_refunds": "15.75",
+        "cash_expenses": "0.00",
+        "sales_count": 1,
+        "expected": "129.25"
+      }
+    }
+  ],
+  "differences": [
+    { "name": "exactly right", "currency": "GHS", "counted": "97.50", "expected": "97.50", "difference": "0.00" },
+    { "name": "short", "currency": "GHS", "counted": "92.00", "expected": "97.50", "difference": "-5.50" },
+    { "name": "over", "currency": "GHS", "counted": "100.00", "expected": "97.50", "difference": "2.50" },
+    { "name": "expected negative, drawer empty", "currency": "GHS", "counted": "0.00", "expected": "-25.00", "difference": "25.00" }
+  ]
+}

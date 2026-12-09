@@ -4,7 +4,7 @@ import { Label } from "@/components/ui/label";
 
 export const NEW_CATEGORY = "__new__";
 
-const SELECT = "h-9 rounded-md border bg-transparent px-3 text-sm";
+const SELECT = "h-10 rounded-lg border bg-card pl-3 text-sm shadow-xs";
 
 /**
  * Category picker for product forms. Lists active categories, plus the product's current

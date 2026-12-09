@@ -13,6 +13,7 @@ describe("device checks", () => {
         storage: { persisted: async () => true, estimate: async () => ({ usage: 4 * 2 ** 20, quota: 1200 * 2 ** 20 }) },
         share: () => {},
       },
+      subtle: globalThis.crypto.subtle, // Node's WebCrypto has Ed25519, like current Chrome
     }));
     expect(Object.values(checks).every((c) => c.ok === true)).toBe(true);
     expect(checks.space.detail).toBe("4 MB used of about 1200 MB.");
@@ -30,6 +31,13 @@ describe("device checks", () => {
     expect(checks.installed.detail).toMatch(/Add to Home screen/);
     expect(checks.share.ok).toBe(false);
     expect(checks.space.ok).toBeNull();
+    expect(checks.signing).toMatchObject({ ok: false, detail: expect.stringContaining("need a connection") });
+  });
+
+  it("reports no offline approvals when the browser lacks Ed25519", async () => {
+    const subtle = { generateKey: async () => { throw new DOMException("Unrecognized name", "NotSupportedError"); } };
+    const checks = byId(await deviceChecks({ win: { isSecureContext: true }, nav: {}, subtle }));
+    expect(checks.signing.ok).toBe(false);
   });
 
   it("treats an iPhone home-screen app as installed and survives storage errors", async () => {

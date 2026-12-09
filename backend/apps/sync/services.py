@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from apps.audit import services as audit
+from apps.cash_management import services as cash
 from apps.catalogue.models import Barcode, Category, Product, Variant
 from apps.customers import services as customers
 from apps.customers.models import Customer
@@ -238,7 +239,14 @@ def _apply(inbox, device, membership, raw, device_created_at, received_at):
     }
 
 
+def _shift_for(data, device):
+    """The shift a record names (step 4.1): (shift id or None, issues)."""
+    shift_id, issue = cash.resolve_shift(data.get("shift_id"), device=device)
+    return shift_id, [issue] if issue else []
+
+
 def _apply_sale(*, device, membership, raw, device_created_at, received_at, inbox):
+    shift_id, shift_issues = _shift_for(raw["payload"]["sale"], device)
     sale, issues = sales.record_completed_sale(
         device=device,
         membership=membership,
@@ -247,7 +255,9 @@ def _apply_sale(*, device, membership, raw, device_created_at, received_at, inbo
         device_created_at=device_created_at,
         received_at=received_at,
         inbox_event_id=inbox.id,
+        shift_id=shift_id,
     )
+    issues = [*issues, *shift_issues]
     extra = {
         "sale_id": str(sale.id),
         "receipt_no": sale.receipt_no,
@@ -300,9 +310,16 @@ def _apply_payment(*, device, membership, raw, device_created_at, received_at, i
         claimed_id=data["recorded_by_membership_id"],
         sold_at=device_created_at,
     )
+    shift_id, shift_issues = _shift_for(data, device)
     entry, issues = customers.record_payment(
-        payment=data, actor=taker, device=device, register=register, occurred_at=device_created_at
+        payment=data,
+        actor=taker,
+        device=device,
+        register=register,
+        occurred_at=device_created_at,
+        shift_id=shift_id,
     )
+    issues.extend(shift_issues)
     if seller_issue:
         issues.append(seller_issue)
     if not check(
@@ -334,6 +351,7 @@ def _apply_expense(*, device, membership, raw, device_created_at, received_at, i
         sold_at=device_created_at,
     )
     branch_id = register.branch_id if register else _device_branch(device)
+    shift_id, shift_issues = _shift_for(data, device)
     expense, issues = expenses.record_expense(
         expense=data,
         actor=recorder,
@@ -341,7 +359,9 @@ def _apply_expense(*, device, membership, raw, device_created_at, received_at, i
         register=register,
         branch_id=branch_id,
         occurred_at=device_created_at,
+        shift_id=shift_id,
     )
+    issues.extend(shift_issues)
     if recorder_issue:
         issues.append(recorder_issue)
     if not check(
@@ -354,11 +374,165 @@ def _apply_expense(*, device, membership, raw, device_created_at, received_at, i
     return {"expense_id": str(expense.id)}, issues, branch_id, None
 
 
+def _shift_actor(device, membership, claimed_id, when, action, branch_id, register_id):
+    """Who did it (ADR-050), plus a flag if they lacked the shift permission at the time."""
+    actor, actor_issue = sales.resolve_seller(
+        device=device, sender=membership, claimed_id=claimed_id, sold_at=when
+    )
+    issues = [actor_issue] if actor_issue else []
+    if not check(
+        actor, "cash_management.shift.operate", branch_id=branch_id, register_id=register_id
+    ):
+        issues.append(_permission_issue(actor, action))
+    return actor, issues
+
+
+def _apply_shift_opened(*, device, membership, raw, device_created_at, received_at, inbox):
+    data = raw["payload"]["shift"]
+    register = org_selectors.get_register(data["register_id"])
+    actor, actor_issues = _shift_actor(
+        device,
+        membership,
+        data["opened_by_membership_id"],
+        device_created_at,
+        "shift.opened",
+        register.branch_id if register else None,
+        register.id if register else None,
+    )
+    shift, issues = cash.open_shift(
+        shift=data, actor=actor, device=device, occurred_at=device_created_at
+    )
+    return {"shift_id": str(shift.id)}, [*issues, *actor_issues], shift.branch_id, None
+
+
+def _apply_cash_movement(*, device, membership, raw, device_created_at, received_at, inbox):
+    data = raw["payload"]["movement"]
+    shift = cash.get_shift(data["shift_id"])
+    actor, actor_issues = _shift_actor(
+        device,
+        membership,
+        data["recorded_by_membership_id"],
+        device_created_at,
+        "cash.movement_recorded",
+        shift.branch_id,
+        shift.register_id,
+    )
+    movement, issues = cash.record_movement(
+        movement=data, actor=actor, device=device, occurred_at=device_created_at
+    )
+    return {"movement_id": str(movement.id)}, [*issues, *actor_issues], shift.branch_id, None
+
+
+# Step 7.5: a cash-sale opening is part of selling; a no-sale opening needs its own permission.
+DRAWER_PERMISSION = {"no_sale": "cash_management.drawer.open", "cash_sale": "sales.sale.create"}
+
+
+def _apply_drawer_opened(*, device, membership, raw, device_created_at, received_at, inbox):
+    data = raw["payload"]["opening"]
+    register = org_selectors.get_register(data["register_id"])
+    if register is None:
+        raise DomainError("Unknown register.", code="unknown_register")
+    actor, actor_issue = sales.resolve_seller(
+        device=device,
+        sender=membership,
+        claimed_id=data["opened_by_membership_id"],
+        sold_at=device_created_at,
+    )
+    issues = [actor_issue] if actor_issue else []
+    opening, opening_issues = cash.record_drawer_opening(
+        opening=data, actor=actor, device=device, register=register, occurred_at=device_created_at
+    )
+    issues.extend(opening_issues)
+    code = DRAWER_PERMISSION[opening.reason]
+    if not check(actor, code, branch_id=register.branch_id, register_id=register.id):
+        issues.append(_permission_issue(actor, "drawer.opened"))
+    return {"opening_id": str(opening.id)}, issues, register.branch_id, None
+
+
+def _apply_shift_closed(*, device, membership, raw, device_created_at, received_at, inbox):
+    data = raw["payload"]["close"]
+    shift = cash.get_shift(data["shift_id"])
+    actor, actor_issues = _shift_actor(
+        device,
+        membership,
+        data["closed_by_membership_id"],
+        device_created_at,
+        "shift.closed",
+        shift.branch_id,
+        shift.register_id,
+    )
+    shift, issues = cash.close_shift(
+        close=data, actor=actor, device=device, occurred_at=device_created_at
+    )
+    currency = shift.currency
+    extra = {
+        "shift_id": str(shift.id),
+        "expected_cash": format_money(shift.expected_cash, currency),
+        "counted_cash": format_money(shift.counted_cash, currency),
+        "difference": format_money(shift.difference, currency),
+    }
+    return extra, [*issues, *actor_issues], shift.branch_id, None
+
+
+def _apply_reversal(kind, key):
+    def handler(*, device, membership, raw, device_created_at, received_at, inbox):
+        data = raw["payload"][key]
+        shift_id, shift_issues = _shift_for(data, device)
+        reversal, issues = sales.record_reversal(
+            kind=kind,
+            device=device,
+            membership=membership,
+            data=data,
+            device_seq=raw["device_seq"],
+            device_created_at=device_created_at,
+            received_at=received_at,
+            inbox_event_id=inbox.id,
+            shift_id=shift_id,
+        )
+        extra = {
+            "reversal_id": str(reversal.id),
+            "sale_id": str(reversal.sale_id),
+            "refund_total": format_money(reversal.refund_total, reversal.currency),
+        }
+        if reversal.customer_version is not None:
+            extra["customer_id"] = str(reversal.sale.customer_id)
+            extra["customer_version"] = reversal.customer_version
+        return extra, [*issues, *shift_issues], reversal.branch_id, reversal.sale_id
+
+    return handler
+
+
 HANDLERS = {
     "sale.completed": _apply_sale,
     "customer.created": _apply_customer_created,
     "customer.payment_recorded": _apply_payment,
     "expense.recorded": _apply_expense,
+    "shift.opened": _apply_shift_opened,
+    "cash.movement_recorded": _apply_cash_movement,
+    "shift.closed": _apply_shift_closed,
+    "sale.voided": _apply_reversal("void", "void"),
+    "sale.returned": _apply_reversal("return", "return"),
+    "drawer.opened": _apply_drawer_opened,
+}
+
+# The permission each till event is checked against when it arrives (doc 19 §5.1). An event
+# from someone who lacks it is still accepted, never lost, and flagged `permission_changed`
+# for a manager (sales and refunds happened at the till). The first code is the main one;
+# later ones apply only to part of an event (a credit sale). The permission matrix
+# (contracts/permission-matrix.json) is generated from this; a test keeps it in step with
+# HANDLERS and with the checks above.
+EVENT_PERMISSIONS = {
+    "sale.completed": ["sales.sale.create", "sales.credit.give"],
+    "customer.created": ["customers.customer.create"],
+    "customer.payment_recorded": ["customers.payment.record"],
+    "expense.recorded": ["expenses.expense.record"],
+    "shift.opened": ["cash_management.shift.operate"],
+    "cash.movement_recorded": ["cash_management.shift.operate"],
+    "shift.closed": ["cash_management.shift.operate"],
+    "sale.voided": ["sales.return.create"],
+    "sale.returned": ["sales.return.create"],
+    # The main code is for a no-sale opening; one with a cash sale is checked against selling.
+    "drawer.opened": ["cash_management.drawer.open", "sales.sale.create"],
 }
 
 

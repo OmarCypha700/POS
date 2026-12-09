@@ -99,3 +99,29 @@ def test_product_limits_move_to_d3_unless_edited():
     assert (value("free_mobile"), value("paid_mobile")) == (300, 1500)
     d3.backward(apps, None)
     assert value("free_mobile") == 100
+
+
+# Step 7.3: receipt paper per till (doc 22 §5.5).
+
+
+def test_receipt_paper_is_set_per_till_and_reaches_the_device(make_business):
+    biz = make_business()
+    assert biz.client.get("/api/v1/auth/me").json()["device"]["receipt_paper"] == "80mm"
+    resp = biz.client.patch(
+        f"/api/v1/registers/{biz.register_id}", {"receipt_paper": "58mm"}, format="json"
+    )
+    assert resp.status_code == 200, resp.json()
+    assert resp.json()["receipt_paper"] == "58mm"
+    assert biz.client.get("/api/v1/auth/me").json()["device"]["receipt_paper"] == "58mm"
+    rows = biz.client.get("/api/v1/audit-events").json()["results"]
+    changed = [r for r in rows if r["action"] == "register.updated"]
+    assert changed[0]["before"]["receipt_paper"] == "80mm"
+    assert changed[0]["after"]["receipt_paper"] == "58mm"
+
+
+def test_receipt_paper_has_two_widths_and_only_managers_change_it(make_business):
+    biz = make_business()
+    url = f"/api/v1/registers/{biz.register_id}"
+    assert biz.client.patch(url, {"receipt_paper": "110mm"}, format="json").status_code == 400
+    cashier = biz.add_staff("cashier", "register", [biz.register_id])
+    assert cashier.patch(url, {"receipt_paper": "58mm"}, format="json").status_code == 403

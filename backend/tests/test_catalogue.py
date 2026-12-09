@@ -22,13 +22,13 @@ def create(client, **data):
 
 
 def test_create_product_with_default_variant_price_and_barcode(biz):
-    resp = create(biz.client, sku="MILO-400", barcodes=["6001234567890"], cost_price="28.50")
+    resp = create(biz.client, sku="MILO-400", barcodes=["6001234567899"], cost_price="28.50")
     assert resp.status_code == 201, resp.json()
     p = resp.json()
     assert p["price"] == "35.0000"
     assert p["currency"] == "GHS"
     assert p["sku"] == "MILO-400"
-    assert p["barcodes"] == ["6001234567890"]
+    assert p["barcodes"] == ["6001234567899"]
     assert p["cost_price"] == "28.5000"  # owner may see cost
     assert p["variant_id"] and p["price_version_id"]
     assert p["server_version"] > 0
@@ -74,7 +74,7 @@ def test_price_change_creates_a_new_immutable_version(biz):
         old.amount = 1
         with pytest.raises(AppendOnlyError):
             old.save()
-    with pytest.raises(DatabaseError), connection.cursor() as cursor:
+    with tenant_context(biz.tenant_id), pytest.raises(DatabaseError), connection.cursor() as cursor:
         cursor.execute("UPDATE catalogue_priceversion SET amount = 1")
 
 

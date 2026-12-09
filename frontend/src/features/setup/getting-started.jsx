@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -83,8 +84,8 @@ export function GettingStarted() {
           {steps.map((step, index) => (
             <li key={step.id} className="flex gap-3 text-sm" data-testid={`setup-step-${step.id}`}
               data-done={step.done}>
-              <span aria-hidden className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs ${step.done ? "border-emerald-600 bg-emerald-600 text-white" : ""}`}>
-                {step.done ? "✓" : index + 1}
+              <span aria-hidden className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs ${step.done ? "border-success bg-success text-status-foreground" : ""}`}>
+                {step.done ? <Check className="size-3.5" strokeWidth={3} /> : index + 1}
               </span>
               <span className="grid gap-0.5">
                 <span className={step.done ? "text-muted-foreground line-through" : "font-medium"}>

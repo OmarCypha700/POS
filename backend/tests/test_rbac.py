@@ -266,3 +266,13 @@ def test_role_permission_change_takes_effect(biz):
     assert resp.status_code == 200
     assert "audit.event.view" in resp.json()["permissions"]
     assert member.get("/api/v1/audit-events").status_code == 200
+
+
+def test_the_auditor_template_only_views():
+    """Step 4.10 review: every permission added since Phase 1 kept the auditor read-only."""
+    from apps.access_control.templates import ROLE_TEMPLATES
+
+    granted = ROLE_TEMPLATES["auditor"]["permissions"]
+    # Downloading the audit log (step 5.4) reads it too; it changes nothing.
+    readonly = [c for c in granted if c.endswith(".view") or c == "audit.event.export"]
+    assert granted and readonly == granted, sorted(set(granted) - set(readonly))

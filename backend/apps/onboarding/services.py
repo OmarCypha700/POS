@@ -18,8 +18,11 @@ from apps.subscriptions import services as subscriptions
 
 
 def signup_allowed():
-    """Shared cloud: open. Dedicated/local/hybrid: only to create the single first tenant."""
-    return getattr(settings, "SIGNUP_OPEN", False) or orgs.tenant_count() == 0
+    """Shared cloud: open. Dedicated/hybrid: only to create the single first tenant. A local
+    server never: its business is made by the setup command (step 4B.1)."""
+    if getattr(settings, "SIGNUP_OPEN", False):
+        return True
+    return getattr(settings, "SIGNUP_FIRST_BUSINESS", True) and orgs.tenant_count() == 0
 
 
 @transaction.atomic
@@ -40,12 +43,80 @@ def signup(
         raise PermissionDeniedError(
             "This installation does not accept new businesses.", code="signup_closed"
         )
+    owner, register = _create_business(
+        business_name=business_name,
+        owner_name=owner_name,
+        password=password,
+        email=email,
+        phone=phone,
+        currency=currency,
+        timezone=timezone,
+        branch_name=branch_name,
+        register_name=register_name,
+    )
+    with tenant_context(owner.tenant_id):
+        dev = accounts.register_device(membership=owner, register_id=register.id, **device)
+        tokens = accounts.issue_tokens(device=dev, membership=owner)
+    return {
+        **tokens,
+        "organisation_id": owner.organisation_id,
+        "branch_id": register.branch_id,
+        "register_id": register.id,
+    }
+
+
+@transaction.atomic
+def setup_installation(
+    *,
+    business_name,
+    owner_name,
+    password,
+    email=None,
+    phone=None,
+    plan_code="business",
+    currency="GHS",
+    timezone="Africa/Accra",
+    branch_name="Main branch",
+    register_name="Till 1",
+):
+    """The single business of a local server, made at install (step 4B.1, decision D-B3):
+    the installer chooses the plan, since there is no cloud sign-up. Devices sign in later."""
+    if orgs.tenant_count():
+        raise PermissionDeniedError("This server already has a business.", code="already_set_up")
+    owner, _register = _create_business(
+        business_name=business_name,
+        owner_name=owner_name,
+        password=password,
+        email=email,
+        phone=phone,
+        currency=currency,
+        timezone=timezone,
+        branch_name=branch_name,
+        register_name=register_name,
+        plan_code=plan_code,
+    )
+    return owner
+
+
+def _create_business(
+    *,
+    business_name,
+    owner_name,
+    password,
+    email,
+    phone,
+    currency,
+    timezone,
+    branch_name,
+    register_name,
+    plan_code=subscriptions.DEFAULT_PLAN_CODE,
+):
     user = accounts.create_user(
         password=password, email=email, phone=phone, display_name=owner_name
     )
     tenant = orgs.create_tenant(name=business_name, deployment_mode=settings.DEPLOYMENT_MODE)
     with tenant_context(tenant):
-        subscriptions.subscribe(subscriptions.DEFAULT_PLAN_CODE)
+        subscriptions.subscribe(plan_code)
         organisation = orgs.create_organisation(
             legal_name=business_name, currency=currency, timezone=timezone
         )
@@ -64,11 +135,4 @@ def signup(
         )
         register = orgs.create_register(actor=owner, branch=branch, code="R1", name=register_name)
         expenses.create_default_categories(actor=owner)
-        dev = accounts.register_device(membership=owner, register_id=register.id, **device)
-        tokens = accounts.issue_tokens(device=dev, membership=owner)
-    return {
-        **tokens,
-        "organisation_id": organisation.id,
-        "branch_id": branch.id,
-        "register_id": register.id,
-    }
+    return owner, register

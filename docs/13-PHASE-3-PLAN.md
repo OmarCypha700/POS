@@ -1,7 +1,7 @@
 # 13 — Phase 3 Plan: Mobile POS MVP
 
 **Date:** 2 December 2026
-**Status:** Approved by the product owner with the §8 defaults (2 Dec 2026: "Approve, start 3.1"). In progress, see §10.
+**Status:** Approved by the product owner with the §8 defaults (2 Dec 2026: "Approve, start 3.1"). Built (all increments done, 2 Dec 2026). Closes when the usability sessions (criterion 1, doc 14) and phone checks (doc 15) are in; they run alongside Phase 4 (doc 16 §2). See §10.
 **Builds on:** Phase 2 (doc 11), roadmap Phase 3 (doc 03), PRD §5.1A, §7
 
 ## 1. Goal

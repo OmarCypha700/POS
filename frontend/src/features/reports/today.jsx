@@ -1,7 +1,9 @@
 "use client";
 
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { ShareBar, StatGrid, StatTile } from "@/components/data-viz";
 import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,22 +33,26 @@ export function Today() {
   const today = businessDate(new Date(), timeZone);
 
   return (
-    <section className="grid gap-4">
+    <section className="grid gap-5">
       <div>
-        <h1 className="text-2xl font-semibold">Today</h1>
+        <h1 className="text-2xl font-semibold sm:text-[1.75rem]">Today</h1>
         <p className="text-sm text-muted-foreground">
           The day&apos;s sales, money in and money out. Days run midnight to midnight, {timeZone} time.
         </p>
       </div>
-      <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2 rounded-2xl border bg-card p-4 shadow-card">
         <div className="grid gap-1.5">
           <Label htmlFor="summary-date">Day</Label>
           <Input id="summary-date" type="date" value={date} max={today}
             onChange={(e) => e.target.value && setDate(e.target.value)} className="w-44" />
         </div>
-        <Button type="button" variant="outline" onClick={() => setDate(addDays(date, -1))}>Previous day</Button>
+        <Button type="button" variant="outline" onClick={() => setDate(addDays(date, -1))}>
+          <ChevronLeft aria-hidden="true" />
+          Previous day
+        </Button>
         <Button type="button" variant="outline" disabled={date >= today} onClick={() => setDate(addDays(date, 1))}>
           Next day
+          <ChevronRight aria-hidden="true" />
         </Button>
         {date !== today && <Button type="button" variant="ghost" onClick={() => setDate(today)}>Back to today</Button>}
       </div>
@@ -55,7 +61,9 @@ export function Today() {
         <ServerSummary date={date} currency={till.context.currency} deviceId={till.context.device_id} status={status} />
       )}
       {canViewBusiness && !online && (
-        <p className="text-sm text-muted-foreground">Connect to see the whole business.</p>
+        <p className="rounded-2xl border border-dashed border-input bg-card/60 px-4 py-8 text-center text-sm text-muted-foreground">
+          Connect to see the whole business.
+        </p>
       )}
     </section>
   );
@@ -89,7 +97,7 @@ function DeviceSummary({ date, timeZone, currency, status }) {
         <CardDescription>
           Works offline. Only what was recorded on this device.
           {summary.unsent > 0 && (
-            <span className="block text-amber-700 dark:text-amber-400" data-testid="unsent-note">
+            <span className="block text-warning" data-testid="unsent-note">
               {summary.unsent} {summary.unsent === 1 ? "record has" : "records have"} not reached the server yet.
             </span>
           )}
@@ -126,9 +134,9 @@ function ServerSummary({ date, currency, deviceId, status }) {
           Everything that has reached the server, in the branches you can see. Records still on a
           device are not included until it syncs.
         </CardDescription>
-        <div className="flex gap-1" role="group" aria-label="What to show">
+        <div className="mt-2 flex gap-1.5" role="group" aria-label="What to show">
           {[["business", "Whole business"], ["device", "This device only"]].map(([value, label]) => (
-            <Button key={value} type="button" size="sm" variant={scope === value ? "default" : "outline"}
+            <Button key={value} type="button" size="sm" className="rounded-full px-3.5" variant={scope === value ? "default" : "outline"}
               aria-pressed={scope === value} onClick={() => setScope(value)}>
               {label}
             </Button>
@@ -148,13 +156,30 @@ function ServerSummary({ date, currency, deviceId, status }) {
   );
 }
 
-function Row({ label, value, currency, strong = false, muted = false, testId }) {
+/** Each payment method keeps its chart colour everywhere (colour follows the method). */
+const METHOD_COLOURS = {
+  cash: "var(--chart-1)",
+  momo: "var(--chart-2)",
+  card: "var(--chart-3)",
+  bank_transfer: "var(--chart-4)",
+};
+
+function Row({ label, value, currency, strong = false, muted = false, minus = false, testId }) {
   return (
-    <p className={`flex justify-between gap-2 ${strong ? "font-semibold" : ""} ${muted ? "text-muted-foreground" : ""}`}
+    <p className={`flex justify-between gap-2 py-0.5 ${strong ? "font-medium" : ""} ${muted ? "text-muted-foreground" : ""}`}
       data-testid={testId}>
       <span>{label}</span>
-      <span>{formatMoney(value, currency)}</span>
+      <span className="tabular-nums">{minus ? "−" : ""}{formatMoney(value, currency)}</span>
     </p>
+  );
+}
+
+function Block({ title, children }) {
+  return (
+    <div className="grid content-start gap-1">
+      <h3 className="mb-1 text-sm font-semibold">{title}</h3>
+      {children}
+    </div>
   );
 }
 
@@ -163,51 +188,83 @@ function Figures({ summary, currency, showProfit, testId }) {
   const recordedUsed = PAYMENT_METHODS.some(
     (m) => isRecordedMethod(m) && (Number(moneyIn.by_method[m] ?? 0) > 0 || Number(expenses.by_method[m] ?? 0) > 0),
   );
+  const mark = (m) => `${PAYMENT_LABELS[m]}${isRecordedMethod(m) ? "*" : ""}`;
+  const salesFigure = summary.refunds?.count > 0 ? summary.net_sales : sales.total;
   return (
-    <div className="grid gap-4 text-sm sm:grid-cols-2" data-testid={testId}>
-      <div className="grid gap-0.5">
-        <h3 className="font-medium">Sales</h3>
-        <Row label={`${sales.count} ${sales.count === 1 ? "sale" : "sales"}`} value={sales.total}
-          currency={currency} strong testId={`${testId}-sales`} />
-        {PAYMENT_METHODS.map((m) => Number(takings[m]) > 0 && (
-          <Row key={m} label={`${PAYMENT_LABELS[m]}${isRecordedMethod(m) ? "*" : ""}`} value={takings[m]}
-            currency={currency} muted />
-        ))}
-        {Number(takings.credit) > 0 && (
-          <Row label="On credit (owed)" value={takings.credit} currency={currency} muted />
-        )}
+    <div className="grid gap-5 text-sm" data-testid={testId}>
+      <StatGrid>
+        <StatTile
+          inset
+          label={summary.refunds?.count > 0 ? "Net sales" : "Sales"}
+          value={formatMoney(salesFigure, currency)}
+          sub={`${sales.count} ${sales.count === 1 ? "sale" : "sales"}`}
+        />
+        <StatTile inset label="Money in" value={formatMoney(moneyIn.total, currency)} sub="Sales paid and debts collected" />
+        <StatTile
+          inset
+          label="Money out"
+          value={formatMoney(expenses.total, currency)}
+          sub={`${expenses.count} ${expenses.count === 1 ? "expense" : "expenses"}`}
+        />
+        <StatTile
+          inset
+          tone="highlight"
+          label="Cash expected in the drawer"
+          value={formatMoney(summary.cash_expected, currency)}
+          sub="Opening cash not included"
+          testId={`${testId}-cash-expected`}
+        />
+      </StatGrid>
+
+      <ShareBar
+        label="How money came in"
+        segments={PAYMENT_METHODS.map((m) => ({
+          key: m,
+          label: mark(m),
+          value: moneyIn.by_method[m] ?? 0,
+          display: formatMoney(moneyIn.by_method[m] ?? 0, currency),
+          color: METHOD_COLOURS[m],
+        }))}
+      />
+
+      <div className="grid gap-5 border-t pt-4 sm:grid-cols-3">
+        <Block title="Sales">
+          <Row label={`${sales.count} ${sales.count === 1 ? "sale" : "sales"}`} value={sales.total}
+            currency={currency} strong testId={`${testId}-sales`} />
+          {PAYMENT_METHODS.map((m) => Number(takings[m]) > 0 && (
+            <Row key={m} label={mark(m)} value={takings[m]} currency={currency} muted />
+          ))}
+          {Number(takings.credit) > 0 && (
+            <Row label="On credit (owed)" value={takings.credit} currency={currency} muted />
+          )}
+          {Number(summary.discounts ?? 0) > 0 && (
+            <Row label="Discounts given" value={summary.discounts} currency={currency} muted
+              testId={`${testId}-discounts`} />
+          )}
+          {summary.refunds?.count > 0 && (
+            <>
+              <Row label={`Refunds (${summary.refunds.count})`} value={summary.refunds.total} minus
+                currency={currency} testId={`${testId}-refunds`} />
+              <Row label="Net sales" value={summary.net_sales} currency={currency} strong
+                testId={`${testId}-net-sales`} />
+            </>
+          )}
+        </Block>
+        <Block title="Credit">
+          <Row label="Credit given" value={summary.credit_given} currency={currency} />
+          <Row label={`Debts collected (${debts.count})`} value={debts.total} currency={currency} />
+        </Block>
+        <Block title="Money out">
+          <Row label={`Expenses (${expenses.count})`} value={expenses.total} currency={currency} strong />
+          {PAYMENT_METHODS.map((m) => expenses.by_method[m] && Number(expenses.by_method[m]) > 0 && (
+            <Row key={m} label={mark(m)} value={expenses.by_method[m]} currency={currency} muted />
+          ))}
+        </Block>
       </div>
-      <div className="grid gap-0.5">
-        <h3 className="font-medium">Credit</h3>
-        <Row label="Credit given" value={summary.credit_given} currency={currency} />
-        <Row label={`Debts collected (${debts.count})`} value={debts.total} currency={currency} />
-      </div>
-      <div className="grid gap-0.5">
-        <h3 className="font-medium">Money in</h3>
-        <Row label="Total received" value={moneyIn.total} currency={currency} strong />
-        {PAYMENT_METHODS.map((m) => moneyIn.by_method[m] && Number(moneyIn.by_method[m]) > 0 && (
-          <Row key={m} label={`${PAYMENT_LABELS[m]}${isRecordedMethod(m) ? "*" : ""}`} value={moneyIn.by_method[m]}
-            currency={currency} muted />
-        ))}
-      </div>
-      <div className="grid gap-0.5">
-        <h3 className="font-medium">Money out</h3>
-        <Row label={`Expenses (${expenses.count})`} value={expenses.total} currency={currency} strong />
-        {PAYMENT_METHODS.map((m) => expenses.by_method[m] && Number(expenses.by_method[m]) > 0 && (
-          <Row key={m} label={`${PAYMENT_LABELS[m]}${isRecordedMethod(m) ? "*" : ""}`} value={expenses.by_method[m]}
-            currency={currency} muted />
-        ))}
-      </div>
-      <div className="grid gap-0.5 rounded-md border p-3 sm:col-span-2">
-        <Row label="Cash expected in the drawer" value={summary.cash_expected} currency={currency} strong
-          testId={`${testId}-cash-expected`} />
-        <p className="text-xs text-muted-foreground">
-          Cash taken and collected, minus cash paid out. Opening cash (float) is not included.
-        </p>
-      </div>
+
       {showProfit && profit && (
-        <div className="grid gap-0.5 sm:col-span-2">
-          <Row label="Estimated gross profit" value={profit.amount} currency={currency}
+        <div className="grid gap-1 rounded-xl bg-muted/60 px-4 py-3">
+          <Row label="Estimated gross profit" value={profit.amount} currency={currency} strong
             testId={`${testId}-profit`} />
           <p className="text-xs text-muted-foreground">
             An estimate: sales minus today&apos;s cost prices, not the cost when the stock was bought.
@@ -219,7 +276,7 @@ function Figures({ summary, currency, showProfit, testId }) {
         </div>
       )}
       {recordedUsed && (
-        <p className="text-xs text-muted-foreground sm:col-span-2">* Recorded, not verified with the provider.</p>
+        <p className="text-xs text-muted-foreground">* Recorded, not verified with the provider.</p>
       )}
     </div>
   );

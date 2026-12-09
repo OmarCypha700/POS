@@ -2,7 +2,7 @@
 
 from django.db import models
 
-from .context import TenantContextMissing, current_tenant_id, in_platform_scope
+from .context import TenantContextMissing, current_tenant_id, in_platform_scope, platform_scope
 from .ids import uuid7
 
 MONEY_MAX_DIGITS = 18
@@ -79,6 +79,19 @@ class TenantOwnedModel(UUIDModel, TimestampedModel):
         super().save(*args, **kwargs)
 
 
+def taken_anywhere(model, **lookup):
+    """Is a device-made id (or other globally unique value) already used by any business?
+
+    Ids are global (UUIDv7, ADR-042), so a clash with another business's record must be
+    refused like one with this business's, and with the same words, so nothing about the
+    other business leaks. Platform scope, because row-level security hides the other
+    business's row (spike S5): without it the insert would hit the unique index instead and
+    fail the whole sync batch.
+    """
+    with platform_scope():
+        return model.all_tenants.filter(**lookup).exists()
+
+
 # ---------------------------------------------------------------- change sequence (ADR-049)
 
 
@@ -106,6 +119,20 @@ def next_change_seq():
         counter.value += 1
         counter.save(update_fields=["value"])
         return counter.value
+
+
+def hold_change_counter():
+    """Take the change counter's lock now, before other locks (step 4B, spike S7).
+
+    Every write that bumps the counter holds its row lock until commit, so writers queue on
+    it anyway. A transaction that locked a stock level *before* reaching the counter could
+    deadlock with one that holds the counter and wants that level (two tills selling the
+    same items in a different order). Taking the counter first removes that cycle and costs
+    nothing: the writers were already serialised on it."""
+    from django.db import transaction
+
+    with transaction.atomic():
+        ChangeCounter.objects.select_for_update().get_or_create(pk=1)
 
 
 class VersionedModel(models.Model):

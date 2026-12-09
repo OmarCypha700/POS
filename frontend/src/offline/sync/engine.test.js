@@ -66,6 +66,35 @@ describe("sync engine", () => {
     expect((await sales(repo))[0].sync_status).toBe("synced");
   });
 
+  it("never lets a newer event overtake one waiting out its back-off", async () => {
+    // Found on the demo (step 4.1): a shift opened while offline went into back-off, and
+    // its cash moves and close, made later, were sent first and refused as "unknown shift".
+    const { repo, server, engine, advance } = await setup();
+    server.failNext = networkDown();
+    await engine.syncNow(); // sale 1 now in back-off
+    await recordSale({ repo, context: CONTEXT, cart: [{ item: MILO, quantity: "1" }], tendered: "35" });
+
+    await engine.syncNow(); // sale 2 is ready, but sale 1 is not due yet
+    expect(server.requests).toHaveLength(1);
+    expect((await outbox(repo)).map((e) => e.state)).toEqual(["failed", "pending"]);
+
+    advance(backoffDelay(1, () => 1) + 1);
+    await engine.syncNow();
+    expect(server.requests.at(-1).events.map((e) => e.device_seq)).toEqual([1, 2]);
+    expect((await outbox(repo)).map((e) => e.state)).toEqual(["acked", "acked"]);
+  });
+
+  it("sends straight away, still in order, when asked to retry now", async () => {
+    const { repo, server, engine } = await setup();
+    server.failNext = networkDown();
+    await engine.syncNow();
+    await recordSale({ repo, context: CONTEXT, cart: [{ item: MILO, quantity: "1" }], tendered: "35" });
+
+    await engine.syncNow({ retryNow: true }); // Sync now, or the network came back
+    expect(server.requests.at(-1).events.map((e) => e.device_seq)).toEqual([1, 2]);
+    expect((await outbox(repo)).map((e) => e.state)).toEqual(["acked", "acked"]);
+  });
+
   it("backs off exponentially up to five minutes", () => {
     expect(backoffDelay(1, () => 1)).toBe(2_000);
     expect(backoffDelay(3, () => 1)).toBe(8_000);

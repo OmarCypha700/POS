@@ -101,6 +101,97 @@ export const TENANT_DB_VERSIONS = [
     },
     upgrade: (tx) => tx.table("meta").delete("pull_cursor"),
   },
+  {
+    // Step 4.1: till shifts and the cash paid in, paid out or dropped during them. Nothing
+    // existing changes, so the pull cursor is kept.
+    version: 6,
+    stores: {
+      meta: "key",
+      categories: "id, sort_order, server_version",
+      products: "id, name, category_id, server_version",
+      variants: "id, product_id, sku, server_version",
+      barcodes: "id, &code, variant_id, server_version",
+      stock_levels: "id, [variant_id+branch_id], variant_id, branch_id, server_version",
+      sales: "id, &device_seq, created_at, sync_status",
+      outbox: "event_id, &idempotency_key, state, device_seq, created_at",
+      customers: "id, name, phone, server_version",
+      customer_entries: "id, customer_id, event_id, created_at",
+      expense_categories: "id, sort_order, server_version",
+      expenses: "id, created_at, sync_status",
+      shifts: "id, register_id, status, opened_at",
+      cash_movements: "id, shift_id, created_at",
+    },
+  },
+  {
+    // Step 4.3: sales parked on this till to finish later (D8). They stay on this device,
+    // are never synced, and are not sales until completed. Nothing existing changes.
+    version: 7,
+    stores: {
+      meta: "key",
+      categories: "id, sort_order, server_version",
+      products: "id, name, category_id, server_version",
+      variants: "id, product_id, sku, server_version",
+      barcodes: "id, &code, variant_id, server_version",
+      stock_levels: "id, [variant_id+branch_id], variant_id, branch_id, server_version",
+      sales: "id, &device_seq, created_at, sync_status",
+      outbox: "event_id, &idempotency_key, state, device_seq, created_at",
+      customers: "id, name, phone, server_version",
+      customer_entries: "id, customer_id, event_id, created_at",
+      expense_categories: "id, sort_order, server_version",
+      expenses: "id, created_at, sync_status",
+      shifts: "id, register_id, status, opened_at",
+      cash_movements: "id, shift_id, created_at",
+      held_sales: "id, register_id, held_at",
+    },
+  },
+  {
+    // Step 4.4: voids and returns made on this device, waiting to be sent or sent. Each
+    // points to a sale; the sale itself never changes. Nothing existing changes.
+    version: 8,
+    stores: {
+      meta: "key",
+      categories: "id, sort_order, server_version",
+      products: "id, name, category_id, server_version",
+      variants: "id, product_id, sku, server_version",
+      barcodes: "id, &code, variant_id, server_version",
+      stock_levels: "id, [variant_id+branch_id], variant_id, branch_id, server_version",
+      sales: "id, &device_seq, created_at, sync_status",
+      outbox: "event_id, &idempotency_key, state, device_seq, created_at",
+      customers: "id, name, phone, server_version",
+      customer_entries: "id, customer_id, event_id, created_at",
+      expense_categories: "id, sort_order, server_version",
+      expenses: "id, created_at, sync_status",
+      shifts: "id, register_id, status, opened_at",
+      cash_movements: "id, shift_id, created_at",
+      held_sales: "id, register_id, held_at",
+      reversals: "id, sale_id, created_at, sync_status",
+    },
+  },
+  {
+    // Step 4.5: managers' offline approval keys on this till (ADR-038, spike S6). Each private
+    // key is stored only wrapped with a key made from that manager's PIN. Nothing existing
+    // changes.
+    version: 9,
+    stores: {
+      meta: "key",
+      categories: "id, sort_order, server_version",
+      products: "id, name, category_id, server_version",
+      variants: "id, product_id, sku, server_version",
+      barcodes: "id, &code, variant_id, server_version",
+      stock_levels: "id, [variant_id+branch_id], variant_id, branch_id, server_version",
+      sales: "id, &device_seq, created_at, sync_status",
+      outbox: "event_id, &idempotency_key, state, device_seq, created_at",
+      customers: "id, name, phone, server_version",
+      customer_entries: "id, customer_id, event_id, created_at",
+      expense_categories: "id, sort_order, server_version",
+      expenses: "id, created_at, sync_status",
+      shifts: "id, register_id, status, opened_at",
+      cash_movements: "id, shift_id, created_at",
+      held_sales: "id, register_id, held_at",
+      reversals: "id, sale_id, created_at, sync_status",
+      approval_keys: "id, membership_id",
+    },
+  },
 ];
 
 /** Server-owned data a resync may wipe and download again. Never anything made here. */

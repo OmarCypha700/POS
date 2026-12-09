@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alfacalix.example/contracts/control-centre/provisioning.v1.schema.json",
+  "title": "Provisioning spec, version 1 (step 8.5, ADR-058)",
+  "description": "What the control centre hands deploy/provision.py on a VPS, over a pipe. `provision` holds secrets; `remove` holds none. deploy/provision.py checks the same rules by hand (it uses the standard library only).",
+  "oneOf": [{"$ref": "#/$defs/provision"}, {"$ref": "#/$defs/remove"}],
+  "$defs": {
+    "slug": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,38}[a-z0-9]$"},
+    "secret": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43,}$"},
+    "provision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format", "kind", "issued_at", "issued_by", "installation", "backend_image",
+        "control_centre_url", "owner", "secrets", "licence"
+      ],
+      "properties": {
+        "format": {"const": 1},
+        "kind": {"const": "provision"},
+        "issued_at": {"type": "string", "format": "date-time"},
+        "issued_by": {"type": "string", "minLength": 1},
+        "installation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "slug", "domain", "deployment", "plan", "version"],
+          "properties": {
+            "id": {"type": "string", "format": "uuid"},
+            "slug": {"$ref": "#/$defs/slug"},
+            "domain": {"type": "string", "minLength": 4, "maxLength": 253},
+            "deployment": {"const": "dedicated"},
+            "plan": {"type": "string", "minLength": 1},
+            "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([.-][A-Za-z0-9]+)*$"}
+          }
+        },
+        "backend_image": {"type": "string", "minLength": 3},
+        "control_centre_url": {"type": "string", "pattern": "^https?://"},
+        "owner": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["business", "name", "email", "phone"],
+          "properties": {
+            "business": {"type": "string", "minLength": 1},
+            "name": {"type": "string", "minLength": 1},
+            "email": {"type": "string"},
+            "phone": {"type": "string"}
+          },
+          "anyOf": [
+            {"properties": {"email": {"minLength": 3}}},
+            {"properties": {"phone": {"minLength": 3}}}
+          ]
+        },
+        "secrets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "secret_key", "mfa_key", "payments_key", "db_migrate_password",
+            "db_runtime_password", "check_in_token", "owner_first_password"
+          ],
+          "properties": {
+            "secret_key": {"$ref": "#/$defs/secret"},
+            "mfa_key": {"$ref": "#/$defs/secret"},
+            "payments_key": {"$ref": "#/$defs/secret"},
+            "db_migrate_password": {"$ref": "#/$defs/secret"},
+            "db_runtime_password": {"$ref": "#/$defs/secret"},
+            "check_in_token": {"type": "string", "pattern": "^cci_[A-Za-z0-9_-]{40,}$"},
+            "owner_first_password": {"type": "string", "minLength": 12}
+          }
+        },
+        "licence": {"type": "object", "description": "A licence document (licence.v1.schema.json)"}
+      }
+    },
+    "remove": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "kind", "issued_at", "issued_by", "removal_id", "installation"],
+      "properties": {
+        "format": {"const": 1},
+        "kind": {"const": "remove"},
+        "issued_at": {"type": "string", "format": "date-time"},
+        "issued_by": {"type": "string", "minLength": 1},
+        "removal_id": {"type": "integer", "minimum": 1},
+        "installation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "slug", "domain"],
+          "properties": {
+            "id": {"type": "string", "format": "uuid"},
+            "slug": {"$ref": "#/$defs/slug"},
+            "domain": {"type": "string", "minLength": 4, "maxLength": 253}
+          }
+        }
+      }
+    }
+  }
+}

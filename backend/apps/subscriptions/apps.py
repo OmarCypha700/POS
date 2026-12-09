@@ -13,4 +13,11 @@ class SubscriptionsConfig(AppConfig):
     label = "subscriptions"
 
     def ready(self):
+        from apps.platform_core.me import register_section
+
+        from .licence import me_section
+
         post_migrate.connect(_seed, sender=self)
+        # Step 8.4: the licence state, for the owner's and managers' notice. Null where
+        # licences don't apply.
+        register_section("licence", me_section)

@@ -38,6 +38,16 @@ class EventResultSerializer(serializers.Serializer):
     customer_version = serializers.IntegerField(required=False)
     payment_id = serializers.UUIDField(required=False)
     expense_id = serializers.UUIDField(required=False)  # step 3.4
+    # Step 4.1: till shifts. A closed shift reports the server's figures.
+    shift_id = serializers.UUIDField(required=False)
+    movement_id = serializers.UUIDField(required=False)
+    expected_cash = serializers.CharField(required=False)
+    counted_cash = serializers.CharField(required=False)
+    difference = serializers.CharField(required=False)
+    # Step 4.4: a void or return reports the server's refund total.
+    reversal_id = serializers.UUIDField(required=False)
+    refund_total = serializers.CharField(required=False)
+    opening_id = serializers.UUIDField(required=False)  # step 7.5: a drawer opening
     conflicts = serializers.ListField(child=serializers.DictField(), required=False)
     error_code = serializers.CharField(required=False)
     error_detail = serializers.CharField(required=False)

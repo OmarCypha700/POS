@@ -1,5 +1,5 @@
 {
-  "description": "Golden cases for the daily summary (step 3.5, ADR-043). Run by pytest (backend/tests/test_daily_summary.py, apps/reporting/calc.py) and Vitest (src/domain/summary.js). Takings per method = amount - change (only cash gives change); credit is credit given, not money in. Money in = takings by cash/momo/card/bank_transfer + debt payments. Cash expected = cash in - cash expenses (opening cash not included). Gross profit is an estimate from current cost prices: sum of line_total - round_half_up(quantity x cost_price) over lines with a cost; lines without one are counted and make the estimate partial. Every method appears, with 0.00 when unused.",
+  "description": "Golden cases for the daily summary (step 3.5, ADR-043). Run by pytest (backend/tests/test_daily_summary.py, apps/reporting/calc.py) and Vitest (src/domain/summary.js). Takings per method = amount - change (only cash gives change); credit is credit given, not money in. Money in = takings by cash/momo/card/bank_transfer + debt payments. Cash expected = cash in - cash expenses (opening cash not included). Gross profit is an estimate from current cost prices: sum of line_total - round_half_up(quantity x cost_price) over lines with a cost; lines without one are counted and make the estimate partial. Every method appears, with 0.00 when unused. Step 4.4: `discount_total` on a sale and `net_total` on a line are optional (profit uses net_total when given). `reversals` (voids and returns made that day) may be left out: none. Discounts = sum of the sales' discount totals. Refunds per method (credit = taken off a debt) come off money in by the same method, so cash expected drops by cash refunds; net sales = sales total - refunds total. Each returned item with a cost takes off profit what it was worth less its cost if it went back on the shelf (a write-off loses the cost too), and comes off revenue counted.",
   "cases": [
     {
       "name": "an empty day",
@@ -12,6 +12,19 @@
           "count": 0,
           "total": "0.00"
         },
+        "discounts": "0.00",
+        "refunds": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00",
+            "credit": "0.00"
+          }
+        },
+        "net_sales": "0.00",
         "takings": {
           "cash": "0.00",
           "momo": "0.00",
@@ -87,6 +100,19 @@
           "count": 1,
           "total": "70.00"
         },
+        "discounts": "0.00",
+        "refunds": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00",
+            "credit": "0.00"
+          }
+        },
+        "net_sales": "70.00",
         "takings": {
           "cash": "70.00",
           "momo": "0.00",
@@ -172,6 +198,19 @@
           "count": 1,
           "total": "45.00"
         },
+        "discounts": "0.00",
+        "refunds": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00",
+            "credit": "0.00"
+          }
+        },
+        "net_sales": "45.00",
         "takings": {
           "cash": "25.00",
           "momo": "20.00",
@@ -261,6 +300,19 @@
           "count": 1,
           "total": "70.00"
         },
+        "discounts": "0.00",
+        "refunds": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00",
+            "credit": "0.00"
+          }
+        },
+        "net_sales": "70.00",
         "takings": {
           "cash": "20.00",
           "momo": "0.00",
@@ -345,6 +397,19 @@
           "count": 1,
           "total": "100.00"
         },
+        "discounts": "0.00",
+        "refunds": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00",
+            "credit": "0.00"
+          }
+        },
+        "net_sales": "100.00",
         "takings": {
           "cash": "100.00",
           "momo": "0.00",
@@ -420,6 +485,19 @@
           "count": 1,
           "total": "4.66"
         },
+        "discounts": "0.00",
+        "refunds": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00",
+            "credit": "0.00"
+          }
+        },
+        "net_sales": "4.66",
         "takings": {
           "cash": "4.66",
           "momo": "0.00",
@@ -495,6 +573,19 @@
           "count": 1,
           "total": "5.00"
         },
+        "discounts": "0.00",
+        "refunds": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00",
+            "credit": "0.00"
+          }
+        },
+        "net_sales": "5.00",
         "takings": {
           "cash": "0.00",
           "momo": "0.00",
@@ -654,6 +745,19 @@
           "count": 4,
           "total": "197.00"
         },
+        "discounts": "0.00",
+        "refunds": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00",
+            "credit": "0.00"
+          }
+        },
+        "net_sales": "197.00",
         "takings": {
           "cash": "115.00",
           "momo": "20.00",
@@ -697,6 +801,168 @@
           "revenue_counted": "185.00",
           "lines_without_cost": 1,
           "estimate_partial": true
+        }
+      }
+    },
+    {
+      "name": "discounts, a return, a void and a written-off return from an earlier credit sale",
+      "currency": "GHS",
+      "sales": [
+        {
+          "total": "45.00",
+          "discount_total": "5.00",
+          "tenders": [
+            {
+              "method": "cash",
+              "amount": "50.00",
+              "change": "5.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "2",
+              "line_total": "50.00",
+              "net_total": "45.00",
+              "cost_price": "15.00"
+            }
+          ]
+        },
+        {
+          "total": "20.00",
+          "discount_total": "0.00",
+          "tenders": [
+            {
+              "method": "momo",
+              "amount": "20.00",
+              "change": "0.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "1",
+              "line_total": "20.00",
+              "net_total": "20.00",
+              "cost_price": "12.00"
+            }
+          ]
+        }
+      ],
+      "payments": [],
+      "expenses": [],
+      "reversals": [
+        {
+          "kind": "return",
+          "refunds": [
+            {
+              "method": "cash",
+              "amount": "22.50"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "1",
+              "amount": "22.50",
+              "restock": true,
+              "cost_price": "15.00"
+            }
+          ]
+        },
+        {
+          "kind": "void",
+          "refunds": [
+            {
+              "method": "momo",
+              "amount": "20.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "1",
+              "amount": "20.00",
+              "restock": true,
+              "cost_price": "12.00"
+            }
+          ]
+        },
+        {
+          "kind": "return",
+          "refunds": [
+            {
+              "method": "credit",
+              "amount": "6.00"
+            }
+          ],
+          "lines": [
+            {
+              "quantity": "1",
+              "amount": "6.00",
+              "restock": false,
+              "cost_price": "4.00"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "sales": {
+          "count": 2,
+          "total": "65.00"
+        },
+        "discounts": "5.00",
+        "refunds": {
+          "count": 3,
+          "total": "48.50",
+          "by_method": {
+            "cash": "22.50",
+            "momo": "20.00",
+            "card": "0.00",
+            "bank_transfer": "0.00",
+            "credit": "6.00"
+          }
+        },
+        "net_sales": "16.50",
+        "takings": {
+          "cash": "45.00",
+          "momo": "20.00",
+          "card": "0.00",
+          "bank_transfer": "0.00",
+          "credit": "0.00"
+        },
+        "credit_given": "0.00",
+        "debts_collected": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "expenses": {
+          "count": 0,
+          "total": "0.00",
+          "by_method": {
+            "cash": "0.00",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "money_in": {
+          "total": "22.50",
+          "by_method": {
+            "cash": "22.50",
+            "momo": "0.00",
+            "card": "0.00",
+            "bank_transfer": "0.00"
+          }
+        },
+        "cash_expected": "22.50",
+        "gross_profit": {
+          "amount": "1.50",
+          "revenue_counted": "16.50",
+          "lines_without_cost": 0,
+          "estimate_partial": false
         }
       }
     }

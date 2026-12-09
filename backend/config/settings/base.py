@@ -14,6 +14,21 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent  # backend/
 REPO_ROOT = BASE_DIR.parent
 
 
+def _load_env_file(path):
+    """Read KEY=VALUE lines from a local, uncommitted `.env` file. Real environment variables
+    win. No quoting or interpolation: keep values plain."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip())
+
+
+_load_env_file(BASE_DIR / ".env")
+
+
 def env(name, default=None):
     return os.environ.get(name, default)
 
@@ -26,6 +41,18 @@ def env_bool(name, default=False):
 
 
 SECRET_KEY = env("SECRET_KEY")
+# Step 5.5: encrypts two-step sign-in secrets. Empty = derived from SECRET_KEY (on a local
+# server, the key file kept with the database). Changing it means everyone sets two-step up
+# again; nothing else is lost.
+MFA_KEY = env("MFA_KEY", "")
+# Step 6.1: encrypts each business's payment-provider keys. Empty = derived from SECRET_KEY,
+# like MFA_KEY. Changing it means owners enter their provider keys again (doc 21 §5.2).
+PAYMENTS_KEY = env("PAYMENTS_KEY", "")
+# The fake payment provider (tests and the demo). Never on in production settings.
+PAYMENTS_FAKE_PROVIDER = env_bool("PAYMENTS_FAKE_PROVIDER", False)
+PAYMENTS_FAKE_APPROVE_SECONDS = int(env("PAYMENTS_FAKE_APPROVE_SECONDS", "5"))
+# Live (real-money) provider accounts stay refused until Paystack answers S9 §7 (ADR-052).
+PAYMENTS_LIVE_ALLOWED = env_bool("PAYMENTS_LIVE_ALLOWED", False)
 DEBUG = env_bool("DEBUG", False)
 ALLOWED_HOSTS = [h for h in env("ALLOWED_HOSTS", "").split(",") if h]
 
@@ -45,13 +72,19 @@ INSTALLED_APPS = [
     "apps.organisations",
     "apps.accounts",
     "apps.access_control",
+    "apps.approvals",
     "apps.catalogue",
     "apps.inventory",
     "apps.customers",
     "apps.expenses",
+    "apps.purchasing",
     "apps.reporting",
+    "apps.cash_management",
     "apps.migration",
     "apps.sales",
+    "apps.payments",
+    "apps.pricing",
+    "apps.labels",
     "apps.sync",
     "apps.onboarding",
 ]
@@ -68,14 +101,20 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 
-# Development uses SQLite by product-owner decision (30 Nov 2026); production uses PostgreSQL.
-# Code must stay portable until PostgreSQL is introduced (see ADR-036 note).
+# Development uses SQLite by default (product-owner decision, 30 Nov 2026) and PostgreSQL on
+# request (ACPOS_DB=postgres, step 4.0); production uses PostgreSQL. Code stays portable.
+# Django's PostgreSQL backend plus row-level security (step 8.2, apps/platform_core/postgres).
+POSTGRES_ENGINES = ("django.db.backends.postgresql", "apps.platform_core.postgres")
+
+
 def configure_database(db):
     """Settings every database connection needs. Returns `db` for chaining."""
     db["ATOMIC_REQUESTS"] = True
+    if db["ENGINE"] == "django.db.backends.postgresql":
+        db["ENGINE"] = "apps.platform_core.postgres"
     if "sqlite" in db["ENGINE"]:
         options = db.setdefault("OPTIONS", {})
-        # SQLite fails a reader→writer lock upgrade at once ("database is locked") when two
+        # SQLite fails a readerâ†’writer lock upgrade at once ("database is locked") when two
         # requests read then write concurrently; the busy timeout does not help there.
         # IMMEDIATE transactions take the write lock up front, so writers queue and wait
         # (up to `timeout` seconds) instead. WAL lets reads continue while a write runs.
@@ -85,14 +124,22 @@ def configure_database(db):
     return db
 
 
-DATABASES = {
-    "default": configure_database(
-        dj_database_url.parse(
-            env("DATABASE_URL", f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
-            conn_max_age=60,
-        )
-    )
-}
+def database_url():
+    """DATABASE_URL wins (servers). On a developer machine, ACPOS_DB=postgres picks the local
+    PostgreSQL in POSTGRES_URL (step 4.0); anything else is the SQLite file."""
+    if env("DATABASE_URL"):
+        return env("DATABASE_URL")
+    choice = env("ACPOS_DB", "sqlite").strip().lower()
+    if choice == "postgres":
+        if not env("POSTGRES_URL"):
+            raise RuntimeError("ACPOS_DB=postgres needs POSTGRES_URL (in backend/.env)")
+        return env("POSTGRES_URL")
+    if choice != "sqlite":
+        raise RuntimeError(f"ACPOS_DB must be 'sqlite' or 'postgres', not {choice!r}")
+    return f"sqlite:///{BASE_DIR / 'db.sqlite3'}"
+
+
+DATABASES = {"default": configure_database(dj_database_url.parse(database_url(), conn_max_age=60))}
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "accounts.User"
@@ -125,7 +172,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "apps.platform_core.pagination.DefaultCursorPagination",
     "PAGE_SIZE": 50,
     "DEFAULT_THROTTLE_CLASSES": [],
-    "DEFAULT_THROTTLE_RATES": {"auth": "20/min"},
+    "DEFAULT_THROTTLE_RATES": {"auth": "20/min", "payment_webhook": "120/min"},
     "UNAUTHENTICATED_USER": None,
 }
 
@@ -146,11 +193,33 @@ SPECTACULAR_SETTINGS = {
         # Sale tenders and the customer ledger share one set of values.
         "TenderVerificationEnum": "apps.sales.models.SaleTender.Verification",
         "ExpenseVerificationEnum": "apps.expenses.models.Expense.Verification",
+        "ShiftStatusEnum": "apps.cash_management.models.Shift.Status",  # step 4.1
+        "StockTransferStatusEnum": "apps.inventory.models.StockTransfer.Status",  # step 4.6
+        "StocktakeStatusEnum": "apps.inventory.models.Stocktake.Status",
+        "PurchaseOrderStatusEnum": "apps.purchasing.models.PurchaseOrder.Status",  # step 4.7
+        "MethodEnum": "apps.sales.models.SaleTender.Method",  # keeps its name beside the next
+        "SupplierPaymentMethodEnum": "apps.purchasing.models.SupplierLedgerEntry.Method",
+        "ProviderAccountStatusEnum": "apps.payments.models.ProviderAccount.Status",  # step 6.1
+        "PaymentAttemptStatusEnum": "apps.payments.models.PaymentAttempt.Status",
+        "FeeScheduleMethodEnum": "apps.pricing.models.PaymentFeeSchedule.Method",  # step 6.6
+        "PriceRunStatusEnum": "apps.pricing.models.PriceRecommendationRun.Status",  # step 6.7
+        "PriceLineStatusEnum": "apps.pricing.models.PriceRecommendationLine.Status",
     },
 }
 
 # Sync (doc 06, doc 11). Event JSON Schemas are read from contracts/sync/.
 CONTRACTS_DIR = env("CONTRACTS_DIR", str(REPO_ROOT / "contracts"))
+
+# Licences (ADR-057, step 8.4). The public keys ship with the app; licences apply to local
+# servers and dedicated installations once a key is shipped (local.py, production.py).
+from apps.subscriptions.licence_keys import PUBLIC_KEYS as _LICENCE_KEYS  # noqa: E402
+
+LICENCE_PUBLIC_KEYS = dict(_LICENCE_KEYS)
+LICENCE_MODE = "off"
+# Where this installation checks in each day, and its token (from the control centre's
+# `installation_token`). Empty: no check-in.
+CONTROL_CENTRE_URL = env("CONTROL_CENTRE_URL", "")
+CONTROL_CENTRE_TOKEN = env("CONTROL_CENTRE_TOKEN", "")
 SYNC_MIN_CLIENT_SCHEMA = int(env("SYNC_MIN_CLIENT_SCHEMA", "1"))
 SYNC_MAX_BATCH = 200
 SYNC_MAX_PULL = 1000
@@ -163,6 +232,14 @@ REFRESH_TOKEN_TTL = timedelta(days=int(env("REFRESH_TOKEN_TTL_DAYS", "30")))
 CORS_ALLOWED_ORIGINS = [o for o in env("CORS_ALLOWED_ORIGINS", "").split(",") if o]
 
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
+# Row-level security (step 8.2): policies also bind the tables' owner. Only the tests want
+# that (they connect as the owner); hosted installations connect as a runtime role that owns
+# nothing, which the policies always bind.
+RLS_FORCE = False
+# Hosted installations (step 8.2): the role the app connects as. Set only in the migrate
+# job's settings (migrate.env), so each migrate re-applies that role's grants.
+DB_RUNTIME_ROLE = env("DB_RUNTIME_ROLE", "")
 
 LOGGING = {
     "version": 1,
@@ -182,5 +259,5 @@ X_FRAME_OPTIONS = "DENY"
 from corsheaders.defaults import default_headers  # noqa: E402
 
 CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key", "x-request-id", "if-match")
-CORS_EXPOSE_HEADERS = ["x-request-id"]
+CORS_EXPOSE_HEADERS = ["x-request-id", "x-left-out"]
 CORS_ALLOW_CREDENTIALS = False  # bearer tokens, no cookies (ADR-035)

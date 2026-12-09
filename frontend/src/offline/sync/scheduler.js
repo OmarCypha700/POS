@@ -25,13 +25,13 @@ export function startSyncScheduler({
   let debounce = null;
   let lastRun = 0;
 
-  const run = () => {
+  const run = (options) => {
     if (stopped) return;
     lastRun = Date.now();
-    engine.syncNow().catch(() => {}); // the engine records errors for the status display
+    engine.syncNow(options).catch(() => {}); // the engine records errors for the status display
   };
 
-  const onOnline = () => run();
+  const onOnline = () => run({ retryNow: true }); // don't wait out back-off once back online
   const onVisible = () => {
     if (doc?.visibilityState === "visible") run();
   };
@@ -50,7 +50,7 @@ export function startSyncScheduler({
     /** Call after recording a sale. */
     nudge() {
       clearTimeout(debounce);
-      debounce = setTimeout(run, debounceMs);
+      debounce = setTimeout(() => run(), debounceMs);
     },
     stop() {
       stopped = true;

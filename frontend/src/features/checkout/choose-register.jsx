@@ -70,7 +70,7 @@ export function ChooseRegister() {
           >
             {busy === register.id
               ? "Setting up…"
-              : `${register.name} (${register.code}) · ${register.branchName}`}
+              : `${register.name} (${register.code}), ${register.branchName}`}
           </Button>
         ))}
         {registers?.length === 0 && (

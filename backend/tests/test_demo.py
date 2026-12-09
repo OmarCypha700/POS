@@ -61,8 +61,15 @@ def test_seed_demo_creates_products_with_stock_at_both_branches():
     call_command("seed_demo", password=PASSWORD, stdout=StringIO())
     owner = _login("owner@demo.test")
     products = owner.get("/api/v1/products?page_size=200").json()["results"]
-    assert len(products) == len(PRODUCTS)
+    assert len(products) == len(PRODUCTS) + 1  # and Fanta, sold in two sizes (step 4.8)
     by_name = {p["name"]: p for p in products}
+    fanta = {v["name"]: v for v in by_name["Fanta"]["variants"]}
+    assert {n: (v["price"], v["barcodes"]) for n, v in fanta.items()} == {
+        "330ml": ("6.0000", ["6001012"]),
+        "500ml": ("8.0000", ["6001013"]),
+    }
+    big = owner.get(f"/api/v1/stock-levels?variant={fanta['500ml']['id']}").json()["results"]
+    assert sorted(lv["on_hand"] for lv in big) == ["12.000", "12.000"]
     assert by_name["Milo 400g"]["price"] == "35.0000"
     assert by_name["Milo 400g"]["barcodes"] == ["6001001"]
     assert by_name["Phone charging"]["track_stock"] is False
@@ -157,3 +164,53 @@ def test_segment_prefetch_requests_map_to_exported_files(built_frontend):
 def test_frontend_fallback_blocks_path_traversal(built_frontend):
     resp = APIClient().get("/../../etc")
     assert resp.status_code in (404, 400)
+
+
+def test_the_pythonanywhere_wsgi_file_starts_an_api_only_demo(tmp_path):
+    """deploy/pythonanywhere/wsgi.py with its example settings, in a clean process: the API
+    answers the Vercel app's origin only, and no web app is served (doc 10 §8)."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    env_file = tmp_path / "acpos-demo.env"
+    example = (repo / "deploy/pythonanywhere/acpos-demo.env.example").read_text(encoding="utf-8")
+    env_file.write_text(
+        example.replace("YOURNAME.pythonanywhere.com", "testserver").replace("YOURAPP", "demo-app"),
+        encoding="utf-8",
+    )
+    script = (
+        "import runpy; app = runpy.run_path(r'%s')['application']\n"
+        "from django.conf import settings; from django.test import Client\n"
+        "c = Client()\n"
+        "ok = c.options('/api/v1/auth/login', HTTP_ORIGIN='https://demo-app.vercel.app',"
+        " HTTP_ACCESS_CONTROL_REQUEST_METHOD='POST')\n"
+        "bad = c.options('/api/v1/auth/login', HTTP_ORIGIN='https://elsewhere.example',"
+        " HTTP_ACCESS_CONTROL_REQUEST_METHOD='POST')\n"
+        "print(ok.get('Access-Control-Allow-Origin'), bad.get('Access-Control-Allow-Origin'),"
+        " c.get('/').status_code, settings.SIGNUP_OPEN, settings.PAYMENTS_FAKE_PROVIDER)\n"
+    ) % (repo / "deploy/pythonanywhere/wsgi.py")
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+        "ACPOS_BACKEND": str(repo / "backend"),
+        "ACPOS_ENV_FILE": str(env_file),
+        "DATABASE_URL": f"sqlite:///{(tmp_path / 'demo.sqlite3').as_posix()}",
+        "DEMO_SECRET_FILE": str(tmp_path / "secret"),
+    }
+    result = subprocess.run(  # noqa: S603 - our own interpreter, no shell
+        [sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split()[-5:] == [
+        "https://demo-app.vercel.app",
+        "None",
+        "404",
+        "False",
+        "True",
+    ]
+    assert "No directory at" not in result.stderr

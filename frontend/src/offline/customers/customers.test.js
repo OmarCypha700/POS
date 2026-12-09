@@ -88,7 +88,7 @@ describe("selling on credit", () => {
     });
     expect(sale).toMatchObject({ credit: "50.00", customer_id: customer.id, customer_name: "Ama", change: "0.00" });
     const [, saleEntry] = (await repo.query("outbox")).sort((a, b) => a.device_seq - b.device_seq);
-    expect(saleEntry.event.schema).toBe(4);
+    expect(saleEntry.event.schema).toBe(6);
     expect(saleEntry.event.payload.sale.customer_id).toBe(customer.id);
     expect(saleEntry.event.payload.sale.tenders.map((t) => t.method)).toEqual(["cash", "credit"]);
 

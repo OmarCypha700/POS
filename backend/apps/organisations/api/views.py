@@ -11,6 +11,10 @@ from ..models import Branch, Organisation, Outlet, Register
 
 
 class OrganisationSerializer(serializers.ModelSerializer):
+    shifts_on = serializers.SerializerMethodField(
+        help_text="Whether tills use shifts now: `use_shifts`, or the plan's default when null."
+    )
+
     class Meta:
         model = Organisation
         fields = [
@@ -21,6 +25,8 @@ class OrganisationSerializer(serializers.ModelSerializer):
             "vat_registered",
             "phone",
             "receipt_footer",
+            "use_shifts",
+            "shifts_on",
             "currency",
             "locale",
             "timezone",
@@ -29,6 +35,9 @@ class OrganisationSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def get_shifts_on(self, org) -> bool:
+        return services.shifts_on(org)
 
 
 class OrganisationView(APIView):
@@ -115,7 +124,16 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Register
-        fields = ["id", "branch", "outlet", "code", "name", "is_active", "created_at"]
+        fields = [
+            "id",
+            "branch",
+            "outlet",
+            "code",
+            "name",
+            "is_active",
+            "receipt_paper",
+            "created_at",
+        ]
         read_only_fields = ["id", "created_at"]
         validators = []
 

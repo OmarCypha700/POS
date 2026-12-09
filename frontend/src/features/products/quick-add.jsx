@@ -119,7 +119,7 @@ export function QuickAddProduct({ categories, canCost, canStock, canEditCategori
           <div className="grid gap-2 sm:col-span-2">
             <FormError>{error}</FormError>
             {added && (
-              <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">
+              <p role="status" className="text-sm text-success">
                 {added}{" "}
                 <Link href="/checkout/" className="font-medium underline underline-offset-2">
                   Sell it at the till

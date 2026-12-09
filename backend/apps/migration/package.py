@@ -24,6 +24,7 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 
 from apps.audit import services as audit
+from apps.platform_core.context import tenant_context
 from apps.platform_core.ids import uuid7
 
 from .entities import BY_NAME, ENTITIES, EXCLUDED_MODELS, FORMAT, FORMAT_VERSION
@@ -96,6 +97,20 @@ def compute_totals(rows):
     names. Used on the database at export, on the files when validating, and on the
     destination database after import: the three results must be equal."""
     sales = list(rows("sales.sale"))
+    reversals = list(rows("sales.sale_reversal"))
+    refunds = defaultdict(Decimal)
+    for r in rows("sales.sale_refund"):
+        refunds[r["method"]] += Decimal(str(r["amount"]))
+    shifts = list(rows("cash_management.shift"))
+    cash_moves = defaultdict(Decimal)
+    for m in rows("cash_management.cash_movement"):
+        cash_moves[m["kind"]] += Decimal(str(m["amount"]))
+    stock_moves = defaultdict(Decimal)
+    stock_move_count = 0
+    for m in rows("inventory.stock_movement"):
+        stock_moves[m["reason"]] += Decimal(str(m["qty_delta"]))
+        stock_move_count += 1
+    receipts = list(rows("purchasing.goods_receipt"))
     tenders = defaultdict(Decimal)
     for t in rows("sales.sale_tender"):
         tenders[t["method"]] += Decimal(str(t["amount"])) - Decimal(str(t["change"]))
@@ -103,6 +118,10 @@ def compute_totals(rows):
     by_method = defaultdict(Decimal)
     for e in expenses:
         by_method[e["method"]] += Decimal(str(e["amount"]))
+    attempts = list(rows("payments.attempt"))
+    provider_refunds = list(rows("payments.refund"))
+    settlements = list(rows("payments.settlement"))
+    label_jobs = list(rows("labels.print_job"))
     stock = {
         f"{s['variant_id']}@{s['branch_id']}": _fmt(s["on_hand"])
         for s in rows("inventory.stock_level")
@@ -127,16 +146,107 @@ def compute_totals(rows):
         "customer_ledger_total": _fmt(
             sum((Decimal(str(e["amount"])) for e in rows("customers.ledger_entry")), Decimal(0))
         ),
+        "supplier_balances_total": _fmt(
+            sum((Decimal(str(c["balance"])) for c in rows("purchasing.supplier")), Decimal(0))
+        ),
+        "supplier_ledger_total": _fmt(
+            sum((Decimal(str(e["amount"])) for e in rows("purchasing.ledger_entry")), Decimal(0))
+        ),
         "stock_on_hand": dict(sorted(stock.items())),
+        # format 1.1 (step 4.10): the Phase 4 records
+        "discounts_total": _fmt(_sum(sales, "discount_total")),
+        "reversals": {
+            "count": len(reversals),
+            "by_kind": _count_by(reversals, "kind"),
+            "refund_total": _fmt(_sum(reversals, "refund_total")),
+        },
+        "refunds_by_method": {m: _fmt(v) for m, v in sorted(refunds.items())},
+        "shifts": {
+            "count": len(shifts),
+            "by_status": _count_by(shifts, "status"),
+            "opening_float": _fmt(_sum(shifts, "opening_float")),
+            "counted_cash": _fmt(_sum(shifts, "counted_cash")),
+            "expected_cash": _fmt(_sum(shifts, "expected_cash")),
+            "difference": _fmt(_sum(shifts, "difference")),
+        },
+        "cash_movements_by_kind": {k: _fmt(v) for k, v in sorted(cash_moves.items())},
+        "stock_movements": {
+            "count": stock_move_count,
+            "quantity_by_reason": {r: _fmt(v) for r, v in sorted(stock_moves.items())},
+        },
+        "transfers_by_status": _count_by(rows("inventory.transfer"), "status"),
+        "stocktakes_by_status": _count_by(rows("inventory.stocktake"), "status"),
+        "purchase_orders_by_status": _count_by(rows("purchasing.order"), "status"),
+        "goods_received": {"count": len(receipts), "total": _fmt(_sum(receipts, "total"))},
+        "approvals": {
+            "requests_by_status": _count_by(rows("approvals.request"), "status"),
+            "decisions": sum(1 for _ in rows("approvals.decision")),
+        },
+        # format 1.4 (step 6.8): payments through a provider and what went back
+        "provider_payments": {
+            "by_status": _count_by(attempts, "status"),
+            "confirmed_total": _fmt(
+                _sum([a for a in attempts if a["status"] == "succeeded"], "confirmed_amount")
+            ),
+            "used_on_sales": sum(1 for a in attempts if a["used_sale_id"]),
+        },
+        "provider_refunds": {
+            "by_status": _count_by(provider_refunds, "status"),
+            "processed_total": _fmt(
+                _sum([r for r in provider_refunds if r["status"] == "processed"], "amount")
+            ),
+        },
+        "tenders_by_verification": _count_by(rows("sales.sale_tender"), "verification"),
+        "settlements": {
+            "count": len(settlements),
+            "net_total": _fmt(_sum(settlements, "net_amount")),
+        },
+        "fee_schedules": sum(1 for _ in rows("pricing.fee_schedule")),
+        "pricing_runs_by_status": _count_by(rows("pricing.run"), "status"),
+        # format 1.5 (step 7.7): labels printed and cash drawer openings
+        "label_print_jobs": {
+            "count": len(label_jobs),
+            "labels": sum(j["label_count"] for j in label_jobs),
+        },
+        "drawer_openings_by_reason": _count_by(rows("cash_management.drawer_opening"), "reason"),
     }
 
 
+def _sum(records, field):
+    """Sum of a money field; empty values (a shift not closed yet) count as nothing."""
+    return sum((Decimal(str(r[field])) for r in records if r[field] is not None), Decimal(0))
+
+
+def _count_by(records, field):
+    counts = defaultdict(int)
+    for r in records:
+        counts[r[field]] += 1
+    return dict(sorted(counts.items()))
+
+
+def compare_totals(found, expected, *, where, complete=False):
+    """Differences between totals worked out here and those a manifest promised. Every key
+    the manifest has must match; a package of an older minor version (1.0) simply has fewer
+    keys. With `complete`, the manifest must have every key worked out here."""
+    problems = [
+        f"totals.{key}: {found.get(key)} {where}, {value} in the package"
+        for key, value in expected.items()
+        if found.get(key) != value
+    ]
+    if complete:
+        problems += [f"totals.{key}: missing from the package" for key in found.keys() - expected]
+    return problems
+
+
 def database_totals(tenant_id, using="default"):
+    """Totals of one business, read with that business in scope (row-level security)."""
+
     def rows(name):
         entity = BY_NAME[name]
         return rows_of_tenant(entity, tenant_id, using).values(*entity.fields).iterator()
 
-    return compute_totals(rows)
+    with tenant_context(tenant_id):
+        return compute_totals(rows)
 
 
 # ---------------------------------------------------------------- export
@@ -230,6 +340,17 @@ def _major(version):
     return str(version).split(".")[0]
 
 
+def _minor_of(version):
+    try:
+        return int(str(version).split(".")[1])
+    except (IndexError, ValueError):
+        return 0
+
+
+def _minor(manifest):
+    return _minor_of(manifest.get("format_version"))
+
+
 def read_package(source):
     """Open, check format and checksums, and return (manifest, {entity name: [records]}).
     Raises PackageError listing every problem found."""
@@ -253,8 +374,12 @@ def read_package(source):
             )
         problems, records = [], {}
         listed = {e["entity"]: e for e in manifest.get("entities", [])}
+        older = _minor(manifest)
         for entity in ENTITIES:
             entry = listed.get(entity.name)
+            if entry is None and older < _minor_of(entity.since):
+                records[entity.name] = []  # added in a later format: none in this package
+                continue
             if entry is None:
                 problems.append(f"{entity.name}: missing from the manifest")
                 continue
@@ -324,6 +449,12 @@ def _check_ledgers(records):
     for c in records["customers.customer"]:
         if Decimal(c["balance"]) != ledger.get(c["id"], Decimal(0)):
             problems.append(f"customer {c['id']}: balance is not the sum of their ledger")
+    owed = defaultdict(Decimal)
+    for e in records["purchasing.ledger_entry"]:
+        owed[e["supplier_id"]] += Decimal(e["amount"])
+    for c in records["purchasing.supplier"]:
+        if Decimal(c["balance"]) != owed.get(c["id"], Decimal(0)):
+            problems.append(f"supplier {c['id']}: balance is not the sum of their ledger")
     moved = defaultdict(Decimal)
     for m in records["inventory.stock_movement"]:
         moved[(m["variant_id"], m["branch_id"])] += Decimal(m["qty_delta"])
@@ -365,7 +496,8 @@ def validate_package(source):
     problems += _check_ledgers(records)
     problems += _check_audit_chain(records)
     totals = compute_totals(lambda name: iter(records[name]))
-    if totals != manifest.get("totals"):
+    current = _minor(manifest) >= _minor_of(FORMAT_VERSION)
+    if compare_totals(totals, manifest.get("totals") or {}, where="in the files", complete=current):
         problems.append("Totals in the files do not match the manifest")
     return {
         "ok": not problems,
@@ -381,8 +513,14 @@ def validate_package(source):
 
 
 def _instance_kwargs(entity, record):
+    """A field added in a later format version is missing from an older package: it is left
+    out, so the model's default applies (null for the fields added so far)."""
     meta = model_of(entity)._meta
-    return {name: meta.get_field(name).to_python(record[name]) for name in entity.fields}
+    return {
+        name: meta.get_field(name).to_python(record[name])
+        for name in entity.fields
+        if name in record
+    }
 
 
 @contextmanager
@@ -449,7 +587,9 @@ def import_package(source, using="default"):
         raise PackageError("The package cannot be imported here.", problems)
 
     highest = 0
-    with transaction.atomic(using=using), _keep_timestamps():
+    # Every imported row belongs to the package's business: write in its scope, so
+    # row-level security (step 8.2) accepts them.
+    with tenant_context(manifest["tenant_id"]), transaction.atomic(using=using), _keep_timestamps():
         for entity in ENTITIES:
             model = model_of(entity)
             objs = []
@@ -460,6 +600,7 @@ def import_package(source, using="default"):
                     kwargs[attname] = (
                         related.objects.using(using).get(**{key_field: record[exported]}).pk
                     )
+                kwargs.update(entity.on_import)
                 obj = model(**kwargs)
                 if model is User:
                     obj.set_unusable_password()
@@ -495,9 +636,7 @@ def reconcile(manifest, using="default"):
         if count != entry["count"]:
             problems.append(f"{entity.name}: {count} imported, {entry['count']} expected")
     totals = database_totals(tenant_id, using)
-    for key, expected in manifest["totals"].items():
-        if totals.get(key) != expected:
-            problems.append(f"totals.{key}: {totals.get(key)} here, {expected} in the package")
+    problems += compare_totals(totals, manifest["totals"], where="here")
     intact, bad_seq = audit.verify_chain(tenant_id, using=using)
     if not intact:
         problems.append(f"audit trail broken at entry {bad_seq}")

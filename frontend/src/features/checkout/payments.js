@@ -36,7 +36,7 @@ export function paymentSummary(total, payments, currency, { customer = null } = 
       invalid = true;
       continue;
     }
-    entries.push({ method: row.method, amount });
+    entries.push({ method: row.method, amount, ...(row.payment_attempt_id ? { payment_attempt_id: row.payment_attempt_id } : {}) });
   }
   const allocation = allocateTenders(total, entries, currency);
   const owing = new Big(total).minus(allocation.tendered);
@@ -73,12 +73,23 @@ export function addPayment(payments, total, currency) {
 }
 
 export function removePayment(payments, key) {
-  const rest = payments.filter((p) => p.key !== key);
+  const rest = payments.filter((p) => p.key !== key || p.payment_attempt_id);
   return rest.length ? rest : initialPayments();
 }
 
+/** Add a payment the provider confirmed (step 6.3), first. Empty rows are dropped; the
+ * confirmed row is never changed or removed. */
+export function addConfirmedPayment(payments, row) {
+  const others = payments.filter((p) => !p.payment_attempt_id && String(p.amount).trim() !== "");
+  return [...payments.filter((p) => p.payment_attempt_id), row, ...others];
+}
+
+export function hasConfirmedPayment(payments) {
+  return payments.some((p) => p.payment_attempt_id);
+}
+
 export function updatePayment(payments, key, changes) {
-  return payments.map((p) => (p.key === key ? { ...p, ...changes } : p));
+  return payments.map((p) => (p.key === key && !p.payment_attempt_id ? { ...p, ...changes } : p));
 }
 
 /**

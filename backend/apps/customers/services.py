@@ -15,7 +15,7 @@ from django.utils import timezone
 from apps.audit import services as audit
 from apps.organisations import services as orgs
 from apps.platform_core.errors import ConflictError, DomainError
-from apps.platform_core.models import next_change_seq
+from apps.platform_core.models import next_change_seq, taken_anywhere
 from apps.platform_core.money import format_money, validate_money
 from apps.subscriptions import services as subscriptions
 
@@ -74,7 +74,7 @@ def duplicates_of(customer):
 def create_customer(*, actor, customer_id, name, phone=None, credit_limit=None, device=None):
     """Create a customer made on a device. Returns (customer, issues). Raises DomainError
     only for malformed data or an id already used."""
-    if Customer.objects.filter(pk=customer_id).exists():
+    if taken_anywhere(Customer, pk=customer_id):
         raise DomainError(
             "A different event already created a customer with this id.",
             code="customer_id_conflict",
@@ -231,7 +231,49 @@ def record_credit_sale(
 
 
 @transaction.atomic
-def record_payment(*, payment, actor, device, register, occurred_at):
+def record_refund(
+    *, customer_id, amount, sale_id, receipt_no, actor, device, branch_id, register_id, occurred_at
+):
+    """Items returned from a credit sale take their value off what the customer owes (step
+    4.4, D6). Called by sales inside the return's own transaction. Returns (entry, issues).
+    If the customer had already paid, the balance goes below zero: the shop holds money for
+    them, and a manager is told (no store credit)."""
+    customer = get_customer(customer_id, lock=True)
+    if customer is None:
+        raise DomainError("The refund is to an unknown customer.", code="unknown_customer")
+    owed_before = customer.balance
+    entry = _post(
+        customer,
+        kind=CustomerLedgerEntry.Kind.REFUND,
+        amount=-amount,
+        actor=actor,
+        occurred_at=occurred_at,
+        sale_id=sale_id,
+        receipt_no=receipt_no,
+        method="credit",
+        device=device,
+        branch_id=branch_id,
+        register_id=register_id,
+    )
+    issues = []
+    if customer.balance < 0:
+        currency = entry.currency
+        issues.append(
+            _issue(
+                "customer_overpaid",
+                "warning",
+                customer_id=str(customer.id),
+                customer=customer.name,
+                owed=format_money(max(owed_before, 0), currency),
+                paid=format_money(amount, currency),
+                held_for_customer=format_money(-customer.balance, currency),
+            )
+        )
+    return entry, issues
+
+
+@transaction.atomic
+def record_payment(*, payment, actor, device, register, occurred_at, shift_id=None):
     """Record a `customer.payment_recorded` payload. Returns (entry, issues)."""
     currency = _currency()
     if payment["currency"] != currency:
@@ -270,6 +312,7 @@ def record_payment(*, payment, actor, device, register, occurred_at):
         device=device,
         branch_id=register.branch_id if register else None,
         register=register,
+        shift_id=shift_id,
     )
     issues = []
     if customer.balance < 0:

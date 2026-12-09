@@ -6,37 +6,20 @@ let people try the system on one machine or a small server without Docker:
     python demo.py serve        (see docs/10-DEMO-HOSTING.md)
 """
 
-import secrets
-from pathlib import Path
-
 import dj_database_url
 
 from .base import *  # noqa: F403
 from .base import BASE_DIR, MIDDLEWARE, REPO_ROOT, configure_database, env, env_bool
+from .serving import built_frontend, secret_key
 
 DEPLOYMENT_MODE = "shared"
 SIGNUP_OPEN = env_bool("DEMO_SIGNUP_OPEN", True)
 DEBUG = env_bool("DEBUG", False)
 
 
-def _secret_key():
-    """SECRET_KEY from the environment, else one generated once and kept beside the DB."""
-    value = env("SECRET_KEY")
-    if value:
-        return value
-    path = Path(env("DEMO_SECRET_FILE", str(BASE_DIR / ".demo_secret_key")))
-    if path.exists():
-        return path.read_text().strip()
-    value = secrets.token_urlsafe(50)
-    path.write_text(value)
-    try:
-        path.chmod(0o600)
-    except OSError:
-        pass  # Windows: file permissions follow the folder's ACL
-    return value
-
-
-SECRET_KEY = _secret_key()
+SECRET_KEY = secret_key(
+    env("SECRET_KEY"), env("DEMO_SECRET_FILE", str(BASE_DIR / ".demo_secret_key"))
+)
 
 # Its own SQLite file, separate from the developer database (override with DATABASE_URL).
 # Waitress serves requests on several threads: configure_database() makes SQLite writers
@@ -66,37 +49,12 @@ if env_bool("DEMO_BEHIND_HTTPS_PROXY", False):
     SECURE_SSL_REDIRECT = True
 
 # ---- Built frontend (Next.js static export), served by WhiteNoise -------------------
-FRONTEND_DIST = Path(env("FRONTEND_DIST", str(REPO_ROOT / "frontend" / "out")))
-MIDDLEWARE = [
-    MIDDLEWARE[0],  # SecurityMiddleware
-    "whitenoise.middleware.WhiteNoiseMiddleware",
-    *MIDDLEWARE[1:],
-    "django.middleware.clickjacking.XFrameOptionsMiddleware",  # pages must not be framed
-]
+# FRONTEND_DIST set but empty: this site serves the API only, and the web app is hosted
+# elsewhere (e.g. PythonAnywhere for the API and Vercel for the app; doc 10 §8).
+_dist = env("FRONTEND_DIST", str(REPO_ROOT / "frontend" / "out"))
+if _dist:
+    globals().update(built_frontend(MIDDLEWARE, _dist))
 
-# The API authenticates with bearer tokens, never cookies, so CSRF middleware does not
-# apply (doc 08 §3). HSTS / SSL redirect are enabled by DEMO_BEHIND_HTTPS_PROXY above.
-SILENCED_SYSTEM_CHECKS = ["security.W003"]
-STATIC_URL = "/_static/"  # Django serves no static files of its own
-WHITENOISE_ROOT = str(FRONTEND_DIST)
-WHITENOISE_INDEX_FILE = True  # /login/ -> login/index.html
-WHITENOISE_AUTOREFRESH = False
-
-
-def _immutable(path, url):
-    # Next.js content-hashes everything under /_next/static/.
-    return url.startswith("/_next/static/")
-
-
-WHITENOISE_IMMUTABLE_FILE_TEST = _immutable
-
-
-def _no_cache_for_worker(headers, path, url):
-    # The service worker and app manifest must be re-checked on every load, so devices pick
-    # up new app versions (doc 11 §5, ADR-048). Everything else keeps WhiteNoise's caching.
-    if url in ("/sw.js", "/manifest.webmanifest"):
-        headers["Cache-Control"] = "no-cache"
-
-
-WHITENOISE_ADD_HEADERS_FUNCTION = _no_cache_for_worker
-WHITENOISE_MIMETYPES = {".webmanifest": "application/manifest+json"}
+# Step 6.1: the fake payment provider, for trying the payment screens without a provider
+# account. Its payments are not real.
+PAYMENTS_FAKE_PROVIDER = env_bool("PAYMENTS_FAKE_PROVIDER", True)

@@ -7,7 +7,7 @@
     "build": "next build && node scripts/build-sw.mjs",
     "lint": "eslint",
     "test": "vitest run",
-    "contracts:sync": "node scripts/sync-contracts.mjs"
+    "contracts:sync": "node scripts/sync-contracts.mjs && node scripts/build-validators.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -19,6 +19,7 @@
     "dexie": "^4.4.7",
     "lucide-react": "^1.84.0",
     "next": "16.4.6",
+    "qrcode-generator": "2.0.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "shadcn": "^4.23.1",
@@ -30,6 +31,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "fake-indexeddb": "^6.2.8",
+    "globals": "14.0.0",
     "tailwindcss": "4.3.3",
     "vitest": "^5.1.2"
   }

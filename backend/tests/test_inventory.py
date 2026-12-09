@@ -109,7 +109,11 @@ def test_stock_ledger_is_append_only(biz, product):
         "UPDATE inventory_stockmovement SET qty_delta = 0",
         "DELETE FROM inventory_stockmovement",
     ):
-        with pytest.raises(DatabaseError), connection.cursor() as cursor:
+        with (
+            tenant_context(biz.tenant_id),
+            pytest.raises(DatabaseError),
+            connection.cursor() as cursor,
+        ):
             cursor.execute(sql)
 
 

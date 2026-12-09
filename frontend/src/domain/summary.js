@@ -9,19 +9,25 @@ import { PAYMENT_METHODS, TENDER_METHODS } from "./sale";
  *
  * - Takings per method = amount handed over - change (only cash gives change). Credit is a
  *   taking but not money in: it is "credit given".
- * - Money in = takings by cash/MoMo/card/bank + debt payments by the same methods.
+ * - Money in = takings by cash/MoMo/card/bank + debt payments by the same methods - refunds
+ *   given back by the same methods (step 4.4).
  * - Cash expected in the drawer = cash in - cash expenses (opening cash not included).
+ * - Discounts = the sales' discount totals; refunds per method (credit = off a debt); net
+ *   sales = sales total - refunds total.
  * - Gross profit (an estimate from cost prices as they are now) = sum over lines with a
- *   known cost of line_total - round(quantity x cost). Lines without a cost are counted;
- *   when there are any the estimate is partial.
+ *   known cost of net_total (else line_total) - round(quantity x cost), less, per returned
+ *   item with a known cost, what it was worth - (its cost if it went back on the shelf).
+ *   Lines without a cost are counted; when there are any the estimate is partial.
  *
  * @param {{ currency: string,
  *   sales: {total: string, tenders: {method: string, amount: string, change?: string}[],
  *           lines: {quantity: string, line_total: string, cost_price: string|null}[]}[],
  *   payments: {method: string, amount: string}[],
- *   expenses: {method: string, amount: string}[] }} day
+ *   expenses: {method: string, amount: string}[],
+ *   reversals?: {refunds: {method: string, amount: string}[],
+ *     lines: {quantity: string, amount: string, restock: boolean, cost_price: string|null}[]}[] }} day
  */
-export function summariseDay({ currency, sales, payments, expenses }) {
+export function summariseDay({ currency, sales, payments, expenses, reversals = [] }) {
   const money = (value) => formatAmount(value, currency);
   const sumBy = (rows, methods, netOfChange = false) => {
     const totals = Object.fromEntries(methods.map((m) => [m, new Big(0)]));
@@ -39,7 +45,12 @@ export function summariseDay({ currency, sales, payments, expenses }) {
   const takings = sumBy(sales.flatMap((s) => s.tenders), TENDER_METHODS, true);
   const collected = sumBy(payments, PAYMENT_METHODS);
   const spent = sumBy(expenses, PAYMENT_METHODS);
-  const moneyIn = Object.fromEntries(PAYMENT_METHODS.map((m) => [m, takings[m].plus(collected[m])]));
+  const refunded = sumBy(reversals.flatMap((r) => r.refunds), TENDER_METHODS);
+  const moneyIn = Object.fromEntries(
+    PAYMENT_METHODS.map((m) => [m, takings[m].plus(collected[m]).minus(refunded[m])]),
+  );
+  const salesTotal = total(sales.map((s) => s.total));
+  const refundsTotal = total(Object.values(refunded));
 
   let profit = new Big(0);
   let revenueCounted = new Big(0);
@@ -50,14 +61,29 @@ export function summariseDay({ currency, sales, payments, expenses }) {
         linesWithoutCost += 1;
         continue;
       }
+      const revenue = line.net_total || line.line_total;
       const cost = roundMoney(new Big(line.quantity).times(line.cost_price), currency);
-      profit = profit.plus(new Big(line.line_total).minus(cost));
-      revenueCounted = revenueCounted.plus(line.line_total);
+      profit = profit.plus(new Big(revenue).minus(cost));
+      revenueCounted = revenueCounted.plus(revenue);
+    }
+  }
+  for (const reversal of reversals) {
+    for (const line of reversal.lines) {
+      if (line.cost_price === null || line.cost_price === undefined) {
+        linesWithoutCost += 1;
+        continue;
+      }
+      const cost = line.restock ? roundMoney(new Big(line.quantity).times(line.cost_price), currency) : new Big(0);
+      profit = profit.minus(new Big(line.amount).minus(cost));
+      revenueCounted = revenueCounted.minus(line.amount);
     }
   }
 
   return {
-    sales: { count: sales.length, total: money(total(sales.map((s) => s.total))) },
+    sales: { count: sales.length, total: money(salesTotal) },
+    discounts: money(total(sales.map((s) => s.discount_total || 0))),
+    refunds: { count: reversals.length, total: money(refundsTotal), by_method: asText(refunded) },
+    net_sales: money(salesTotal.minus(refundsTotal)),
     takings: asText(takings),
     credit_given: money(takings.credit),
     debts_collected: {

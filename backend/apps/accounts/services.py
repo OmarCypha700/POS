@@ -2,6 +2,7 @@
 
 import hashlib
 import secrets
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth.hashers import make_password
@@ -18,6 +19,7 @@ from apps.platform_core.errors import ConflictError, DomainError, PermissionDeni
 from apps.platform_core.ids import uuid7
 from apps.subscriptions import services as subscriptions
 
+from . import two_step
 from .models import Device, DeviceToken, Membership, User, normalize_email, normalize_phone
 
 
@@ -25,6 +27,11 @@ class AuthError(DomainError):
     status_code = status.HTTP_401_UNAUTHORIZED
     code = "invalid_credentials"
     title = "Authentication failed"
+
+
+# Step 5.6 (D-P9): 10 wrong passwords in a row pause the account for 15 minutes.
+PAUSE_AFTER = 10
+PAUSE_FOR = timedelta(minutes=15)
 
 
 # ---------------------------------------------------------------- tokens
@@ -38,7 +45,7 @@ def _new_raw_token(kind):
     return f"acp_{kind[0]}_{secrets.token_urlsafe(32)}"
 
 
-def issue_tokens(*, device, membership, family_id=None):
+def issue_tokens(*, device, membership, family_id=None, setup_only=False):
     family_id = family_id or uuid7()
     now = timezone.now()
     result = {}
@@ -55,10 +62,16 @@ def issue_tokens(*, device, membership, family_id=None):
             token_hash=hash_token(raw),
             family_id=family_id,
             expires_at=now + ttl,
+            setup_only=setup_only,
         )
         result[f"{kind}_token"] = raw
         result[f"{kind}_expires_at"] = now + ttl
-    result.update(device_id=device.id, membership_id=membership.id, tenant_id=membership.tenant_id)
+    result.update(
+        device_id=device.id,
+        membership_id=membership.id,
+        tenant_id=membership.tenant_id,
+        two_step_setup_required=setup_only,
+    )
     return result
 
 
@@ -74,22 +87,26 @@ def _tenant_usable(tenant_id):
 
 
 def resolve_access_token(raw):
-    """Return the active access DeviceToken for a raw bearer token, or None."""
-    token = (
-        DeviceToken.objects.select_related("device", "membership", "membership__user")
-        .filter(token_hash=hash_token(raw), kind=DeviceToken.Kind.ACCESS)
-        .first()
-    )
-    if token is None or token.revoked_at or token.expires_at <= timezone.now():
-        return None
-    if (
-        token.device.status != Device.Status.ACTIVE
-        or not token.membership.is_active
-        or not token.membership.user.is_active
-        or not _tenant_usable(token.tenant_id)
-    ):
-        return None
-    return token
+    """Return the active access DeviceToken for a raw bearer token, or None.
+
+    Platform scope: the token is what tells us the business (row-level security, step 8.2).
+    """
+    with platform_scope():
+        token = (
+            DeviceToken.objects.select_related("device", "membership", "membership__user")
+            .filter(token_hash=hash_token(raw), kind=DeviceToken.Kind.ACCESS)
+            .first()
+        )
+        if token is None or token.revoked_at or token.expires_at <= timezone.now():
+            return None
+        if (
+            token.device.status != Device.Status.ACTIVE
+            or not token.membership.is_active
+            or not token.membership.user.is_active
+            or not _tenant_usable(token.tenant_id)
+        ):
+            return None
+        return token
 
 
 def refresh(raw_refresh):
@@ -98,8 +115,10 @@ def refresh(raw_refresh):
     Failures that revoke a session must persist even though an error is returned, so the
     revocation commits in its own transaction and the error is raised only afterwards. The
     calling view must not wrap this in a request transaction (RefreshView opts out).
+
+    Platform scope: the token is what tells us the business (row-level security, step 8.2).
     """
-    with transaction.atomic():
+    with platform_scope(), transaction.atomic():
         token = (
             DeviceToken.objects.select_for_update()
             .select_related("device", "membership", "membership__user")
@@ -137,7 +156,10 @@ def refresh(raw_refresh):
                 family_id=token.family_id, kind=DeviceToken.Kind.ACCESS, revoked_at__isnull=True
             ).update(revoked_at=timezone.now())
             return issue_tokens(
-                device=token.device, membership=token.membership, family_id=token.family_id
+                device=token.device,
+                membership=token.membership,
+                family_id=token.family_id,
+                setup_only=token.setup_only,
             )
     raise error
 
@@ -159,7 +181,10 @@ def find_user(identifier):
 _DUMMY_HASH = None
 
 
-def authenticate_credentials(identifier, password):
+def authenticate_credentials(identifier, password, *, device=None):
+    """The password step. A wrong password is counted and recorded even though an error is
+    returned, so the count commits in its own transaction before the error is raised: the
+    calling view must not wrap this in a request transaction (LoginView opts out)."""
     global _DUMMY_HASH
     user = find_user(identifier)
     if user is None:
@@ -167,9 +192,96 @@ def authenticate_credentials(identifier, password):
         _DUMMY_HASH = _DUMMY_HASH or make_password("dummy-password-for-timing")
         User(password=_DUMMY_HASH).check_password(password)
         raise AuthError("Incorrect sign-in details.")
+    now = timezone.now()
+    if user.paused_until and user.paused_until > now:
+        # Paused: the password is not even checked, so guessing gets nowhere.
+        raise _paused_error(user.paused_until)
     if not user.check_password(password) or not user.is_active:
+        with transaction.atomic():
+            paused_until = _count_failure(user, device)
+        if paused_until:
+            raise _paused_error(paused_until)
         raise AuthError("Incorrect sign-in details.")
+    if user.failed_sign_ins or user.paused_until:
+        User.objects.filter(pk=user.pk).update(failed_sign_ins=0, paused_until=None)
+        user.failed_sign_ins, user.paused_until = 0, None
     return user
+
+
+def _paused_error(until):
+    minutes = max(1, -(-int((until - timezone.now()).total_seconds()) // 60))
+    return AuthError(
+        f"Too many wrong passwords: this account is paused for {minutes} more minute"
+        f"{'' if minutes == 1 else 's'}. An owner or manager can let you in sooner.",
+        code="account_paused",
+        status_code=status.HTTP_403_FORBIDDEN,
+        extra={"paused_until": until.isoformat()},
+    )
+
+
+def _count_failure(user, device):
+    """One more wrong password in a row; the tenth pauses the account. Recorded in every
+    business the account belongs to (D-P10), with the device when that business knows it.
+    Returns the end of the pause when this failure paused the account, else None."""
+    user = User.objects.select_for_update().get(pk=user.pk)
+    user.failed_sign_ins += 1
+    paused = user.failed_sign_ins >= PAUSE_AFTER
+    in_a_row = user.failed_sign_ins
+    if paused:
+        user.paused_until = timezone.now() + PAUSE_FOR
+        user.failed_sign_ins = 0
+    user.save(update_fields=["failed_sign_ins", "paused_until"])
+    installation = (device or {}).get("installation_id")
+    for membership in _memberships(user):
+        with tenant_context(membership.tenant_id):
+            known = (
+                Device.objects.filter(installation_id=installation).first()
+                if installation
+                else None
+            )
+            audit.record(
+                action="auth.sign_in_failed",
+                target_type="membership",
+                target_id=membership.id,
+                device=known,
+                after={"in_a_row": in_a_row},
+            )
+            if paused:
+                audit.record(
+                    action="auth.paused",
+                    target_type="membership",
+                    target_id=membership.id,
+                    device=known,
+                    after={
+                        "wrong_passwords": PAUSE_AFTER,
+                        "minutes": int(PAUSE_FOR.total_seconds() // 60),
+                        "paused_until": user.paused_until.isoformat(),
+                    },
+                )
+    return user.paused_until if paused else None
+
+
+def _memberships(user):
+    with platform_scope():
+        return list(Membership.objects.filter(user=user).exclude(status=Membership.Status.REMOVED))
+
+
+@transaction.atomic
+def lift_pause(membership, *, actor):
+    """Let someone sign in again before their 15 minutes are up (D-P9). The caller checks who
+    may."""
+    user = User.objects.select_for_update().get(pk=membership.user_id)
+    was = user.paused_until
+    user.failed_sign_ins, user.paused_until = 0, None
+    user.save(update_fields=["failed_sign_ins", "paused_until"])
+    audit.record(
+        action="auth.pause_lifted",
+        target_type="membership",
+        target_id=membership.id,
+        actor=actor,
+        before={"paused_until": was.isoformat() if was else None},
+        after={"paused_until": None},
+    )
 
 
 def active_memberships(user):
@@ -250,15 +362,62 @@ def register_device(
     return device
 
 
-@transaction.atomic
 def login(*, identifier, password, device, organisation_id=None):
-    user = authenticate_credentials(identifier, password)
-    membership = choose_membership(user, organisation_id)
-    with tenant_context(membership.tenant_id):
-        dev = register_device(membership=membership, **device)
-        user.last_login = timezone.now()
-        user.save(update_fields=["last_login"])
-        return issue_tokens(device=dev, membership=membership)
+    """The password step. Not in a request transaction: a wrong password is counted even
+    though an error is returned (authenticate_credentials). With two-step sign-in on (step
+    5.5, paused), nothing is signed in yet: the answer is a short-lived challenge for the
+    code; someone who must use two-step and has not set it up gets a session that can only
+    set it up."""
+    user = authenticate_credentials(identifier, password, device=device)
+    with transaction.atomic():
+        membership = choose_membership(user, organisation_id)
+        if two_step.is_enabled(user):
+            return two_step.new_challenge(user=user, membership=membership, device=device)
+        with tenant_context(membership.tenant_id):
+            return _signed_in(
+                user, membership, device, setup_only=two_step.required_for(membership)
+            )
+
+
+def _signed_in(user, membership, device, *, setup_only=False):
+    dev = register_device(membership=membership, **device)
+    user.last_login = timezone.now()
+    user.save(update_fields=["last_login"])
+    # Step 5.6 (D-P10): each sign-in, with its device; no IP address is kept.
+    audit.record(
+        action="auth.signed_in",
+        target_type="membership",
+        target_id=membership.id,
+        actor=membership,
+        device=dev,
+        branch=dev.policy_branch_id,
+    )
+    return issue_tokens(device=dev, membership=membership, setup_only=setup_only)
+
+
+def login_two_step(*, challenge, code):
+    """The code step. Not in a request transaction: a wrong code is counted even though an
+    error is returned (see two_step.take_challenge)."""
+    taken, how = two_step.take_challenge(challenge, code)
+    with transaction.atomic(), tenant_context(taken.tenant_id):
+        membership = (
+            Membership.objects.select_related("user")
+            .filter(pk=taken.membership_id, status=Membership.Status.ACTIVE)
+            .first()
+        )
+        if membership is None or not _tenant_usable(taken.tenant_id):
+            raise AuthError("Incorrect sign-in details.")
+        device = {k: v for k, v in taken.device.items() if v not in (None, "")}
+        tokens = _signed_in(membership.user, membership, device)
+        if how == "recovery":
+            audit.record(
+                action="two_step.recovery_code_used",
+                target_type="user",
+                target_id=membership.user_id,
+                actor=membership,
+                device=tokens["device_id"],
+            )
+        return tokens
 
 
 @transaction.atomic
@@ -300,6 +459,33 @@ def revoke_device(device, *, actor):
 
 
 # ---------------------------------------------------------------- memberships
+
+
+@transaction.atomic
+def set_password(user, password, *, actor, keep_family=None):
+    """Give an account a new password and sign it out everywhere (every business, every
+    device), except the session `keep_family` that is changing its own password. The
+    password is never recorded; the audit says only that it changed."""
+    user.set_password(password)
+    user.save(update_fields=["password", "updated_at"])
+    tokens = DeviceToken.objects.filter(membership__user=user, revoked_at__isnull=True)
+    if keep_family is not None:
+        tokens = tokens.exclude(family_id=keep_family)
+    signed_out = tokens.update(revoked_at=timezone.now())
+    audit.record(
+        action="user.password_changed",
+        target_type="user",
+        target_id=user.id,
+        actor=actor,
+        after={"by_self": actor.user_id == user.id, "sessions_ended": signed_out},
+    )
+
+
+def change_own_password(*, membership, token, current_password, new_password):
+    user = membership.user
+    if not user.check_password(current_password):
+        raise DomainError("The current password is not right.", code="wrong_password")
+    set_password(user, new_password, actor=membership, keep_family=token.family_id)
 
 
 @transaction.atomic

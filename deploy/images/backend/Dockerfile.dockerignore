@@ -1,0 +1,24 @@
+# Build context is the repository root; only backend/, contracts/ and two deploy files go in.
+*
+!backend/
+!contracts/
+!deploy/images/backend/gunicorn.conf.py
+!deploy/images/backend/healthcheck.py
+
+# Never into the image: local data, secrets, caches, environments.
+backend/.venv/
+backend/.env
+backend/.env.*
+backend/**/__pycache__/
+backend/**/*.pyc
+backend/*.sqlite3*
+backend/.demo_secret_key
+backend/.local_secret_key
+backend/.local_tls/
+backend/logs/
+backend/media/
+backend/.pytest_cache/
+backend/.ruff_cache/
+backend/tests/
+**/*.pem
+**/*.key

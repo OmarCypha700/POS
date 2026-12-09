@@ -16,6 +16,29 @@ EVENT_SCHEMAS = {
     ("customer.created", 1): "customer.created.v1.schema.json",
     ("customer.payment_recorded", 1): "customer.payment_recorded.v1.schema.json",
     ("expense.recorded", 1): "expense.recorded.v1.schema.json",  # step 3.4
+    # Step 4.1: till shifts. The newer sale, payment and expense versions add `shift_id`.
+    ("sale.completed", 5): "sale.completed.v5.schema.json",
+    # Step 4.3: discounts and the approvals a sale relies on.
+    ("sale.completed", 6): "sale.completed.v6.schema.json",
+    ("customer.payment_recorded", 2): "customer.payment_recorded.v2.schema.json",
+    ("expense.recorded", 2): "expense.recorded.v2.schema.json",
+    ("shift.opened", 1): "shift.opened.v1.schema.json",
+    ("cash.movement_recorded", 1): "cash.movement_recorded.v1.schema.json",
+    ("shift.closed", 1): "shift.closed.v1.schema.json",
+    # Step 4.4: voids and returns.
+    ("sale.voided", 1): "sale.voided.v1.schema.json",
+    ("sale.returned", 1): "sale.returned.v1.schema.json",
+    # Step 4.5: an approval may be signed by a manager on a till without internet.
+    ("sale.completed", 7): "sale.completed.v7.schema.json",
+    ("sale.voided", 2): "sale.voided.v2.schema.json",
+    ("sale.returned", 2): "sale.returned.v2.schema.json",
+    # Step 6.3: a tender may name the provider payment that paid it.
+    ("sale.completed", 8): "sale.completed.v8.schema.json",
+    # Step 6.4: a refund may go back through the provider, to the payment it names.
+    ("sale.voided", 3): "sale.voided.v3.schema.json",
+    ("sale.returned", 3): "sale.returned.v3.schema.json",
+    # Step 7.5: the cash drawer opened by the till (with a cash sale, or without a sale).
+    ("drawer.opened", 1): "drawer.opened.v1.schema.json",
 }
 
 

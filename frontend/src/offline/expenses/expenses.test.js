@@ -43,7 +43,7 @@ describe("expenses on the device", () => {
     });
     const [entry] = await repo.query("outbox");
     expect(entry.event).toMatchObject({
-      type: "expense.recorded", schema: 1, device_seq: 1,
+      type: "expense.recorded", schema: 2, device_seq: 1,
       payload: {
         expense: {
           id: expense.id, amount: "15.00", method: "cash", category_id: TRANSPORT.id,

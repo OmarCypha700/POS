@@ -1,0 +1,6 @@
+{
+  "_comment": "Images every hosted VPS runs (ADR-055). Exact tags now; provisioning (step 8.5) records each image's digest on first pull and pins it in the rendered files.",
+  "caddy_image": "caddy:2.11.9",
+  "postgres_image": "postgres:18.7-trixie",
+  "python_image": "python:3.12.16-slim-trixie"
+}

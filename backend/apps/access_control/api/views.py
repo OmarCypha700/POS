@@ -1,17 +1,23 @@
+from django.contrib.auth.password_validation import validate_password
+from django.db.models import Count
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
+from apps.accounts import two_step as account_two_step
 from apps.accounts.models import Membership
 from apps.organisations import services as org_services
 from apps.platform_core.fields import ScopedPrimaryKeyRelatedField
-from apps.platform_core.policy import get_actor
+from apps.platform_core.policy import effective_permissions, get_actor
 
 from .. import services
 from ..evaluator import evaluator
 from ..models import Permission, Role, ScopeAssignment
+from ..templates import DISCOUNT_GIVE, DISCOUNT_LIMIT
 
 # ---------------------------------------------------------------- permissions
 
@@ -55,10 +61,30 @@ class RoleSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        data["permissions"] = sorted(
-            instance.role_permissions.values_list("permission_id", flat=True)
+        held = {rp.permission_id: rp.conditions for rp in instance.role_permissions.all()}
+        data["permissions"] = sorted(held)
+        data["is_template"] = bool(instance.template_code)
+        data["people"] = self.context.get("people", {}).get(instance.id, 0)
+        # Discounts (step 4.3): whether the role may give them, and its limit (null = none).
+        gives = instance.grants_all or DISCOUNT_GIVE in held
+        data["gives_discount"] = gives
+        data["discount_limit"] = (
+            held[DISCOUNT_GIVE].get(DISCOUNT_LIMIT) if gives and not instance.grants_all else None
+        )
+        # Permissions added to the system since this custom role was made or last edited.
+        offered = set(instance.template_permissions_offered or [])
+        catalogue = self.context.get("catalogue")
+        data["new_permissions"] = (
+            sorted(catalogue - offered)
+            if catalogue is not None and offered and not instance.template_code
+            else []
         )
         return data
+
+
+class RoleCopySerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100)
+    description = serializers.CharField(max_length=300, required=False, allow_blank=True)
 
 
 class RoleViewSet(
@@ -66,23 +92,55 @@ class RoleViewSet(
     mixins.RetrieveModelMixin,
     mixins.CreateModelMixin,
     mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
+    """Roles (doc 19 §5.3). Built-in roles are read-only: copy one to make your own. A custom
+    role can be deleted only when nobody has it."""
+
     serializer_class = RoleSerializer
     pagination_class = None
     isolation_model = Role
-    http_method_names = ["get", "post", "patch", "head", "options"]
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     required_permissions = {
         "list": "access_control.role.view",
         "retrieve": "access_control.role.view",
         "create": "access_control.role.create",
+        "copy": "access_control.role.create",
         "partial_update": "access_control.role.edit",
+        "destroy": "access_control.role.edit",
     }
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Role.all_tenants.none()
-        return Role.objects.order_by("name")
+        return Role.objects.prefetch_related("role_permissions").order_by("name")
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if getattr(self, "swagger_fake_view", False):
+            return context
+        rows = (
+            ScopeAssignment.objects.filter(membership__status=Membership.Status.ACTIVE)
+            .values("role_id")
+            .annotate(n=Count("membership_id", distinct=True))
+        )
+        context["people"] = {r["role_id"]: r["n"] for r in rows}
+        context["catalogue"] = set(Permission.objects.values_list("code", flat=True))
+        return context
+
+    @extend_schema(request=RoleCopySerializer, responses={201: RoleSerializer})
+    @action(detail=True, methods=["post"])
+    def copy(self, request, pk=None):
+        source = self.get_object()  # another business's id is "not found", before validation
+        data = RoleCopySerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        role = services.copy_role(source, actor=get_actor(request), **data.validated_data)
+        role = self.get_queryset().get(pk=role.pk)
+        return Response(self.get_serializer(role).data, status=status.HTTP_201_CREATED)
+
+    def perform_destroy(self, instance):
+        services.delete_role(instance, actor=get_actor(self.request))
 
     def perform_create(self, serializer):
         serializer.instance = services.create_role(
@@ -113,11 +171,31 @@ class AssignmentSerializer(serializers.ModelSerializer):
 class MemberSerializer(serializers.ModelSerializer):
     user = serializers.SerializerMethodField()
     assignments = AssignmentSerializer(many=True, read_only=True)
+    two_step = serializers.SerializerMethodField(help_text="Two-step sign-in is on (step 5.5)")
+    paused_until = serializers.SerializerMethodField(
+        help_text="Step 5.6: signing in is paused until then, after too many wrong passwords"
+    )
 
     class Meta:
         model = Membership
-        fields = ["id", "user", "status", "assignments", "created_at"]
+        fields = ["id", "user", "status", "assignments", "two_step", "paused_until", "created_at"]
         read_only_fields = fields
+
+    def get_paused_until(self, obj) -> str | None:
+        until = obj.user.paused_until
+        return until.isoformat() if until and until > timezone.now() else None
+
+    def get_two_step(self, obj) -> bool:
+        # One query for a whole list: the ids are worked out once and kept in the context.
+        cache = self.context.setdefault("_two_step_ids", {})
+        if "ids" not in cache:
+            parent = getattr(self, "parent", None)
+            members = getattr(parent, "instance", None) if parent is not None else None
+            user_ids = [m.user_id for m in members] if members is not None else [obj.user_id]
+            cache["ids"] = account_two_step.enabled_user_ids(user_ids)
+        if str(obj.user_id) not in cache["ids"]:
+            cache["ids"] |= account_two_step.enabled_user_ids([obj.user_id])
+        return str(obj.user_id) in cache["ids"]
 
     def get_user(self, obj) -> dict:
         return {
@@ -139,6 +217,19 @@ class MemberCreateSerializer(serializers.Serializer):
     scope_type = serializers.ChoiceField(choices=ScopeAssignment.ScopeType.choices)
     scope_ids = serializers.ListField(child=serializers.UUIDField(), required=False)
 
+    def validate_password(self, value):
+        if value:
+            validate_password(value)
+        return value
+
+
+class MemberPasswordSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_password(self, value):
+        validate_password(value)
+        return value
+
 
 class MemberStatusSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=Membership.Status.choices)
@@ -155,6 +246,14 @@ class MemberViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.G
         "partial_update": "access_control.member.edit",
         "assignments": "access_control.member.edit",
         "remove_assignment": "access_control.member.edit",
+        "password": "access_control.member.edit",
+        "unpause": "access_control.member.unpause",
+        # Step 5.5, paused: only while two-step sign-in is switched on.
+        **(
+            {"two_step_reset": "access_control.member.two_step_reset"}
+            if account_two_step.ENABLED
+            else {}
+        ),
     }
 
     def get_queryset(self):
@@ -219,6 +318,37 @@ class MemberViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.G
         )
         return Response(MemberSerializer(membership).data)
 
+    @extend_schema(request=MemberPasswordSerializer, responses={204: None})
+    @action(detail=True, methods=["post"])
+    def password(self, request, pk=None):
+        """Give a staff member a new password; they are signed out on every device."""
+        membership = self.get_object()
+        data = MemberPasswordSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.set_member_password(
+            actor=get_actor(request),
+            membership=membership,
+            password=data.validated_data["password"],
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    if account_two_step.ENABLED:  # step 5.5, paused: the action exists only when it is on
+
+        @extend_schema(request=None, responses={204: None})
+        @action(detail=True, methods=["post"], url_path="two-step-reset")
+        def two_step_reset(self, request, pk=None):
+            """Turn off a staff member's two-step sign-in (a lost phone); they set it up
+            again at their next sign-in if the business requires it, or in Settings."""
+            services.reset_member_two_step(actor=get_actor(request), membership=self.get_object())
+            return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(request=None, responses={204: None})
+    @action(detail=True, methods=["post"])
+    def unpause(self, request, pk=None):
+        """Let someone sign in again now, after the pause for too many wrong passwords."""
+        services.lift_member_pause(actor=get_actor(request), membership=self.get_object())
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @extend_schema(request=AssignmentSerializer, responses={201: AssignmentSerializer})
     @action(detail=True, methods=["post"])
     def assignments(self, request, pk=None):
@@ -245,3 +375,79 @@ class MemberViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.G
         )
         services.remove_assignment(actor=get_actor(request), assignment=assignment)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------- two-step requirement
+
+
+class TwoStepRequirementSerializer(serializers.Serializer):
+    permissions = serializers.ListField(
+        child=serializers.CharField(),
+        allow_empty=True,
+        help_text="Anyone holding one of these must use two-step sign-in; empty = nobody",
+    )
+
+
+class TwoStepMemberSerializer(serializers.Serializer):
+    membership_id = serializers.UUIDField()
+    display_name = serializers.CharField()
+    set_up = serializers.BooleanField()
+
+
+class TwoStepRequirementResultSerializer(TwoStepRequirementSerializer):
+    suggested = serializers.ListField(child=serializers.CharField())
+    members = TwoStepMemberSerializer(many=True, help_text="Active staff who must use it")
+
+
+class TwoStepRequirementView(APIView):
+    """Who must use two-step sign-in (step 5.5, D-P7): off by default; the owner chooses the
+    permissions that make someone need it. People already signed in (tills) stay signed in;
+    it applies at their next sign-in."""
+
+    required_permissions = {
+        "GET": "access_control.two_step.require",
+        "PUT": "access_control.two_step.require",
+    }
+
+    def _body(self):
+        codes = services.two_step_requirement()
+        wanted = set(codes)
+        members = []
+        if wanted:
+            active = (
+                Membership.objects.select_related("user")
+                .filter(status=Membership.Status.ACTIVE)
+                .order_by("created_at")
+            )
+            active = [m for m in active if wanted & effective_permissions(m)]
+            on = account_two_step.enabled_user_ids([m.user_id for m in active])
+            members = [
+                {
+                    "membership_id": str(m.id),
+                    "display_name": m.user.display_name,
+                    "set_up": str(m.user_id) in on,
+                }
+                for m in active
+            ]
+        return {
+            "permissions": codes,
+            "suggested": account_two_step.DEFAULT_REQUIRED_FOR,
+            "members": members,
+        }
+
+    @extend_schema(responses=TwoStepRequirementResultSerializer)
+    def get(self, request):
+        return Response(self._body())
+
+    @extend_schema(
+        request=TwoStepRequirementSerializer, responses=TwoStepRequirementResultSerializer
+    )
+    def put(self, request):
+        data = TwoStepRequirementSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.set_two_step_requirement(
+            actor=get_actor(request),
+            organisation=org_services.primary_organisation(),
+            permissions=data.validated_data["permissions"],
+        )
+        return Response(self._body())

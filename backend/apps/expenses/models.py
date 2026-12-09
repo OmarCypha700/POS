@@ -64,6 +64,7 @@ class Expense(AppendOnlyModel, TenantOwnedModel):
     membership = models.ForeignKey(
         "accounts.Membership", on_delete=models.PROTECT, related_name="+"
     )  # who recorded it
+    shift_id = models.UUIDField(null=True, blank=True)  # paid from this till shift (4.1)
     occurred_at = models.DateTimeField()  # device time, informational
     recorded_at = models.DateTimeField()
 

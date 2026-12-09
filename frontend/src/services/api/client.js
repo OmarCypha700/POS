@@ -112,6 +112,7 @@ export function createApiClient(options = {}) {
     getRaw: (path) => request(path, { raw: true }),
     post: (path, body, init) => request(path, { ...init, method: "POST", body }),
     patch: (path, body, init) => request(path, { ...init, method: "PATCH", body }),
+    put: (path, body, init) => request(path, { ...init, method: "PUT", body }),
     delete: (path, init) => request(path, { ...init, method: "DELETE" }),
     store,
   };

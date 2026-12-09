@@ -15,6 +15,8 @@ export function ServiceWorkerManager() {
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "production") return undefined;
+    // The desktop app carries its own copy of the app and is updated by its installer.
+    if (globalThis.acposDesktop) return undefined;
     if (!("serviceWorker" in navigator) || !window.isSecureContext) return undefined;
     let cancelled = false;
 
@@ -58,7 +60,7 @@ export function ServiceWorkerManager() {
   return (
     <div
       role="status"
-      className="no-print fixed inset-x-0 bottom-0 z-50 flex flex-wrap items-center justify-center gap-3 border-t bg-background p-3 text-sm shadow"
+      className="no-print fixed inset-x-3 bottom-3 z-50 mx-auto flex max-w-xl animate-in flex-wrap items-center justify-center gap-3 rounded-2xl border bg-popover px-4 py-3 text-sm shadow-lift duration-300 slide-in-from-bottom-4 fade-in-0 sm:justify-between"
     >
       <span>A new version of the app is ready. Finish the current sale, then reload.</span>
       <Button size="sm" onClick={update}>

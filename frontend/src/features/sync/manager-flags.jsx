@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/errors";
 import { api } from "@/services/api/client";
 
+import { permissionFlagMessage } from "./permission-flag";
 import { useSync } from "./sync-provider";
 
 /** What each conflict type means, for a shop manager (doc 06 §7). */
@@ -24,6 +25,11 @@ const EXPLAIN = {
     `${d.name ?? "A new customer"} has the same phone number as ${(d.same_phone ?? []).map((o) => o.name).join(", ") || "another customer"}. Check whether they are the same person.`,
   credit_limit_exceeded: (d) =>
     `${d.customer ?? "A customer"} now owes ${d.balance}, over their credit limit of ${d.credit_limit}. The sale was kept.`,
+  payment_unverified: (d) =>
+    `A sale said ${d.amount} was paid through the payment provider, but the server could not confirm it: ${d.reason} The sale was kept and the payment counted as recorded, not confirmed.`,
+  // Step 6.4: a refund the till asked to send back through the provider could not be.
+  provider_refund_problem: (d) =>
+    `${d.receipt_no ?? "A void or return"} asked to send ${d.amount} back through the payment provider, but it could not be: ${d.reason}`,
   credit_not_allowed: (d) =>
     `${d.amount} was sold on credit by someone not allowed to give credit. The sale and the debt were kept.`,
   customer_overpaid: (d) =>
@@ -34,7 +40,17 @@ const EXPLAIN = {
     `The plan allows ${d.allowed} ${d.limit === "limits.customers" ? "customers" : "of these"}; one more was added offline and kept.`,
   unknown_expense_category: () =>
     "An expense named a category the server does not know. It was kept without a category.",
-  permission_changed: () => "Sold by someone who is no longer allowed to sell at that register. The sale was kept.",
+  // Step 4.1: till shifts.
+  shift_overlap: (d) =>
+    `A second shift was opened on till ${d.register ?? ""} while another was still open. Both were kept; close the old one.`,
+  cash_difference: (d) =>
+    `Till ${d.register ?? ""} closed with ${d.counted} counted against ${d.expected} expected: ${String(d.difference).startsWith("-") ? `${String(d.difference).slice(1)} short` : `${d.difference} over`}.`,
+  shift_total_mismatch: (d) =>
+    `The till expected ${d.till_expected} in the drawer; the server worked out ${d.server_expected}. The server's figure was kept; something recorded on the till may not have arrived.`,
+  unknown_shift: () => "Something was recorded against a shift the server does not know. It was kept without the shift.",
+  shift_already_closed: () =>
+    "Cash was recorded against a shift that was already closed. It was kept; check the shift's count.",
+  permission_changed: (d) => permissionFlagMessage(d),
   register_mismatch: () => "Sold on a till assigned to a different register.",
   clock_skew: () => "The till's clock was well off when this sale was made.",
   seller_unverified: () =>
@@ -80,7 +96,7 @@ export function ManagerFlags() {
       {online && state.loading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {state.error && <FormError>{state.error}</FormError>}
       {state.items?.length === 0 && (
-        <p className="rounded-md border px-3 py-6 text-center text-sm text-muted-foreground">No open flags.</p>
+        <p className="rounded-xl border border-dashed border-input bg-card/60 px-4 py-10 text-center text-sm text-muted-foreground">No open flags.</p>
       )}
       <ul className="grid gap-2">
         {state.items?.map((item) => (
@@ -109,7 +125,7 @@ function Flag({ item, canResolve, onClosed }) {
   }
 
   return (
-    <li className="grid gap-2 rounded-md border p-3 text-sm" data-testid="manager-flag">
+    <li className="grid gap-2 rounded-xl border bg-card shadow-card p-3 text-sm" data-testid="manager-flag">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{item.type.replace(/_/g, " ")}</span>
         <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{item.severity}</span>

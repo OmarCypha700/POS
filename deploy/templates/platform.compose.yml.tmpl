@@ -1,0 +1,54 @@
+# The services every customer on this VPS shares (step 8.1, ADR-055, doc 07 §4.1). Made by
+# provisioning from deploy/templates/platform.compose.yml.tmpl. Do not edit on the server.
+#
+# Caddy and PostgreSQL also join each customer's network (`acpos_<slug>`): provisioning
+# runs `docker network connect` for both when it adds a customer, so adding one never
+# restarts them. PostgreSQL publishes no port: it is reachable only on those networks.
+name: acpos-platform
+
+services:
+  caddy:
+    image: {{ caddy_image }}
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - /srv/acpos/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - /srv/acpos/proxy/sites:/etc/caddy/sites:ro
+      - /srv/acpos/frontend:/srv/frontend:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+
+  postgres:
+    image: {{ postgres_image }}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: acpos_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin
+      POSTGRES_INITDB_ARGS: "--data-checksums --auth-host=scram-sha-256"
+    secrets: [postgres_admin]
+    shm_size: 256m
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "acpos_admin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+
+secrets:
+  postgres_admin:
+    file: /srv/acpos/secrets/postgres_admin
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:

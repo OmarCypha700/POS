@@ -1,0 +1,9 @@
+# The control centre's own dependencies. Pinned to the versions the POS backend already uses
+# and tests, so one set of reviewed packages covers both projects. A requirements.lock with
+# checksums is made for its server image in step 8.5.
+Django==5.2.20
+cryptography==51.0.1
+argon2-cffi==25.1.0
+jsonschema==4.26.0
+psycopg[binary]==3.3.9
+gunicorn==27.0.1; sys_platform != "win32"

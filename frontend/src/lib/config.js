@@ -13,7 +13,7 @@ export const API_BASE_URL = (configured ?? fallback).replace(/\/$/, "");
 export function detectPlatform() {
   if (typeof window === "undefined") return "web";
   if (window.Capacitor?.isNativePlatform?.()) return "capacitor";
-  if (navigator.userAgent.includes("Electron")) return "electron";
+  if (window.acposDesktop || navigator.userAgent.includes("Electron")) return "electron";
   if (window.matchMedia?.("(display-mode: standalone)").matches) return "pwa";
   return "web";
 }

@@ -64,9 +64,9 @@ function CustomerList({ onOpen, permissions }) {
     <section className="grid gap-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold">Customers</h1>
+          <h1 className="text-2xl font-semibold sm:text-[1.75rem]">Customers</h1>
           <p className="text-sm text-muted-foreground" data-testid="customers-total">
-            {owingCount} owing · {formatMoney(totalOwed(all), currency)} in total
+            {owingCount} owing, {formatMoney(totalOwed(all), currency)} in total
           </p>
         </div>
         {canCreate && !adding && <Button onClick={() => setAdding(true)}>Add customer</Button>}
@@ -98,7 +98,7 @@ function CustomerList({ onOpen, permissions }) {
       {rows === null ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : rows.length === 0 ? (
-        <p className="rounded-md border px-3 py-6 text-center text-sm text-muted-foreground">
+        <p className="rounded-xl border border-dashed border-input bg-card/60 px-4 py-10 text-center text-sm text-muted-foreground">
           {search || owing ? "No customer matches." : "No customers yet. Add one here or at the till."}
         </p>
       ) : (
@@ -106,10 +106,10 @@ function CustomerList({ onOpen, permissions }) {
           {rows.map((c) => (
             <li key={c.id}>
               <button type="button" onClick={() => onOpen(c.id)}
-                className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-sm hover:bg-accent">
+                className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3 text-left text-sm shadow-card transition-colors hover:border-primary/40 hover:bg-accent">
                 <span>
                   <span className="font-medium">{c.name}</span>
-                  {c.phone && <span className="text-muted-foreground"> · {c.phone}</span>}
+                  {c.phone && <span className="text-muted-foreground">, {c.phone}</span>}
                   {c.local && <span className="ml-2 text-xs text-muted-foreground">(not sent yet)</span>}
                 </span>
                 <OwedAmount owed={c.owed} currency={currency} />
@@ -169,8 +169,9 @@ function AddCustomer({ onSave, onCancel, currency }) {
 
 function entryLabel(entry) {
   if (entry.kind === "credit_sale") return `Sale ${entry.receipt_no ?? ""} on credit`;
+  if (entry.kind === "refund") return `Items returned, ${entry.receipt_no ?? ""}`;
   const method = PAYMENT_LABELS[entry.method] ?? entry.method;
-  return `Payment · ${method}${entry.reference ? ` · Ref ${entry.reference}` : ""}`;
+  return `Payment, ${method}${entry.reference ? `, Ref ${entry.reference}` : ""}`;
 }
 
 function CustomerDetail({ id, onBack, permissions }) {
@@ -239,15 +240,15 @@ function CustomerDetail({ id, onBack, permissions }) {
           <CardTitle data-testid="customer-name">{customer.name}</CardTitle>
           <CardDescription>
             {customer.phone ?? "No phone"}
-            {customer.credit_limit != null && ` · Credit limit ${formatMoney(customer.credit_limit, currency)}`}
-            {customer.is_active === false && " · Archived"}
-            {customer.local && " · Not sent to the server yet"}
+            {customer.credit_limit != null && `, Credit limit ${formatMoney(customer.credit_limit, currency)}`}
+            {customer.is_active === false && ", Archived"}
+            {customer.local && ", Not sent to the server yet"}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-2">
           <p className="text-2xl font-semibold" data-testid="customer-owes">{owedText(customer.owed, currency)}</p>
           {limitPassed && (
-            <p className="text-sm text-amber-700 dark:text-amber-400">Over the credit limit.</p>
+            <p className="text-sm text-warning">Over the credit limit.</p>
           )}
           {unsent.length > 0 && (
             <p className="text-xs text-muted-foreground">
@@ -313,15 +314,15 @@ function StatementRow({ entry, currency, note }) {
   const owes = new Big(entry.amount).gt(0);
   const when = entry.occurred_at ?? entry.created_at;
   return (
-    <li className="grid gap-0.5 rounded-md border px-3 py-2" data-testid="statement-row">
+    <li className="grid gap-0.5 rounded-xl border bg-card shadow-card px-3 py-2" data-testid="statement-row">
       <div className="flex justify-between gap-2">
         <span>{entryLabel(entry)}</span>
-        <span className={owes ? "font-medium" : "text-emerald-700 dark:text-emerald-400"}>
+        <span className={owes ? "font-medium" : "text-success"}>
           {owes ? "+" : "−"}{formatMoney(new Big(entry.amount).abs().toFixed(), currency)}
         </span>
       </div>
       <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-        <span>{new Date(when).toLocaleString()}{note && ` · ${note}`}</span>
+        <span>{new Date(when).toLocaleString()}{note && `, ${note}`}</span>
         {entry.balance_after != null && <span>{owedText(entry.balance_after, currency)}</span>}
       </div>
     </li>
@@ -386,13 +387,13 @@ function RecordPayment({ customer, currency, onSave }) {
             <>
               <FormField id="payment-reference" label="Reference (optional)" value={reference} maxLength={100}
                 placeholder="e.g. transaction ID" onChange={(e) => setReference(e.target.value)} />
-              <p className="text-xs text-amber-700 dark:text-amber-400">
+              <p className="text-xs text-warning">
                 Recorded, not verified. Check the payment arrived before saving.
               </p>
             </>
           )}
           <FormError>{error}</FormError>
-          {done && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">{done}</p>}
+          {done && <p role="status" className="text-sm text-success">{done}</p>}
           <div>
             <Button type="submit" disabled={busy || !amount.trim()}>{busy ? "Saving…" : "Record payment"}</Button>
           </div>

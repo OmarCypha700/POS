@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { formatAmount, parseAmount } from "./money";
-import { allocateTenders, computeTotals, isFullyPaid } from "./sale";
+import { allocateTenders, computeTotals, isFullyPaid, priceSale } from "./sale";
 
 // The same file backend/tests/test_sale_vectors.py runs (ADR-043).
 const vectors = JSON.parse(
@@ -44,5 +44,24 @@ describe("money helpers", () => {
   it("knows when a sale is fully paid", () => {
     expect(isFullyPaid("35.00", "35.00")).toBe(true);
     expect(isFullyPaid("35.00", "34.99")).toBe(false);
+  });
+});
+
+const discounts = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL("../../../contracts/test-vectors/discounts.json", import.meta.url)),
+    "utf8",
+  ),
+);
+
+describe("discounts match the shared golden vectors", () => {
+  it.each(discounts.cases.map((c) => [c.name, c]))("%s", (_name, c) => {
+    expect(priceSale(c.lines, c.currency, c.sale_discount)).toEqual(c.expected);
+  });
+
+  it.each(discounts.error_cases.map((c) => [c.name, c]))("refuses: %s", (_name, c) => {
+    expect(() => priceSale(c.lines, c.currency, c.sale_discount)).toThrow(
+      expect.objectContaining({ code: c.error }),
+    );
   });
 });

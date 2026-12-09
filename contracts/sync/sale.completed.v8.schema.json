@@ -1,0 +1,355 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alfacalix.example/contracts/sync/sale.completed.v8.schema.json",
+  "title": "sale.completed v8",
+  "description": "As v3, plus selling on credit (step 3.3, doc 13). A tender with method `credit` is an amount the customer will owe; it needs `customer_id`. A sale can also name a customer without credit. Credit never gives change. The server adds the credit amount to the customer's ledger in the same transaction as the sale. v5 (step 4.1): adds the optional `shift_id`. v6 (step 4.3): optional discounts on lines and on the whole sale ({type: percent|amount, value}), the discount total, and `approvals`: approval requests the sale relies on (a discount above the seller's limit). The server works the totals out again with the same rules (contracts/test-vectors/discounts.json). Step 4.5 (v7): an approval may instead be signed by a manager on this till without internet (`offline`), checked by the server when the sale arrives. v8 (step 6.3): a tender may name `payment_attempt_id`, the payment the provider confirmed to the server for it. The server checks it (same business, confirmed, same amount and way of paying, used by no other sale); if anything is off the sale is kept, the tender stays recorded and a manager sees `payment_unverified`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "idempotency_key",
+    "type",
+    "schema",
+    "device_seq",
+    "device_created_at",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 100
+    },
+    "type": {
+      "const": "sale.completed"
+    },
+    "schema": {
+      "const": 8
+    },
+    "device_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "device_created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sale"
+      ],
+      "properties": {
+        "sale": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "register_id",
+            "receipt_no",
+            "currency",
+            "lines",
+            "tenders",
+            "totals",
+            "seller_membership_id"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "register_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "receipt_no": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "lines": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "variant_id",
+                  "name",
+                  "quantity",
+                  "unit_price",
+                  "price_version_id"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "variant_id": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "quantity": {
+                    "$ref": "#/$defs/positiveDecimal"
+                  },
+                  "unit_price": {
+                    "$ref": "#/$defs/decimal"
+                  },
+                  "price_version_id": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "discount": {
+                    "$ref": "#/$defs/discount"
+                  }
+                }
+              }
+            },
+            "tenders": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 10,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "method",
+                  "amount"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "method": {
+                    "enum": [
+                      "cash",
+                      "momo",
+                      "card",
+                      "bank_transfer",
+                      "credit"
+                    ]
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/positiveMoney"
+                  },
+                  "change": {
+                    "$ref": "#/$defs/decimal"
+                  },
+                  "reference": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "payment_attempt_id": {
+                    "$ref": "#/$defs/uuid",
+                    "description": "Step 6.3: the PaymentAttempt the provider confirmed for this tender."
+                  }
+                }
+              }
+            },
+            "totals": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "subtotal",
+                "total"
+              ],
+              "properties": {
+                "subtotal": {
+                  "$ref": "#/$defs/decimal"
+                },
+                "total": {
+                  "$ref": "#/$defs/decimal"
+                },
+                "discount_total": {
+                  "$ref": "#/$defs/decimal"
+                }
+              }
+            },
+            "seller_membership_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "customer_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "shift_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The till shift open when this was recorded (step 4.1); null or absent when the business does not use shifts."
+            },
+            "discount": {
+              "$ref": "#/$defs/discount"
+            },
+            "approvals": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "request_id",
+                      "action"
+                    ],
+                    "properties": {
+                      "request_id": {
+                        "$ref": "#/$defs/uuid"
+                      },
+                      "action": {
+                        "type": "string",
+                        "maxLength": 60
+                      }
+                    },
+                    "description": "Approved online: the id of a request a manager approved (step 4.2)."
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "offline"
+                    ],
+                    "description": "Approved by a manager on this till without internet (step 4.5, ADR-038): their PIN unlocked a key kept on the till, which signed the text in contracts/test-vectors/offline-approval.json.",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "maxLength": 60
+                      },
+                      "offline": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "delegation_id",
+                          "approver_membership_id",
+                          "amount",
+                          "signed_at",
+                          "signature"
+                        ],
+                        "properties": {
+                          "delegation_id": {
+                            "$ref": "#/$defs/uuid"
+                          },
+                          "approver_membership_id": {
+                            "$ref": "#/$defs/uuid"
+                          },
+                          "amount": {
+                            "type": "string",
+                            "pattern": "^\\d{1,14}(\\.\\d{1,4})?$",
+                            "description": "What the manager approved: the refund, or the discount total."
+                          },
+                          "percent": {
+                            "type": "string",
+                            "pattern": "^\\d{1,3}(\\.\\d{1,4})?$",
+                            "description": "Discounts only: the biggest discount on an item, in percent."
+                          },
+                          "signed_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "signature": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9+/]{86}==$",
+                            "description": "Ed25519 signature, base64."
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "tenders": {
+                    "contains": {
+                      "properties": {
+                        "method": {
+                          "const": "credit"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "customer_id"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "positiveDecimal": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,11}(\\.\\d{1,3})?$"
+    },
+    "positiveMoney": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "discount": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "value"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "percent",
+                "amount"
+              ]
+            },
+            "value": {
+              "$ref": "#/$defs/decimal"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Connect this till · Alfa Calix POS</title>
+    <link rel="stylesheet" href="setup.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Connect this till</h1>
+      <p class="lead">Choose the server this computer works with. You'll sign in next.</p>
+      <form id="form" novalidate>
+        <fieldset>
+          <legend>Where is the server?</legend>
+          <label class="choice">
+            <input type="radio" name="mode" value="cloud" checked />
+            <span><strong>Online</strong> — the shop's address on the internet</span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="mode" value="local" />
+            <span><strong>In the shop</strong> — a local server on this network</span>
+          </label>
+        </fieldset>
+
+        <label for="address">Server address</label>
+        <input id="address" name="address" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+          placeholder="https://shop.example.com" required />
+        <p class="hint" id="address-hint">Starts with https://</p>
+
+        <div id="local-only" hidden>
+          <label for="fingerprint">Certificate fingerprint</label>
+          <textarea id="fingerprint" name="fingerprint" rows="3" spellcheck="false" autocomplete="off"
+            placeholder="AB:CD:EF:…"></textarea>
+          <p class="hint">Shown on the local server's setup page. This till then trusts only that server.</p>
+        </div>
+
+        <p id="problem" class="problem" role="alert" hidden></p>
+        <div class="actions">
+          <button type="submit" id="connect">Connect</button>
+          <button type="button" id="cancel" class="secondary" hidden>Cancel</button>
+        </div>
+      </form>
+    </main>
+    <script src="setup.js"></script>
+  </body>
+</html>

@@ -80,6 +80,80 @@ describe("local database upgrades", () => {
     await repo.close();
   });
 
+  it("keeps unsent expenses and the pull cursor when upgrading from version 5, and adds shifts", async () => {
+    const tenant = uniqueTenant();
+    const old = openTenantDb(tenant, { upTo: 5 });
+    await old.table("meta").put({ key: "pull_cursor", value: "42" });
+    await old.table("expenses").put({ id: "x1", created_at: "2026-12-01T10:00:00Z", sync_status: "pending" });
+    await old.table("outbox").put({
+      event_id: "e1", idempotency_key: "e1", state: "pending", device_seq: 1, created_at: "x",
+    });
+    old.close();
+
+    const repo = createDexieRepository(openTenantDb(tenant));
+    expect(await repo.getMeta("pull_cursor")).toBe("42");
+    expect(await repo.count("expenses")).toBe(1);
+    expect((await repo.query("outbox"))[0].state).toBe("pending");
+    await repo.put("shifts", { id: "s1", register_id: "r1", status: "open", opened_at: "x" });
+    expect(await repo.query("shifts", { index: "status", equals: "open" })).toHaveLength(1);
+    await repo.close();
+  });
+
+  it("adds held sales (version 7) and keeps everything from version 6", async () => {
+    const tenant = uniqueTenant();
+    const old = openTenantDb(tenant, { upTo: 6 });
+    await old.table("meta").put({ key: "pull_cursor", value: "42" });
+    await old.table("shifts").put({ id: "s1", register_id: "r1", status: "open", opened_at: "x" });
+    await old.table("outbox").put({
+      event_id: "e1", idempotency_key: "e1", state: "pending", device_seq: 1, created_at: "x",
+    });
+    old.close();
+
+    const repo = createDexieRepository(openTenantDb(tenant));
+    expect(await repo.getMeta("pull_cursor")).toBe("42");
+    expect(await repo.count("shifts")).toBe(1);
+    expect((await repo.query("outbox"))[0].state).toBe("pending");
+    await repo.put("held_sales", { id: "h1", register_id: "r1", held_at: "x" });
+    expect(await repo.query("held_sales", { index: "register_id", equals: "r1" })).toHaveLength(1);
+    await repo.close();
+  });
+
+  it("adds voids and returns (version 8) and keeps unsent sales and held sales from version 7", async () => {
+    const tenant = uniqueTenant();
+    const old = openTenantDb(tenant, { upTo: 7 });
+    await old.table("held_sales").put({ id: "h1", register_id: "r1", held_at: "x" });
+    await old.table("sales").put({ id: "s1", device_seq: 1, created_at: "x", sync_status: "pending" });
+    await old.table("outbox").put({
+      event_id: "e1", idempotency_key: "e1", state: "pending", device_seq: 1, created_at: "x",
+    });
+    old.close();
+
+    const repo = createDexieRepository(openTenantDb(tenant));
+    expect(await repo.count("held_sales")).toBe(1);
+    expect((await repo.get("sales", "s1")).sync_status).toBe("pending");
+    expect((await repo.query("outbox"))[0].state).toBe("pending");
+    await repo.put("reversals", { id: "r1", sale_id: "s1", created_at: "y", sync_status: "pending" });
+    expect(await repo.query("reversals", { index: "sale_id", equals: "s1" })).toHaveLength(1);
+    await repo.close();
+  });
+
+  it("adds offline approval keys (version 9) and keeps unsent voids and returns from version 8", async () => {
+    const tenant = uniqueTenant();
+    const old = openTenantDb(tenant, { upTo: 8 });
+    await old.table("reversals").put({ id: "r1", sale_id: "s1", created_at: "y", sync_status: "pending" });
+    await old.table("outbox").put({
+      event_id: "e2", idempotency_key: "e2", state: "pending", device_seq: 2, created_at: "y",
+    });
+    old.close();
+
+    const repo = createDexieRepository(openTenantDb(tenant));
+    expect((await repo.get("reversals", "r1")).sync_status).toBe("pending");
+    expect((await repo.query("outbox"))[0].state).toBe("pending");
+    await repo.put("approval_keys", { id: "k1", membership_id: "m1", wrapped: new Uint8Array([1, 2, 3]).buffer });
+    expect(await repo.query("approval_keys", { index: "membership_id", equals: "m1" })).toHaveLength(1);
+    await repo.close();
+  });
+
   it("keeps unsent sales across a future schema version", async () => {
     // Simulates the next release adding a version: unsent sales must survive it.
     const tenant = uniqueTenant();

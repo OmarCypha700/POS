@@ -1,13 +1,23 @@
 import Big from "big.js";
 
 import { formatMoney } from "@/domain/money";
-import { isRecordedMethod, PAYMENT_LABELS } from "@/domain/sale";
+import { isRecordedTender, PAYMENT_LABELS } from "@/domain/sale";
+
+import { discountLabel } from "./cart";
+
+/** True when a figure on a sale is above zero (sales from before step 4.3 have none). */
+export const hasAmount = (value) => value != null && new Big(value).gt(0);
 import { DEFAULT_TIME_ZONE } from "@/domain/time";
 
 /**
  * A receipt as plain text, for sharing through WhatsApp or any app (step 3.6, D6). Same
  * content as the on-screen receipt. Works offline: everything comes from the device.
  */
+
+/** "Confirmed by Paystack, reference acp_…" (step 6.3, doc 21 §5.3). */
+export function confirmedLine(sale, tender) {
+  return `Confirmed by ${sale.confirmed_by || "the payment provider"}, reference ${tender.reference || ""}`.trim();
+}
 
 /** Payments of a local sale. Sales saved before step 3.1 have only a cash amount. */
 export function saleTenders(sale) {
@@ -47,12 +57,23 @@ export function receiptText(sale, context = {}, { customerOwes = null } = {}) {
   for (const line of sale.lines) {
     out.push(line.name);
     out.push(`  ${line.quantity} x ${money(line.unit_price)} = ${money(line.line_total)}`);
+    if (hasAmount(line.line_discount)) {
+      out.push(`  Discount ${discountLabel(line.discount, currency)} -${money(line.line_discount)}`);
+    }
   }
   out.push("--------");
+  if (hasAmount(sale.discount_total)) {
+    out.push(`Subtotal ${money(sale.subtotal)}`);
+    if (sale.sale_discount) {
+      out.push(`Sale discount ${discountLabel(sale.sale_discount, currency)} -${money(sale.sale_discount.amount)}`);
+    }
+    out.push(`You saved ${money(sale.discount_total)}`);
+  }
   out.push(`Total ${money(sale.total)}`);
   for (const t of tenders) {
-    const star = isRecordedMethod(t.method) ? "*" : "";
-    out.push(`${PAYMENT_LABELS[t.method] ?? t.method}${star} ${money(t.amount)}${t.reference ? ` (Ref ${t.reference})` : ""}`);
+    const star = isRecordedTender(t) ? "*" : "";
+    out.push(`${PAYMENT_LABELS[t.method] ?? t.method}${star} ${money(t.amount)}${t.reference && !t.payment_attempt_id ? ` (Ref ${t.reference})` : ""}`);
+    if (t.payment_attempt_id) out.push(confirmedLine(sale, t));
   }
   if (new Big(sale.change ?? 0).gt(0)) out.push(`Change ${money(sale.change)}`);
   if (sale.customer_name) {
@@ -62,7 +83,7 @@ export function receiptText(sale, context = {}, { customerOwes = null } = {}) {
       out.push(`${owes.lt(0) ? "In credit" : "Now owes"} ${money(owes.abs().toFixed())}`);
     }
   }
-  if (tenders.some((t) => isRecordedMethod(t.method))) {
+  if (tenders.some(isRecordedTender)) {
     out.push("* Recorded by the cashier, not verified by this app.");
   }
   if (context.receipt_footer) out.push("", context.receipt_footer);

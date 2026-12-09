@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { openDeviceDb } from "@/offline/db";
 
-import { createSessionStore, indexedDbBackend, memoryBackend } from "./session-store";
+import { createSessionStore, desktopBackend, indexedDbBackend, memoryBackend } from "./session-store";
 
 const SESSION = {
   access_token: "a",
@@ -75,5 +75,45 @@ describe("session store", () => {
     expect(store.getSession()).toEqual(SESSION);
     expect(store.installationId()).toBe("01930000-0000-7000-8000-000000000001");
     expect(legacy.size).toBe(0);
+  });
+});
+
+describe("desktop store (step 7.4)", () => {
+  function fakeDesktop() {
+    const data = new Map();
+    return {
+      data,
+      secureStore: {
+        read: async (key) => (data.has(key) ? data.get(key) : null),
+        write: async (key, value) => {
+          data.set(key, value);
+        },
+        remove: async (key) => {
+          data.delete(key);
+        },
+      },
+    };
+  }
+
+  it("is used only inside the desktop app", () => {
+    expect(desktopBackend(undefined)).toBeNull();
+    expect(desktopBackend({})).toBeNull();
+    expect(desktopBackend(fakeDesktop())).not.toBeNull();
+  });
+
+  it("keeps the installation id and session in the desktop's encrypted store", async () => {
+    const desktop = fakeDesktop();
+    const store = createSessionStore(desktopBackend(desktop));
+    await store.load();
+    expect(desktop.data.get("installation_id")).toBe(store.installationId());
+    await store.setSession(SESSION);
+    expect(desktop.data.get("session")).toEqual(SESSION);
+
+    const again = createSessionStore(desktopBackend(desktop));
+    await again.load();
+    expect(again.installationId()).toBe(store.installationId());
+    expect(again.getSession()).toEqual(SESSION);
+    await again.clearSession();
+    expect(desktop.data.has("session")).toBe(false);
   });
 });

@@ -1,0 +1,58 @@
+# One customer's stack (step 8.1, ADR-055). Made by provisioning from
+# deploy/templates/customer.compose.yml.tmpl. Do not edit on the server: it is rewritten.
+#
+# Next to this file, written by provisioning with mode 600:
+#   runtime.env   settings and the runtime database role (no table ownership, no DDL)
+#   migrate.env   DATABASE_URL for the migration role, used only by the `migrate` job
+#
+# The backend shares a network only with the VPS's Caddy and PostgreSQL, never with another
+# customer's containers (doc 07 §4.2).
+name: acpos-{{ slug }}
+
+x-backend: &backend
+  image: {{ backend_image }}
+  env_file: [runtime.env]
+  environment:
+    DJANGO_SETTINGS_MODULE: config.settings.production
+  user: "10001:10001"
+  read_only: true
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  networks: [edge]
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "5"}
+
+services:
+  backend:
+    <<: *backend
+    restart: unless-stopped
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.production
+      GUNICORN_WORKERS: "{{ workers }}"
+    cpus: {{ cpus }}
+    mem_limit: {{ mem_limit }}
+    pids_limit: {{ pids_limit }}
+    healthcheck:
+      test: ["CMD", "python", "/app/healthcheck.py"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      edge:
+        aliases: [acpos-{{ slug }}-backend]
+
+  # Run with: docker compose run --rm migrate   (never left running)
+  migrate:
+    <<: *backend
+    profiles: [jobs]
+    env_file: [runtime.env, migrate.env]
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    restart: "no"
+
+networks:
+  edge:
+    external: true
+    name: acpos_{{ slug }}

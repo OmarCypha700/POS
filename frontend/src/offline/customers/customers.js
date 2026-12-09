@@ -4,6 +4,7 @@ import { v7 as uuidv7 } from "uuid";
 import { formatAmount, parseAmount } from "@/domain/money";
 import { PAYMENT_METHODS } from "@/domain/sale";
 
+import { openShiftId } from "../shifts/shifts";
 import { validateEvent } from "../sync/events";
 
 /**
@@ -185,9 +186,10 @@ export async function recordPayment({ repo, context, customerId, method, amount,
     throw new CustomerError("invalid_reference", `The reference is longer than ${REFERENCE_MAX} characters.`);
   }
 
-  return repo.transaction(["meta", "customers", "customer_entries", "outbox"], async () => {
+  return repo.transaction(["meta", "customers", "customer_entries", "outbox", "shifts"], async () => {
     const customer = await repo.get("customers", customerId);
     if (!customer) throw new CustomerError("unknown_customer", "This customer is not on this device.");
+    const shiftId = await openShiftId(repo, context);
     const seq = await nextSeq(repo);
     const createdAt = new Date(now()).toISOString();
     const paymentId = uuidv7();
@@ -197,7 +199,7 @@ export async function recordPayment({ repo, context, customerId, method, amount,
       event_id: eventId,
       idempotency_key: eventId,
       type: "customer.payment_recorded",
-      schema: 1,
+      schema: 2,
       device_seq: seq,
       device_created_at: createdAt,
       payload: {
@@ -210,6 +212,7 @@ export async function recordPayment({ repo, context, customerId, method, amount,
           method,
           amount: value,
           ...(method !== "cash" && ref ? { reference: ref } : {}),
+          ...(shiftId ? { shift_id: shiftId } : {}),
           recorded_by_membership_id: context.seller_membership_id,
         },
       },
@@ -224,6 +227,7 @@ export async function recordPayment({ repo, context, customerId, method, amount,
       receipt_no: receiptNo,
       method,
       reference: method !== "cash" && ref ? ref : null,
+      shift_id: shiftId,
       event_id: eventId,
       created_at: createdAt,
       sync_status: "pending",

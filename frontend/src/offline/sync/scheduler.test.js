@@ -41,6 +41,7 @@ describe("sync scheduler", () => {
 
     win.fire("online");
     expect(engine.syncNow).toHaveBeenCalledTimes(2);
+    expect(engine.syncNow).toHaveBeenLastCalledWith({ retryNow: true });
 
     doc.fire("visibilitychange"); // still hidden
     expect(engine.syncNow).toHaveBeenCalledTimes(2);

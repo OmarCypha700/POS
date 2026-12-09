@@ -25,11 +25,12 @@ function tendersOf(sale) {
 export async function deviceDaySummary(repo, { date, timeZone = DEFAULT_TIME_ZONE, currency }) {
   const { from, to } = dayBounds(date, timeZone);
   const inDay = (row) => row.created_at >= from && row.created_at < to && counted(row);
-  const [sales, entries, expenses, variants] = await Promise.all([
+  const [sales, entries, expenses, variants, reversals] = await Promise.all([
     repo.query("sales"),
     repo.query("customer_entries"),
     repo.query("expenses"),
     repo.query("variants"),
+    repo.query("reversals"),
   ]);
   // Cost prices reach the device only for staff allowed to see them.
   const cost = new Map(variants.map((v) => [v.id, v.cost_price ?? null]));
@@ -37,7 +38,8 @@ export async function deviceDaySummary(repo, { date, timeZone = DEFAULT_TIME_ZON
   const daySales = sales.filter(inDay);
   const payments = entries.filter((e) => e.kind === "payment" && inDay(e));
   const dayExpenses = expenses.filter(inDay);
-  const unsent = [...daySales, ...payments, ...dayExpenses].filter(
+  const dayReversals = reversals.filter(inDay);
+  const unsent = [...daySales, ...payments, ...dayExpenses, ...dayReversals].filter(
     (r) => r.sync_status === "pending",
   ).length;
 
@@ -45,10 +47,21 @@ export async function deviceDaySummary(repo, { date, timeZone = DEFAULT_TIME_ZON
     currency,
     sales: daySales.map((sale) => ({
       total: sale.total,
+      discount_total: sale.discount_total ?? "0",
       tenders: tendersOf(sale).map((t) => ({ method: t.method, amount: t.amount, change: t.change ?? "0" })),
       lines: sale.lines.map((line) => ({
         quantity: line.quantity,
         line_total: line.line_total,
+        net_total: line.net_total ?? line.line_total,
+        cost_price: cost.get(line.variant_id) ?? null,
+      })),
+    })),
+    reversals: dayReversals.map((r) => ({
+      refunds: r.refunds.map((f) => ({ method: f.method, amount: f.amount })),
+      lines: r.lines.map((line) => ({
+        quantity: line.quantity,
+        amount: line.amount,
+        restock: line.restock,
         cost_price: cost.get(line.variant_id) ?? null,
       })),
     })),

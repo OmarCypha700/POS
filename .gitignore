@@ -30,6 +30,8 @@ secrets/
 # Local data
 .demo_secret_key
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 media/
 backups/
 
@@ -41,3 +43,12 @@ Thumbs.db
 
 .claude/
 .github/
+
+
+# Third-party programs downloaded for the local server (step 4B.2): not committed
+tools/
+
+# Local server (doc 17): the secret key and the shop certificate authority stay on the server PC
+backend/.local_secret_key
+backend/.local_tls/
+backend/logs/

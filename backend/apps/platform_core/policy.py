@@ -10,8 +10,12 @@ to ``PUBLIC``. An action without a declaration is denied. A test enforces that e
 declares its permissions (tests/test_policy_coverage.py).
 """
 
+from decimal import Decimal
+
 from rest_framework.exceptions import NotAuthenticated
 from rest_framework.permissions import BasePermission
+
+from .errors import PermissionDeniedError
 
 PUBLIC = "__public__"  # no authentication (health, sign-up, login)
 AUTHENTICATED = "__authenticated__"  # any signed-in member, about themselves (me, logout)
@@ -36,6 +40,16 @@ def check(actor, permission_code, *, branch_id=None, register_id=None) -> bool:
         return False
     return _require_evaluator().check(
         actor, permission_code, branch_id=branch_id, register_id=register_id
+    )
+
+
+def permission_limit(actor, permission_code, key, *, branch_id=None, register_id=None):
+    """The limit a condition puts on a permission here, e.g. the largest discount percentage
+    (step 4.3): None = no limit, Decimal("0") = not held here."""
+    if actor is None:
+        return Decimal("0")
+    return _require_evaluator().limit(
+        actor, permission_code, key, branch_id=branch_id, register_id=register_id
     )
 
 
@@ -86,6 +100,13 @@ class HasPolicy(BasePermission):
         actor = get_actor(request)
         if actor is None:
             raise NotAuthenticated()
+        if getattr(request.auth, "setup_only", False) and not getattr(
+            view, "allowed_during_two_step_setup", False
+        ):
+            # Step 5.5: someone who must use two-step sign-in and has not set it up yet.
+            raise PermissionDeniedError(
+                "Set up two-step sign-in first.", code="two_step_setup_required"
+            )
         if code == AUTHENTICATED:
             return True
         return check(actor, code)

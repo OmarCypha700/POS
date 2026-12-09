@@ -1,0 +1,97 @@
+src/app/approval-rules/page.js:4:export const metadata = { title: "Approval rules · Alfa Calix POS" };
+src/app/approvals/page.js:4:export const metadata = { title: "Approvals · Alfa Calix POS" };
+src/app/attention/page.js:4:export const metadata = { title: "Needs attention · Alfa Calix POS" };
+src/app/audit/page.js:6:export const metadata = { title: "Audit log · Alfa Calix POS" };
+src/app/checkout/page.js:4:export const metadata = { title: "Checkout · Alfa Calix POS" };
+src/app/customers/page.js:4:export const metadata = { title: "Customers · Alfa Calix POS" };
+src/app/dashboard/page.js:4:export const metadata = { title: "Business · Alfa Calix POS" };
+src/app/expenses/page.js:4:export const metadata = { title: "Expenses · Alfa Calix POS" };
+src/app/fees/page.js:4:export const metadata = { title: "Payment fees · Alfa Calix POS" };
+src/app/labels/page.js:4:export const metadata = { title: "Labels · Alfa Calix POS" };
+src/app/login/page.js:3:export const metadata = { title: "Sign in · Alfa Calix POS" };
+src/app/not-found.js:3:export const metadata = { title: "Page not found · Alfa Calix POS" };
+src/app/payment-account/page.js:4:export const metadata = { title: "Payment account · Alfa Calix POS" };
+src/app/payments/page.js:4:export const metadata = { title: "Payments · Alfa Calix POS" };
+src/app/pricing/page.js:4:export const metadata = { title: "Pricing assistant · Alfa Calix POS" };
+src/app/products/page.js:4:export const metadata = { title: "Products · Alfa Calix POS" };
+src/app/reports/page.js:4:export const metadata = { title: "Reports · Alfa Calix POS" };
+src/app/roles/page.js:4:export const metadata = { title: "Roles · Alfa Calix POS" };
+src/app/sales/page.js:4:export const metadata = { title: "Sales · Alfa Calix POS" };
+src/app/settings/page.js:4:export const metadata = { title: "Settings · Alfa Calix POS" };
+src/app/shifts/page.js:4:export const metadata = { title: "Shifts · Alfa Calix POS" };
+src/app/signup/page.js:3:export const metadata = { title: "Create your business · Alfa Calix POS" };
+src/app/staff/page.js:4:export const metadata = { title: "Staff · Alfa Calix POS" };
+src/app/stock/page.js:4:export const metadata = { title: "Stock · Alfa Calix POS" };
+src/app/suppliers/page.js:4:export const metadata = { title: "Suppliers · Alfa Calix POS" };
+src/app/today/page.js:4:export const metadata = { title: "Today · Alfa Calix POS" };
+src/app/two-step-setup/page.js:3:export const metadata = { title: "Set up two-step sign-in · Alfa Calix POS" };
+src/features/approvals/approvals.jsx:123:        Asked by {request.requested_by_name} at {request.register_name ?? request.branch_name ?? "—"} · {when(request.created_at)}
+src/features/approvals/approvals.jsx:124:        {request.reason && ` · "${request.reason}"`}
+src/features/approvals/approvals.jsx:163:                <span className="font-medium">{STATUS_LABELS[r.status] ?? r.status}</span> · {r.action_label}: {r.summary}
+src/features/approvals/approvals.jsx:164:                {r.amount != null && ` · ${formatMoney(r.amount, r.currency)}`}
+src/features/approvals/approvals.jsx:168:                {decision && ` · ${decision.decision} by ${decision.approver_name} (${CHANNEL_LABELS[decision.channel] ?? decision.channel})`}
+src/features/approvals/approvals.jsx:169:                {decision?.reason && ` · "${decision.reason}"`}
+src/features/approvals/offline-keys-card.jsx:69:                    {what(key.actions)} · until {until(key.expires_at)}
+src/features/approvals/offline-keys-card.jsx:70:                    {key.set_up_ms ? ` · set up in ${(key.set_up_ms / 1000).toFixed(1)} s on this device` : ""}
+src/features/approvals/offline-keys-card.jsx:132:                    {what(row.actions)} · until {until(row.expires_at)}
+src/features/checkout/choose-register.jsx:73:              : `${register.name} (${register.code}) · ${register.branchName}`}
+src/features/checkout/held-sales.jsx:53:              {" · "}{held.count} {held.count === 1 ? "item" : "items"} · held {time(held.held_at)}
+src/features/checkout/held-sales.jsx:54:              {held.customer && ` · ${held.customer.name}`}
+src/features/checkout/held-sales.jsx:55:              {held.held_by && ` · by ${held.held_by}`}
+src/features/customers/customer-picker.jsx:119:                    {c.phone && <span className="text-muted-foreground"> · {c.phone}</span>}
+src/features/customers/customers.jsx:69:            {owingCount} owing · {formatMoney(totalOwed(all), currency)} in total
+src/features/customers/customers.jsx:112:                  {c.phone && <span className="text-muted-foreground"> · {c.phone}</span>}
+src/features/customers/customers.jsx:174:  return `Payment · ${method}${entry.reference ? ` · Ref ${entry.reference}` : ""}`;
+src/features/customers/customers.jsx:243:            {customer.credit_limit != null && ` · Credit limit ${formatMoney(customer.credit_limit, currency)}`}
+src/features/customers/customers.jsx:244:            {customer.is_active === false && " · Archived"}
+src/features/customers/customers.jsx:245:            {customer.local && " · Not sent to the server yet"}
+src/features/customers/customers.jsx:325:        <span>{new Date(when).toLocaleString()}{note && ` · ${note}`}</span>
+src/features/expenses/expenses.jsx:209:          {expense.note && <span className="text-muted-foreground"> · {expense.note}</span>}
+src/features/expenses/expenses.jsx:216:          {" · "}{PAYMENT_LABELS[expense.method] ?? expense.method}
+src/features/expenses/expenses.jsx:217:          {expense.reference && ` · Ref ${expense.reference}`}
+src/features/expenses/expenses.jsx:218:          {expense.recorded_by && ` · ${expense.recorded_by}`}
+src/features/labels/label-templates.jsx:100:                  {sizeText(t.layout)} · version {t.version}
+src/features/labels/label-templates.jsx:101:                  {t.is_active ? "" : " · archived"}
+src/features/labels/labels.jsx:635:                {labelsText(job.label_count)} · {job.template_name} · {branchName(job.branch)} · by {job.printed_by_name}
+src/features/payment-account/payment-account.jsx:195:          {account.provider_name} · {MODE_LABELS[account.mode] ?? account.mode}
+src/features/payment-account/payment-account.jsx:198:          {STATUS_LABELS[account.status] ?? account.status} · key {account.credentials_hint}
+src/features/pricing/pricing.jsx:98:                      by {r.ran_by_name} · {STRATEGIES.find((s) => s.value === r.strategy)?.label} ·{" "}
+src/features/pricing/pricing.jsx:99:                      {r.counts.change} new prices · {RUN_STATUS[r.status] ?? r.status}
+src/features/pricing/pricing.jsx:399:                    {line.status !== "change" && <span className="text-muted-foreground"> · {LINE_STATUS[line.status]}</span>}
+src/features/pricing/pricing.jsx:400:                    {!picking && line.selected && <span className="text-muted-foreground"> · asked</span>}
+src/features/reports/report-logic.js:106:        .join(" · ") || "—";
+src/features/reports/reports.jsx:240:        {data.from && data.from !== data.to ? `, ${data.from} to ${data.to}` : `, ${data.from}`} · {rows.length}{" "}
+src/features/roles/roles.jsx:166:            {peopleText(role.people)} · {limitText(role)}
+src/features/roles/roles.jsx:233:                  {p.name} · {p.where}
+src/features/sales/reverse-sale.jsx:215:          {sale.customer_name ? ` · ${sale.customer_name}` : ""}
+src/features/sales/reverse-sale.jsx:234:                    Sold {formatQuantity(line.quantity)} · {formatMoney(line.net_total, currency)}
+src/features/sales/reverse-sale.jsx:235:                    {new Big(line.returned).gt(0) && ` · ${formatQuantity(line.returned)} already back`}
+src/features/sales/reverse-sale.jsx:349:            {worth ? ` · refund ${formatMoney(worth.refund_total, currency)}` : ""}
+src/features/sales/reverse-sale.jsx:491:            {r.sync_status === "pending" && <span className="text-muted-foreground"> · not sent yet</span>}
+src/features/sales/reverse-sale.jsx:492:            {r.conflicts?.length > 0 && <span className="text-muted-foreground"> · flagged for manager</span>}
+src/features/sales/sales-history.jsx:325:                    {tender.reference && ` · ref ${tender.reference}`}
+src/features/sales/sales-history.jsx:327:                      <span className="text-warning"> · recorded, not verified</span>
+src/features/sales/sales-history.jsx:340:                      {" · "}{r.reason}
+src/features/setup/business-setup.jsx:68:          {subscription && <> · {subscription.plan_name}</>}
+src/features/shifts/shifts.jsx:79:              <span className="font-medium">{s.status === "open" ? "Open" : "Closed"} · opened {when(s.opened_at)}</span>
+src/features/shifts/shifts.jsx:87:                Closed {when(s.closed_at)} · expected {formatMoney(s.server_expected_cash ?? s.expected_cash, currency)}, counted{" "}
+src/features/shifts/shifts.jsx:138:                  {s.register_name || s.register_code} · {s.branch_name}
+src/features/shifts/shifts.jsx:144:                {s.closed_at && ` · closed ${when(s.closed_at)} by ${s.closed_by_name ?? "—"}`}
+src/features/shifts/shifts.jsx:188:                {KIND_LABELS[m.kind]} · {when(m.occurred_at)}
+src/features/shifts/shifts.jsx:189:                {m.reason && ` · ${m.reason}`}
+src/features/shifts/shifts.jsx:190:                {m.recorded_by && ` · ${m.recorded_by}`}
+src/features/shifts/shifts.jsx:204:                <span>· {o.reason === "no_sale" ? <strong>no sale</strong> : "cash sale"}</span>
+src/features/shifts/shifts.jsx:205:                {o.opened_by && <span>· {o.opened_by}</span>}
+src/features/shifts/shifts.jsx:206:                {o.note && <span className="text-muted-foreground">· {o.note}</span>}
+src/features/staff/staff.jsx:130:    .map((a) => `${a.role_name} · ${scopeText(a, ctx.branches, ctx.registers)}`)
+src/features/staff/staff.jsx:147:          <span className="text-sm text-muted-foreground">{[user.phone, user.email].filter(Boolean).join(" · ")}</span>
+src/features/staff/staff.jsx:204:              {a.role_name} · {scopeText(a, ctx.branches, ctx.registers)}
+src/features/stock/stock.jsx:433:                {t.totals.lines_counted} of {t.totals.lines_total} counted · {t.totals.lines_different} differ
+src/features/stock/stock.jsx:505:        <h2 className="text-lg font-semibold">Stocktake {take.number} · {take.branch_name}</h2>
+src/features/stock/stock.jsx:509:        {totals.lines_counted} of {totals.lines_total} counted · {totals.lines_different} differ
+src/features/stock/stock.jsx:511:        {totals.difference_value != null && ` · worth ${formatMoney(totals.difference_value, currency)} at cost`}
+src/features/suppliers/suppliers.jsx:214:        <p className="text-sm text-muted-foreground">{[supplier.phone, supplier.address].filter(Boolean).join(" · ")}</p>
+src/features/suppliers/suppliers.jsx:238:                  {e.method && ` · ${PAYMENT_METHODS.find((m) => m.value === e.method)?.label ?? e.method}`}
+src/features/suppliers/suppliers.jsx:239:                  {e.reference && <span className="text-muted-foreground"> · {e.reference}</span>}
+src/features/suppliers/suppliers.jsx:240:                  <div className="text-xs text-muted-foreground">by {e.recorded_by}{e.note ? ` · ${e.note}` : ""}</div>
+src/features/sync/needs-attention.jsx:129:                {about.amount && ` · ${about.amount}`}

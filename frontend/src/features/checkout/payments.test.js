@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addConfirmedPayment,
   addPayment,
   changeMethod,
+  hasConfirmedPayment,
   initialPayments,
   paymentSummary,
   removePayment,
@@ -95,5 +97,26 @@ describe("credit in the payment panel (step 3.3)", () => {
     const s = paymentSummary("70.00", rows, "GHS", { customer: { id: "x" } });
     expect(s).toMatchObject({ canComplete: true, credit: "50.00" });
     expect(s.allocation.change).toBe("0.00");
+  });
+});
+
+describe("a payment the provider confirmed (step 6.3)", () => {
+  const CONFIRMED = { key: "v1", method: "momo", amount: "20.00", reference: "acp_1", payment_attempt_id: "a1", verified: true };
+
+  it("goes first, drops empty rows, and cannot be changed or removed", () => {
+    const start = initialPayments();
+    const rows = addConfirmedPayment(start, CONFIRMED);
+    expect(rows).toEqual([CONFIRMED]);
+    expect(hasConfirmedPayment(rows)).toBe(true);
+    expect(updatePayment(rows, "v1", { amount: "99" })[0].amount).toBe("20.00");
+    expect(removePayment(rows, "v1")).toEqual([CONFIRMED]);
+  });
+
+  it("splits with cash for the rest", () => {
+    const cash = addPayment(addConfirmedPayment(initialPayments(), CONFIRMED), "35.00", "GHS");
+    const rows = updatePayment(cash, cash[1].key, { amount: "20" });
+    const summary = paymentSummary("35.00", rows, "GHS");
+    expect(summary.canComplete).toBe(true);
+    expect(summary.entries[0]).toMatchObject({ method: "momo", payment_attempt_id: "a1" });
   });
 });

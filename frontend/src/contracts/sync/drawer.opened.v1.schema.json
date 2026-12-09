@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alfacalix.example/contracts/sync/drawer.opened.v1.schema.json",
+  "title": "drawer.opened v1",
+  "description": "The till opened the cash drawer (step 7.5): with the receipt of a sale paid in cash (cash_sale), or without a sale (no_sale, needs cash_management.drawer.open). Recorded only after the drawer was sent the signal. Never edited.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "idempotency_key",
+    "type",
+    "schema",
+    "device_seq",
+    "device_created_at",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 100
+    },
+    "type": {
+      "const": "drawer.opened"
+    },
+    "schema": {
+      "const": 1
+    },
+    "device_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "device_created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "opening"
+      ],
+      "properties": {
+        "opening": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "register_id",
+            "reason",
+            "opened_by_membership_id"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "register_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "shift_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "reason": {
+              "enum": [
+                "cash_sale",
+                "no_sale"
+              ]
+            },
+            "sale_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "opened_by_membership_id": {
+              "$ref": "#/$defs/uuid"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    }
+  }
+}

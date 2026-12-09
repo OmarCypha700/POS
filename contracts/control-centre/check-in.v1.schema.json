@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alfacalix.example/contracts/control-centre/check-in.v1.schema.json",
+  "title": "check-in v1",
+  "description": "What an installation sends the control centre each day (ADR-058): its health and nothing else. No sales, products, people or business names: only the fields below are accepted. Sent with `Authorization: Bearer <installation token>` to POST /api/check-in.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "health", "backup_age_hours", "licence_state", "devices", "businesses"],
+  "properties": {
+    "version": {"type": "string", "pattern": "^[0-9A-Za-z.+-]{1,40}$"},
+    "health": {"enum": ["ok", "degraded"]},
+    "backup_age_hours": {"type": ["number", "null"], "minimum": 0},
+    "licence_state": {"enum": ["valid", "grace", "admin_paused", "missing", "off"]},
+    "devices": {"type": "integer", "minimum": 0},
+    "businesses": {"type": "integer", "minimum": 0}
+  },
+  "$defs": {
+    "reply": {
+      "title": "check-in reply v1",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["licence", "server_time"],
+      "properties": {
+        "licence": {
+          "description": "The installation's current licence (licence.v1), or null when it has none to give (not licensed, suspended or leaving).",
+          "type": ["object", "null"]
+        },
+        "server_time": {"type": "string", "format": "date-time"}
+      }
+    }
+  }
+}

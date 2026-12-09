@@ -68,6 +68,23 @@ describe("receipt as text", () => {
     expect(receiptText(SALE, { ...CONTEXT, timezone: "Asia/Tokyo" })).toContain("03/12/2026, 01:13");
   });
 
+  it("shows discounts and what the customer saved (step 4.3)", () => {
+    const sale = {
+      ...SALE,
+      customer_name: null,
+      subtotal: "70.00",
+      discount_total: "10.00",
+      total: "60.00",
+      sale_discount: { type: "amount", value: "3", amount: "3.00" },
+      lines: [{ ...SALE.lines[0], discount: { type: "percent", value: "10" }, line_discount: "7.00" }],
+      tenders: [{ id: "t1", method: "cash", amount: "60.00", change: "0.00" }],
+    };
+    const text = receiptText(sale, {});
+    expect(text).toContain("  2 x GHS 35.00 = GHS 70.00\n  Discount 10% -GHS 7.00");
+    expect(text).toContain("Subtotal GHS 70.00\nSale discount GHS 3.00 -GHS 3.00\nYou saved GHS 10.00\nTotal GHS 60.00");
+    expect(receiptText(SALE, {})).not.toContain("saved"); // sales without discounts unchanged
+  });
+
   it("header skips blank details", () => {
     expect(receiptHeader({ business_name: "Kiosk", branch_address: "  ", business_tin: "" })).toEqual(["Kiosk"]);
   });
@@ -97,5 +114,18 @@ describe("sharing a receipt", () => {
 
   it("says so when it can do neither", async () => {
     await expect(shareReceipt("hello", { nav: {} })).rejects.toThrow(/Print/);
+  });
+});
+
+describe("a payment the provider confirmed (step 6.3)", () => {
+  it("prints who confirmed it and the reference, without the recorded-by-cashier star", () => {
+    const sale = {
+      ...SALE,
+      confirmed_by: "Paystack",
+      tenders: [{ id: "t1", method: "momo", amount: "70.00", reference: "acp_9", payment_attempt_id: "a9" }],
+    };
+    const text = receiptText(sale, CONTEXT);
+    expect(text).toContain("Confirmed by Paystack, reference acp_9");
+    expect(text).not.toContain("*");
   });
 });

@@ -14,6 +14,7 @@ from apps.customers import selectors as customers
 from apps.expenses import selectors as expenses
 from apps.organisations import selectors as organisations
 from apps.organisations import services as orgs
+from apps.platform_core.errors import DomainError
 from apps.sales import selectors as sales
 from apps.subscriptions import services as subscriptions
 
@@ -51,6 +52,7 @@ def daily_summary(*, day, branch_ids=None, branch_id=None, device_id=None):
         sales=sales.sales_for_summary(**scope),
         payments=customers.payments_for_summary(**scope),
         expenses=expenses.expenses_for_summary(**scope),
+        reversals=sales.reversals_for_summary(**scope),
     )
     return {
         "date": day.isoformat(),
@@ -86,3 +88,102 @@ def plan_usage():
             continue
         items.append({"key": key, "used": count(), "limit": granted[key]})
     return {"plan_code": sub.plan.code, "plan_name": sub.plan.name, "items": items}
+
+
+# ---------------------------------------------------------------- core reports (step 4.9)
+
+MAX_REPORT_DAYS = 366
+
+
+def run_report(*, catalogue_of_reports, key, date_from, date_to, branch_ids, branch_id, show_cost):
+    """One core report for [date_from, date_to] (whole days, business timezone)."""
+    from .reports import Context
+
+    if date_to < date_from:
+        raise DomainError("The end date is before the start date.", code="validation_error")
+    days = (date_to - date_from).days + 1
+    if days > MAX_REPORT_DAYS:
+        raise DomainError(
+            f"A report covers at most {MAX_REPORT_DAYS} days. Choose a shorter period.",
+            code="period_too_long",
+        )
+    title, build = catalogue_of_reports[key]
+    organisation = orgs.primary_organisation()
+    start, _ = day_bounds(date_from, organisation.timezone)
+    _, end = day_bounds(date_to, organisation.timezone)
+    ctx = Context(
+        start=start,
+        end=end,
+        days=[date_from + timedelta(days=i) for i in range(days)],
+        branch_ids=branch_ids,
+        branch_id=branch_id,
+        currency=organisation.currency,
+        tz=organisation.timezone,
+        show_cost=show_cost,
+    )
+    return {
+        "report": key,
+        "title": title,
+        "from": date_from.isoformat(),
+        "to": date_to.isoformat(),
+        "timezone": organisation.timezone,
+        "currency": organisation.currency,
+        "branch": str(branch_id) if branch_id else None,
+        **build(ctx),
+    }
+
+
+def payment_mix(*, date_from, date_to):
+    """The whole business's payment mix over whole days (step 6.7)."""
+    from .payment_reports import payment_mix as build
+    from .reports import Context
+
+    organisation = orgs.primary_organisation()
+    start, _ = day_bounds(date_from, organisation.timezone)
+    _, end = day_bounds(date_to, organisation.timezone)
+    ctx = Context(
+        start=start,
+        end=end,
+        days=[],
+        branch_ids=None,
+        branch_id=None,
+        currency=organisation.currency,
+        tz=organisation.timezone,
+        show_cost=False,
+    )
+    return {
+        "from": date_from.isoformat(),
+        "to": date_to.isoformat(),
+        "currency": organisation.currency,
+        **build(ctx, business_today()),
+    }
+
+
+def report_csv(report):
+    """The report as CSV text: the same columns, rows and totals as on screen. Text that a
+    spreadsheet would run as a formula is quoted with a leading apostrophe."""
+    import csv
+    import io
+
+    out = io.StringIO()
+    writer = csv.writer(out)
+    columns = report["columns"]
+
+    def cell(column, value):
+        if value is None:
+            return ""
+        value = str(value)
+        if column["kind"] == "text" and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+            return "'" + value
+        return value
+
+    writer.writerow(c["label"] for c in columns)
+    for row in report["rows"]:
+        writer.writerow(cell(c, row.get(c["key"])) for c in columns)
+    if report["totals"] is not None:
+        first = columns[0]["key"]
+        writer.writerow(
+            "Total" if c["key"] == first else cell(c, report["totals"].get(c["key"]))
+            for c in columns
+        )
+    return out.getvalue()

@@ -22,7 +22,7 @@ async function fetchSetup() {
   const [me, branches, registers, subscription] = await Promise.all([
     auth.me(),
     organisationApi.listBranches(),
-    organisationApi.listRegisters(),
+    organisationApi.listRegisters().catch(() => []), // a stock clerk may not view registers
     organisationApi.getSubscription().catch(() => null), // not every role may view it
   ]);
   return { loading: false, me, branches, registers, subscription };
@@ -62,10 +62,10 @@ export function BusinessSetup() {
   return (
     <section className="grid gap-6">
       <header>
-        <h1 className="text-2xl font-semibold">{me.organisation.name}</h1>
+        <h1 className="text-2xl font-semibold sm:text-[1.75rem]">{me.organisation.name}</h1>
         <p className="text-sm text-muted-foreground">
           Signed in as {me.user.display_name}
-          {subscription && <> · {subscription.plan_name}</>}
+          {subscription && <>, {subscription.plan_name}</>}
         </p>
       </header>
 
@@ -92,7 +92,7 @@ function BranchCard({ branch, registers, canAddRegister, onChanged }) {
         <CardDescription>Branch code {branch.code}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <ul className="divide-y rounded-md border">
+        <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-card">
           {registers.map((register) => (
             <li key={register.id} className="flex items-center justify-between px-3 py-2 text-sm">
               <span>{register.name}</span>

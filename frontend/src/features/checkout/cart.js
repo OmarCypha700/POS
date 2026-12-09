@@ -1,12 +1,13 @@
 import Big from "big.js";
 
-import { formatAmount, minorUnits } from "@/domain/money";
-import { computeTotals } from "@/domain/sale";
+import { formatAmount, minorUnits, parseAmount, roundMoney } from "@/domain/money";
+import { DiscountError, priceSale } from "@/domain/sale";
 
 /**
  * Cart rules for the till, as pure functions (tested in cart.test.js).
- * A cart is an array of { item: SellableItem, quantity: string }. Quantities stay strings so
- * the cashier can type freely; recordSale validates them when the sale is completed.
+ * A cart is an array of { item: SellableItem, quantity: string, discount?: {type, value} }.
+ * Quantities stay strings so the cashier can type freely; recordSale validates them when the
+ * sale is completed.
  */
 
 const VALID_QTY = /^\d{1,11}(\.\d{1,3})?$/;
@@ -44,13 +45,67 @@ export function removeLine(cart, variantId) {
   return cart.filter((line) => line.item.variant_id !== variantId);
 }
 
-/** Totals for display. Lines with an invalid quantity count as zero until fixed. */
-export function cartTotals(cart, tendered, currency) {
+/**
+ * Totals for display, with discounts (step 4.3). Lines with an invalid quantity count as
+ * zero until fixed. A discount that does not fit (more than the line, say) is reported in
+ * `discount_error` and left out of the figures until it is fixed; it never throws.
+ */
+export function cartTotals(cart, tendered, currency, saleDiscount = null) {
   const lines = cart.map((line) => ({
     quantity: isValidQuantity(line.quantity) ? line.quantity : "0",
     unit_price: formatAmount(line.item.price, currency),
+    discount: line.discount ?? null,
   }));
-  return computeTotals(lines, tendered || "0", currency);
+  let priced;
+  let discountError = null;
+  try {
+    priced = priceSale(lines, currency, saleDiscount);
+  } catch (error) {
+    if (!(error instanceof DiscountError)) throw error;
+    discountError = { code: error.code, message: error.message, lineNo: error.lineNo };
+    priced = priceSale(lines.map((l) => ({ ...l, discount: null })), currency, null);
+  }
+  let change = roundMoney(new Big(tendered || "0").minus(priced.total), currency);
+  if (change.lt(0)) change = new Big(0);
+  return { ...priced, change: change.toFixed(minorUnits(currency)), discount_error: discountError };
+}
+
+export function setLineDiscount(cart, variantId, discount) {
+  return cart.map((line) =>
+    line.item.variant_id === variantId ? { ...line, discount: discount ?? null } : line,
+  );
+}
+
+const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
+
+/**
+ * What the cashier typed as a discount: {type, value}, null for "none" (empty or 0), or
+ * {error} when it is not a valid percentage (0–100, 2 decimals) or amount.
+ */
+export function parseDiscount(type, input, currency) {
+  const text = String(input ?? "").trim().replace(/,/g, "").replace(/%$/, "");
+  if (text === "") return null;
+  if (type === "percent") {
+    if (!PERCENT.test(text) || new Big(text).gt(100)) return { error: "Enter a percentage from 0 to 100." };
+    return new Big(text).eq(0) ? null : { type, value: new Big(text).toFixed() };
+  }
+  const amount = parseAmount(text, currency);
+  if (amount === null) return { error: "Enter an amount, like 2.50." };
+  return new Big(amount).eq(0) ? null : { type: "amount", value: amount };
+}
+
+/** True when the cart's biggest discount is above the seller's limit (null = no limit). */
+export function discountOverLimit(totals, limit) {
+  if (limit === null || limit === undefined) return false;
+  return new Big(totals.max_discount_percent).gt(new Big(limit));
+}
+
+/** "10%" or "GHS 2.00", for buttons and receipts. */
+export function discountLabel(discount, currency) {
+  if (!discount) return "";
+  return discount.type === "percent"
+    ? `${new Big(discount.value).toFixed()}%`
+    : `${currency} ${formatAmount(discount.value, currency)}`;
 }
 
 /** "Only 3 in stock" when the cart asks for more than this branch has on record. Selling

@@ -52,3 +52,24 @@ class SignupView(APIView):
         data.is_valid(raise_exception=True)
         result = services.signup(**data.validated_data)
         return Response(SignupResponseSerializer(result).data, status=status.HTTP_201_CREATED)
+
+
+class InstallationSerializer(serializers.Serializer):
+    deployment_mode = serializers.CharField()
+    signup_open = serializers.BooleanField()
+
+
+class InstallationView(APIView):
+    """What kind of installation this is, so the sign-in page offers "Create a business"
+    only where a business can be created (step 4B.2: never on a local server)."""
+
+    authentication_classes = []
+    required_permissions = {"GET": PUBLIC}
+
+    @extend_schema(responses=InstallationSerializer, auth=[])
+    def get(self, request):
+        from django.conf import settings
+
+        return Response(
+            {"deployment_mode": settings.DEPLOYMENT_MODE, "signup_open": services.signup_allowed()}
+        )

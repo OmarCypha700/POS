@@ -24,6 +24,7 @@ const REASONS = {
   customer_id_conflict: "The server already has a different customer with the same id.",
   payment_id_conflict: "The server already has a different payment with the same id.",
   expense_id_conflict: "The server already has a different expense with the same id.",
+  opening_id_conflict: "The server already has a different cash drawer opening with the same id.",
 };
 
 /** Title, detail line and file name for any kind of event the device sends. */
@@ -61,6 +62,15 @@ export function describeEvent(entry) {
       fallback: "The server did not accept this customer.",
     };
   }
+  if (entry.event.type === "drawer.opened") {
+    const opening = entry.event.payload?.opening ?? {};
+    return {
+      title: opening.reason === "no_sale" ? "Cash drawer opened (no sale)" : "Cash drawer opened (cash sale)",
+      amount: null,
+      file: `drawer-opening-${opening.id ?? entry.event_id}`,
+      fallback: "The server did not accept this record of the drawer opening.",
+    };
+  }
   return { title: entry.event.type, amount: null, file: entry.event_id, fallback: "The server did not accept this." };
 }
 
@@ -96,14 +106,14 @@ export function NeedsAttention() {
   return (
     <section className="grid gap-4">
       <div>
-        <h1 className="text-2xl font-semibold">Needs attention</h1>
+        <h1 className="text-2xl font-semibold sm:text-[1.75rem]">Needs attention</h1>
         <p className="text-sm text-muted-foreground">
           Sales, customers, payments and expenses the server could not accept. They are kept on this
           device. Download the details and send them to your manager or support.
         </p>
       </div>
       {entries.length === 0 && (
-        <p className="rounded-md border px-3 py-6 text-center text-sm text-muted-foreground">
+        <p className="rounded-xl border border-dashed border-input bg-card/60 px-4 py-10 text-center text-sm text-muted-foreground">
           Nothing needs attention.
         </p>
       )}
@@ -116,7 +126,7 @@ export function NeedsAttention() {
               <CardTitle>{about.title}</CardTitle>
               <CardDescription>
                 {new Date(entry.created_at).toLocaleString()}
-                {about.amount && ` · ${about.amount}`}
+                {about.amount && `, ${about.amount}`}
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 text-sm">

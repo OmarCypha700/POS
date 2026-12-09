@@ -71,11 +71,13 @@ Deliverables: docs 00, 03–08, ADRs 033–046. Exit: product owner approves; no
 - **Depends on:** Phase 4 approval engine.
 - **Deliverables:** custom role creation; permission editor; scope assignment UI; approval policy configuration UI; audit viewer and export; MFA enforcement option.
 - **Acceptance criteria:** permission matrix test passes for all endpoints; escalation tests pass; audit export verifies hash chain.
+- **Plan:** doc 19 (accepted 5 Dec 2026). 5.0 done: permission matrix (doc 20, `contracts/permission-matrix.json`) and escalation suite. 5.1 done: Roles screen. 5.2 done: Approval rules screen (waiting times per business, every till rule synced, export format 1.2). 5.3 done: Audit viewer. 5.4 done: audit export and checker (exit criterion 3). 5.5 done: two-step sign-in (ADR-051), then paused by the product owner (switched off, kept for later). 5.6 done: sign-ins and wrong passwords in the audit log, pause after 10 wrong passwords, lifted from Staff. 5.7 done: hardening and exit review; all criteria met except 6 (two-step, paused); demo script §8j–8m rehearsed.
 
 ## Phase 6 — Pricing, Payments and Reconciliation
 
 - **Depends on:** Phase 4; S9 (Paystack/Hubtel verification).
 - **Deliverables:** provider abstraction; Paystack integration (after S9); Hubtel evaluation report and decision; payment attempts, webhooks, verification, idempotency; split tender; reconciliation reports; fee schedules; pricing assistant with approval workflow.
+- **Plan:** doc 21 (accepted 6 Dec 2026). 6.0 done: S9 provider check (report in docs/spikes/S9-payment-providers.md); ADR-052 accepted (6 Dec 2026): Paystack first, in test mode; Hubtel not built now. 6.1 done: provider accounts, payment attempts, webhooks and the fake provider. 6.5 done: Payments page (confirmed, recorded, paid-not-used, waiting, settlements and differences, CSV; attach a payment to its sale). 6.2 done: Paystack adapter in test mode, checked against Paystack's test mode. 6.6 done: fee schedules entered by the business with their source, and what payments cost (reported fees first, schedule estimates marked). 6.3 done: Request payment at the till (waiting, cancel, 3-minute timeout), verified tenders checked on sync (`payment_unverified` otherwise, the sale always kept), receipt line, the owner's Payment account page, and pay by QR code (the provider's checkout page; MoMo or card) (doc 21 §12). 6.4 done: refunds through the provider from a void or return (offered, not forced) or for a payment on no sale, after the usual approval, each with its own status; a refused refund is shown and closed with a note, never marked done. 6.7 done: the pricing assistant (keep the profit, keep the margin or change by a %, from the business's own fees and payment mix; previewed, asked as one approval, never approved by whoever ran it, applied as new price versions that tills pull). 6.8 done: data export 1.4 (payments, events without secrets, refunds, settlements, fee schedules, pricing runs; provider keys never exported, so a moved account arrives turned off), Phase 6 escalation cases, demo script §8n–8s rehearsed on reset data, and the exit review: **Phase 6 complete** (doc 21 §12).
 - **Acceptance criteria:** as v2.0 (verified vs pending payments distinguished; duplicate callbacks idempotent; merchant settlement to merchant accounts; recommendations tested and approved before application; no surcharges by default), plus: fee values come only from configuration with a recorded verification source.
 
 ## Phase 7 — Price Labels and Hardware
@@ -83,11 +85,58 @@ Deliverables: docs 00, 03–08, ADRs 033–046. Exit: product owner approves; no
 - **Depends on:** Phase 6 price versions; S10.
 - **Deliverables:** as v2.0; Electron shell and hardware bridge; `docs/hardware-matrix.md`.
 - **Acceptance criteria:** as v2.0; Electron security checklist (doc 08 §2) passes.
+- **Plan:** doc 22 (accepted 6 Dec 2026): S10 check first, labels and stale labels, receipt layout, Windows desktop app, hardware bridge, hardware matrix from the owner's test session. 7.0 done: S10 check (docs/spikes/S10-printing.md); ADR-053 and ADR-054 accepted; in-store barcodes corrected to GS1 040–049. 7.1 done: labels backend (templates, PDF print jobs, in-store barcodes, out-of-date labels). 7.2 done: Labels page, out-of-date prompt after price changes, template form. 7.3 done: receipts on 58/80 mm paper per till, reprints marked as copies. 7.4 done: Windows desktop app shell (app://, encrypted sign-in, local server trusted by pinned fingerprint, security test, unsigned test installer). 7.5 done: hardware bridge (silent or network ESC/POS receipts, cash drawer with recorded openings and a no-sale permission, reprint on printer problems, receipt, drawer and label test pages). 7.6 guide written (doc 23, hardware session); waiting on the owner's session. 7.7 done: isolation and escalation for the new endpoints, data export 1.5, demo script sections 8t–8v rehearsed on reset data, exit review (criterion 7 open until the hardware session).
 
 ## Phase 8 — Dedicated Multi-Instance Hosting and Control Centre
 
 - **Depends on:** Phase 1 deploy artefacts (can start in parallel with Phases 5–7); S8, S12, S13.
 - **Deliverables / acceptance:** as v2.0, detailed in doc 07 §4, §7, §9.
+- **Plan:** doc 24 (accepted 8 Dec 2026). It starts with an 8.0 check step covering S5, S12, S13, desktop updates and signing. Then it adds:
+  - a production image and per-customer compose bundle (Caddy, PostgreSQL 18);
+  - migration and runtime database roles, with row-level security;
+  - the control centre (staff only, sign-in codes required);
+  - signed offline licences (sales never stop on expiry);
+  - provisioning;
+  - off-server backups with restore drills;
+  - customer moves;
+  - desktop auto-update;
+  - the S8 density measurement on a staging VPS you rent.
+- **Progress:** 8.0 done (S5 row-level security workable; S12 pgBackRest with WAL-G fallback; S13 signed licences; ADRs 055–059 and the ADR-039 amendment accepted 8 Dec 2026). 8.1 done:
+  - production settings that refuse unsafe starts and pass `check --deploy`;
+  - `requirements.lock` with checksums;
+  - the backend image;
+  - per-customer and per-VPS templates, with Caddy validated;
+  - a CI job that builds and starts the image on push.
+
+  8.2 done:
+  - row-level security on every tenant table, with nothing visible when no business is in scope;
+  - the business in scope cached on each database connection;
+  - cross-business paths run in an explicit platform scope;
+  - runtime role grants;
+  - 1,002 tests pass on PostgreSQL with the policies forced.
+
+  8.3 done:
+  - the control centre (`control-centre/`), a separate project that imports nothing from the POS;
+  - staff sign-in that always needs a password and an authenticator code;
+  - customers, installations, the VPS inventory and support notes;
+  - a hash-chained, append-only staff log;
+  - sealed secrets with a key outside the database;
+  - 70 tests pass on SQLite and PostgreSQL.
+
+  8.4 done:
+  - signed offline licences: the control centre signs them, and the app checks them with no internet;
+  - after expiry, 30 days' grace; then only adding staff, branches and tills pauses, and selling never stops;
+  - a clock set back can't extend a licence;
+  - a daily check-in sends health only and brings the licence back;
+  - local servers can be set up with `--licence`;
+  - a notice for owners and managers;
+  - licences stay off until the app ships the control centre's key (step 8.5).
+
+  8.5 dry-run part done (the real run waits for the staging VPS):
+  - the control centre prints a provisioning spec (secrets from the vault, the first licence), piped over SSH to `deploy/provision.py` on the VPS;
+  - `provision.py apply` sets up one dedicated customer (files, network, database with two roles, migrate, business, Caddy, HTTPS check, daily check-in); `remove` takes it away; `--dry-run` does nothing and prints no secret;
+  - removal needs two staff members, after the 90-day hold, each with a new code;
+  - the owner's first password is kept sealed and passed on by staff (no invitation emails yet).
 
 ## Phase 9 — Data Migration and Upgrade Journeys
 
@@ -117,7 +166,7 @@ As v2.0, except GRA E-VAT assessment begins in S11 before Phase 3; Phase 11 comp
 | S7 | LAN multi-till server packaging | 4 | ADR-037, install runbook |
 | S8 | VPS density benchmark | 8 | Density table |
 | S9 | Paystack & Hubtel current capabilities, fees, onboarding (official sources) | 6 | Provider decision record |
-| S10 | Thermal printing & barcode libraries | 7 | Hardware matrix |
+| S10 | Thermal printing & barcode libraries | 7 | Hardware matrix (done 6 Dec 2026: report, ADR-053, ADR-054) |
 | S11 | GRA E-VAT requirements and integration model (with professional advice) | Before Phase 3 launch | Fiscalisation ADR |
 | S12 | Backup tooling, RPO/RTO per plan, restore drill | 8 | Backup ADR, runbook |
 | S13 | Signed offline licence and grace policy | 8 | ADR-040 detail |

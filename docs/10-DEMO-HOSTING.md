@@ -30,6 +30,7 @@ The demo business ("Demo Provisions", on the Business plan, Accra and Kumasi bra
 | `manager@demo.test` | General Manager | Everything except ownership changes |
 | `branch@demo.test` | Branch Manager | Kumasi branch only |
 | `cashier@demo.test` | Cashier | Accra till only; no staff, audit or plan screens |
+| `stock@demo.test` | Stock Clerk | Kumasi branch: receives transfers and counts stock (step 4.6) |
 
 The password is `--password`, or `$DEMO_PASSWORD`, or randomly generated. It is printed once when the data is created and stored only as a hash.
 
@@ -38,11 +39,11 @@ The password is `--password`, or `$DEMO_PASSWORD`, or randomly generated. It is 
 Needs Python 3.12 and Node.js 22.
 
 ```powershell
-cd "D:\POS Backend\frontend"
+cd "D:\POS\frontend"
 npm install
 npm run build
 
-cd "D:\POS Backend\backend"
+cd "D:\POS\backend"
 python -m venv .venv
 .\.venv\Scripts\pip install -r requirements.txt
 .\.venv\Scripts\python demo.py serve --seed
@@ -109,7 +110,7 @@ journalctl -u acpos-demo -f      # JSON request logs
 | `DEMO_PASSWORD` | generated | Password given to the demo accounts by `seed` / `reset` |
 | `DATABASE_URL` | `sqlite:///backend/demo.sqlite3` | Database location. Also how PostgreSQL will be switched on later |
 | `SECRET_KEY` | generated once into `backend/.demo_secret_key` | Signing key. Keep the file private; changing it does not affect sign-ins (tokens are random) |
-| `FRONTEND_DIST` | `frontend/out` | Where the built frontend is |
+| `FRONTEND_DIST` | `frontend/out` | Where the built frontend is. Set but empty: serve the API only (§8) |
 | `PORT` / `DEMO_PORT`, `DEMO_HOST` | `8000`, `127.0.0.1` | Listening address |
 | `LOG_LEVEL` | `INFO` | Log verbosity |
 
@@ -135,3 +136,126 @@ journalctl -u acpos-demo -f      # JSON request logs
 - After deploying a new build, open devices show "A new version of the app is ready"; reloading switches them over.
 - `next build` downloads the web fonts once at build time (the server needs no internet at runtime).
 - Moving to PostgreSQL later needs a `DATABASE_URL` and the PostgreSQL driver, plus the deferred PostgreSQL work (ADR-036 note). Docker packaging can follow.
+
+## 8. PythonAnywhere (API) and Vercel (web app)
+
+A public demo with no server of your own. PythonAnywhere runs the Django API on SQLite, and Vercel serves the built web app. The app calls the API across sites, which the API allows for the app's address only.
+
+```text
+Browser ──HTTPS──► YOURAPP.vercel.app             (the web app: static files only)
+        ──HTTPS──► YOURNAME.pythonanywhere.com    (the API: deploy/pythonanywhere/wsgi.py → demo settings → SQLite)
+```
+
+**What is in the repository for this:**
+- `deploy/pythonanywhere/wsgi.py`: the WSGI file to paste into PythonAnywhere;
+- `deploy/pythonanywhere/acpos-demo.env.example`: its settings;
+- `frontend/vercel.json`: Vercel's build and headers.
+
+**Checked on this PC (8 Dec 2026):**
+- The WSGI file ran as the API on one port and the built app on another.
+- Signing in, reading the account and pulling data all worked across sites.
+- Other sites are refused.
+- The app showed the right message for a wrong password.
+
+**It has not yet been tried on PythonAnywhere or Vercel themselves.** Their screens change, so if a step below doesn't match what you see, follow their help pages for the same thing.
+
+**Before you start:** the code must be on GitHub (or similar), with everything committed. Both services take it from there. For a private repository, PythonAnywhere needs access to clone it; GitHub's help on deploy keys covers this.
+
+### 8.1 PythonAnywhere: the API
+
+In a **Bash console** on PythonAnywhere (replace the repository address with yours):
+
+```bash
+git clone https://github.com/YOU/POS.git ~/POS
+python3.12 -m venv ~/acpos-venv
+~/acpos-venv/bin/pip install -r ~/POS/backend/requirements.txt
+cp ~/POS/deploy/pythonanywhere/acpos-demo.env.example ~/acpos-demo.env
+nano ~/acpos-demo.env          # put in your PythonAnywhere name and your Vercel app's name
+```
+
+Create the database and the demo accounts. The commands read the same settings file:
+
+```bash
+cd ~/POS/backend
+set -a; . ~/acpos-demo.env; set +a
+~/acpos-venv/bin/python demo.py manage migrate
+~/acpos-venv/bin/python demo.py seed --password 'CHOOSE-A-NEW-ONE'
+```
+
+Use a new password that you use nowhere else.
+
+On the **Web** tab:
+1. Add a new web app, choose **Manual configuration** and **Python 3.12**.
+2. Set the **virtualenv** to `/home/YOURNAME/acpos-venv`.
+3. Open the **WSGI configuration file** it links to. Replace everything in it with the contents of `deploy/pythonanywhere/wsgi.py`.
+4. Turn on **Force HTTPS**. Leave `DEMO_BEHIND_HTTPS_PROXY` unset: PythonAnywhere handles HTTPS itself.
+5. **Reload** the web app. Then open `https://YOURNAME.pythonanywhere.com/readyz`: it should say ready. The site's front page shows "Not found", which is expected: the app is on Vercel.
+
+### 8.2 Vercel: the web app
+
+1. Create a new project from the repository. Set the **Root Directory** to `frontend`. `vercel.json` sets the build (`npm run build`, output `out`).
+2. In the project's settings, choose **Node.js 22**.
+3. Add the environment variable **`NEXT_PUBLIC_API_BASE_URL`** = `https://YOURNAME.pythonanywhere.com` (no trailing slash).
+4. Deploy. Your app's address (e.g. `https://YOURAPP.vercel.app`) must match `CORS_ALLOWED_ORIGINS` in `~/acpos-demo.env`. If it differs, correct the file and **Reload** on PythonAnywhere.
+
+The API address is built into the app. If you change it, redeploy on Vercel.
+
+### 8.3 Upkeep
+
+- **Fresh start before showing it:** in a Bash console, load the settings as above, run `~/acpos-venv/bin/python demo.py reset --yes --password '...'`, then **Reload** the web app.
+- **Updating:**
+  - On PythonAnywhere: `git pull`, `pip install -r requirements.txt`, then `demo.py manage migrate`, then **Reload**.
+  - On Vercel: it rebuilds on every push.
+- **Logs:** the error and server logs are linked from the Web tab.
+
+### 8.4 Limits on these services
+
+- **Free PythonAnywhere accounts can reach only some outside sites.** The demo uses the pretend payment provider (`PAYMENTS_FAKE_PROVIDER=1`), so Paystack is not needed. Free web apps also have to be renewed from time to time. Check PythonAnywhere's current terms for both.
+- SQLite on PythonAnywhere is fine for a handful of testers. Don't load-test it.
+- Both sites are HTTPS, so the app keeps working offline and syncs when the connection returns (§7).
+- With sign-up closed (`DEMO_SIGNUP_OPEN=0`), the sign-in page tells new visitors to ask the owner for an account. The words are written for a shop's own server.
+- Everything in §5 still applies: fictional data only, a password used nowhere else, no backups.
+
+## 9. PythonAnywhere only (API and web app on one site)
+
+This is simpler than §8: one address, and no cross-site settings. The same WSGI file serves the API and the built web app, the way `demo.py serve` does on a PC. PythonAnywhere may not have a recent enough Node.js, so the web app is built on your PC and uploaded. It is about 4 MB.
+
+Neither this nor §8 has been tried on PythonAnywhere itself yet. This one uses the same settings as the local demo.
+
+**On your PC.** Build the app without `NEXT_PUBLIC_API_BASE_URL`, so it talks to the site it is loaded from. Then zip it:
+
+```powershell
+cd D:\POS\frontend; npm run build
+```
+
+```powershell
+Compress-Archive -Path D:\POS\frontend\out\* -DestinationPath D:\POS\frontend\out.zip -Force
+```
+
+**On PythonAnywhere:**
+1. In a Bash console, clone the repository, make the virtualenv, install the packages and copy the settings file, as in §8.1.
+2. Edit `~/acpos-demo.env`. **This is what differs from §8:**
+   - `ALLOWED_HOSTS=YOURNAME.pythonanywhere.com`;
+   - **delete** the `CORS_ALLOWED_ORIGINS` line (there is no second site);
+   - `FRONTEND_DIST=/home/YOURNAME/POS/frontend/out`.
+3. Upload `out.zip` to `/home/YOURNAME/POS/frontend/` from the **Files** tab, then unpack it:
+
+   ```bash
+   cd ~/POS/frontend && unzip -o out.zip -d out && rm out.zip
+   ```
+
+4. Create the database and the demo accounts, as in §8.1 (`migrate`, then `seed --password '...'`). Use a new password that you use nowhere else.
+5. On the **Web** tab, do the same as §8.1:
+   - add a new web app with **Manual configuration** and **Python 3.12**;
+   - set the virtualenv;
+   - paste `deploy/pythonanywhere/wsgi.py` into the WSGI configuration file;
+   - turn on **Force HTTPS**;
+   - **Reload**.
+6. Open `https://YOURNAME.pythonanywhere.com`: you should see the sign-in page.
+
+**Updating:**
+- **New web app:** rebuild on your PC, then zip, upload and unzip again.
+- **New backend code:** `git pull`, then `pip install -r requirements.txt` and `demo.py manage migrate`.
+- **Either way:** **Reload** on the Web tab afterwards.
+
+Fresh start, logs and limits are as in §8.3 and §8.4.

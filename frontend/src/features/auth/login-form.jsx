@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,13 @@ import { errorMessage } from "@/lib/errors";
 import { auth } from "@/services/api/auth";
 
 import { AuthShell } from "./auth-shell";
+import { pausedMessage } from "./sign-in-logic";
+import { codeProblem } from "./two-step-logic";
+
+/** Where to go once signed in: set up two-step first if the business requires it. */
+function afterSignIn(data) {
+  return data?.two_step_setup_required ? "/two-step-setup/" : "/checkout/";
+}
 
 export function LoginForm() {
   const router = useRouter();
@@ -18,6 +25,18 @@ export function LoginForm() {
   const [busy, setBusy] = useState(false);
   // Set when the account belongs to several businesses (error code organisation_required).
   const [organisations, setOrganisations] = useState(null);
+  // False on a shop's local server: nobody may create a business there.
+  const [signupOpen, setSignupOpen] = useState(true);
+  // Step 5.5: the password was right and the account has two-step sign-in.
+  const [challenge, setChallenge] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    auth.signupOpen().then((open) => live && setSignupOpen(open));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   async function onSubmit(event) {
     event.preventDefault();
@@ -25,31 +44,53 @@ export function LoginForm() {
     setBusy(true);
     setError("");
     try {
-      await auth.login({
+      const data = await auth.login({
         identifier: form.get("identifier"),
         password: form.get("password"),
         organisationId: form.get("organisationId"),
       });
-      router.replace("/checkout/");
+      if (data.twoStep) {
+        setChallenge(data.twoStep.challenge);
+        setBusy(false);
+        return;
+      }
+      router.replace(afterSignIn(data));
     } catch (err) {
       if (err.code === "organisation_required") {
         setOrganisations(err.body?.organisations || []);
       }
-      setError(errorMessage(err));
+      setError(err.code === "account_paused" ? pausedMessage(err.body?.paused_until) : errorMessage(err));
       setBusy(false);
     }
+  }
+
+  if (challenge) {
+    return (
+      <CodeStep
+        challenge={challenge}
+        onSignedIn={(data) => router.replace(afterSignIn(data))}
+        onStartAgain={(message) => {
+          setChallenge(null);
+          setError(message);
+        }}
+      />
+    );
   }
 
   return (
     <AuthShell
       title="Sign in"
       footer={
-        <span>
-          New here?{" "}
-          <Link href="/signup/" className="font-medium underline underline-offset-4">
-            Create a business
-          </Link>
-        </span>
+        signupOpen ? (
+          <span>
+            New here?{" "}
+            <Link href="/signup/" className="font-medium underline underline-offset-4">
+              Create a business
+            </Link>
+          </span>
+        ) : (
+          <span>This is your shop&apos;s own server. Ask the owner for an account.</span>
+        )
       }
     >
       <form onSubmit={onSubmit} className="grid gap-4">
@@ -68,7 +109,7 @@ export function LoginForm() {
               id="organisationId"
               name="organisationId"
               required
-              className="h-9 rounded-md border bg-transparent px-3 text-sm"
+              className="h-10 rounded-lg border bg-card pl-3 text-sm shadow-xs"
             >
               {organisations.map((org) => (
                 <option key={org.id} value={org.id}>
@@ -81,6 +122,60 @@ export function LoginForm() {
         <FormError>{error}</FormError>
         <Button type="submit" disabled={busy} className="w-full">
           {busy ? "Signing in…" : "Sign in"}
+        </Button>
+      </form>
+    </AuthShell>
+  );
+}
+
+/** The second step: the code from the authenticator app, or a recovery code. */
+function CodeStep({ challenge, onSignedIn, onStartAgain }) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(event) {
+    event.preventDefault();
+    const problem = codeProblem(code);
+    if (problem) return setError(problem);
+    setBusy(true);
+    setError("");
+    try {
+      onSignedIn(await auth.loginTwoStep({ challenge, code }));
+    } catch (err) {
+      if (err.code === "challenge_expired") return onStartAgain(errorMessage(err));
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthShell
+      title="Two-step sign-in"
+      footer={
+        <button type="button" className="underline underline-offset-4" onClick={() => onStartAgain("")}>
+          Back to the password
+        </button>
+      }
+    >
+      <form onSubmit={onSubmit} className="grid gap-4">
+        <p className="text-sm text-muted-foreground">
+          Open the authenticator app on your phone and type the 6-digit code it shows for Alfa Calix POS.
+        </p>
+        <FormField
+          id="two-step-code"
+          label="Code"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          inputMode="text"
+          autoComplete="one-time-code"
+          autoFocus
+          required
+          hint="Lost your phone? Type one of your recovery codes instead."
+        />
+        <FormError>{error}</FormError>
+        <Button type="submit" disabled={busy} className="w-full">
+          {busy ? "Checking…" : "Sign in"}
         </Button>
       </form>
     </AuthShell>

@@ -64,7 +64,7 @@ export async function seedStock(repo, item = MILO, onHand = "10.000") {
  * repeats with "duplicate". `decide(event)` returns "accept", "conflict", or
  * {reject: code}; `fail` makes the next request throw an ApiError instead.
  */
-export function fakeServer({ decide = () => "accept" } = {}) {
+export function fakeServer({ decide = () => "accept", extras = () => ({}) } = {}) {
   const seen = new Map();
   const server = {
     requests: [],
@@ -92,6 +92,7 @@ export function fakeServer({ decide = () => "accept" } = {}) {
             ...(sale ? { sale_id: sale.id, server_total: sale.totals.total } : {}),
             ...(payment ? { payment_id: payment.id } : {}),
             ...(expense ? { expense_id: expense.id } : {}),
+            ...extras(event),
           };
           if (customerId && verdict !== "accept" && verdict !== "conflict") {
             // rejected: the customer is unchanged

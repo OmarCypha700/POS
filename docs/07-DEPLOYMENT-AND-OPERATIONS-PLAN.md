@@ -68,8 +68,8 @@ Cloudflare (DNS, TLS edge, WAF/rate limits — optional)
 
 ```text
 /srv/acpos/
-  proxy/                       shared Traefik (or Caddy) — routes by Host header, ACME TLS
-  postgres/                    shared PostgreSQL 16/17 server (one per VPS), not exposed publicly
+  proxy/                       shared Caddy 2 — routes by Host header, automatic HTTPS (ADR-055)
+  postgres/                    shared PostgreSQL 18 server (one per VPS), not exposed publicly (ADR-055)
   monitoring/                  node-exporter, cAdvisor/promtail agent
   backup/                      backup orchestrator (cron + scripts)
   customers/
@@ -117,6 +117,13 @@ Script `deploy/provisioning/provision_customer` (Python CLI, idempotent):
 
 Deprovisioning: final backup → retention hold → stop → drop DB and roles after retention → remove secrets.
 
+**As built in step 8.5 (doc 24 §12):**
+- The script is `deploy/provision.py apply|remove [--dry-run]`.
+- It reads a spec that the control centre prints (`provisioning_spec`, `removal spec`), piped over SSH. The control centre never connects to the VPS.
+- Steps 2–7 and the daily check-in are built. Step 8 (backups and the restore check) comes in 8.6. Step 9 stays a manual step after the HTTPS check.
+- Instead of an owner invitation, a first password is kept sealed in the vault and passed on by staff.
+- Removal needs two staff members, after the hold (`manage.py removal request|confirm|spec|finish`).
+
 ### 4.5 Moving a customer to another VPS
 
 1. Provision target stack (same version) without data; verify health.
@@ -146,14 +153,14 @@ Local installs get: automated nightly PostgreSQL backup to an attached disk + op
 
 | Item | Shared cloud | Dedicated instance | Local server |
 |---|---|---|---|
-| Method | Continuous WAL archiving + daily base backup (pgBackRest or WAL-G — choose in S12) | Nightly `pg_dump -Fc` per customer DB + WAL archiving for the shared PG server | Nightly `pg_dump` to local disk; optional upload |
+| Method | Continuous WAL archiving + weekly full backup (pgBackRest; WAL-G fallback — ADR-056) | Nightly `pg_dump -Fc` per customer DB, encrypted per customer + pgBackRest WAL archiving for the VPS's PG server (ADR-056) | Nightly `pg_dump` to local disk; optional upload |
 | Encryption | At rest in object storage (client-side encryption) | Per-customer key | Per-install key |
 | Off-server copy | Yes (different provider/region) | Yes | Optional, per plan |
 | Retention (proposal, to confirm in S12) | 7 daily, 4 weekly, 6 monthly | Same, plan-dependent | 14 daily on device |
 | Per-tenant restore | From shared DB: restore to scratch instance → export tenant package → import (no overwrite of other tenants) | Restore single DB | Restore single DB |
 | Restore tests | Monthly automated restore + reconciliation of a sample | Monthly sample of customers; every customer at least quarterly | Guided test at install |
 
-RPO/RTO targets per plan to be set in S12 (initial proposal: shared cloud RPO ≤ 15 min, RTO ≤ 4 h; dedicated RPO ≤ 24 h with WAL improving to ≤ 15 min, RTO ≤ 4 h). Backup failures alert immediately.
+RPO/RTO targets per plan to be set from the S12 staging measurements (step 8.6; spikes/S12-backups.md) (initial proposal: shared cloud RPO ≤ 15 min, RTO ≤ 4 h; dedicated RPO ≤ 24 h with WAL improving to ≤ 15 min, RTO ≤ 4 h). Backup failures alert immediately.
 
 ## 8. Monitoring and observability
 
@@ -168,6 +175,11 @@ RPO/RTO targets per plan to be set in S12 (initial proposal: shared cloud RPO �
 Separate Django project (`control-centre/`) with its own PostgreSQL database and its own authentication (staff only, MFA required). Holds: customers, installations, plans and licences, VPS inventory and assignments, version inventory, provisioning/deprovisioning jobs, backup/restore status, migration jobs, health, support notes.
 
 It **does not** hold or query customer transactional data. Installations report heartbeat, version and aggregate health metrics outbound; licence status is pulled by installations and cached (signed). POS transactions never depend on the control centre being online.
+
+Phase 8 details:
+- ADR-058 covers the control centre: staff sign-in with required codes, the allowed heartbeat fields, and the two-person rule for deletion.
+- ADR-057 covers licences: Ed25519, 45 days' validity, 30 days' grace, after which admin changes pause and sales never stop.
+- ADR-059 covers desktop updates from our own feed.
 
 ## 10. Release, migration and rollback
 

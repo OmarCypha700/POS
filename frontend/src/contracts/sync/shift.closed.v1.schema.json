@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alfacalix.example/contracts/sync/shift.closed.v1.schema.json",
+  "title": "shift.closed v1",
+  "description": "A till shift closed with the cash counted (step 4.1). `expected_cash` is what the till showed; the server works it out again from what it has and records the difference (counted - expected), which is audited. Closing a shift twice is rejected.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "idempotency_key",
+    "type",
+    "schema",
+    "device_seq",
+    "device_created_at",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 100
+    },
+    "type": {
+      "const": "shift.closed"
+    },
+    "schema": {
+      "const": 1
+    },
+    "device_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "device_created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "close"
+      ],
+      "properties": {
+        "close": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "shift_id",
+            "currency",
+            "counted_cash",
+            "expected_cash",
+            "closed_by_membership_id"
+          ],
+          "properties": {
+            "shift_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "counted_cash": {
+              "$ref": "#/$defs/money"
+            },
+            "expected_cash": {
+              "$ref": "#/$defs/signedMoney"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "closed_by_membership_id": {
+              "$ref": "#/$defs/uuid"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "positiveDecimal": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,11}(\\.\\d{1,3})?$"
+    },
+    "positiveMoney": {
+      "type": "string",
+      "pattern": "^(?!0+(\\.0+)?$)\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "money": {
+      "type": "string",
+      "pattern": "^\\d{1,14}(\\.\\d{1,4})?$"
+    },
+    "signedMoney": {
+      "type": "string",
+      "pattern": "^-?\\d{1,14}(\\.\\d{1,4})?$"
+    }
+  }
+}

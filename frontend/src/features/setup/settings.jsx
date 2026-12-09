@@ -1,15 +1,25 @@
 "use client";
 
+import { CircleCheck, CircleHelp, CircleX } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { ApprovalPinCard } from "@/features/approvals/approvals";
+import { TillOfflineApprovers } from "@/features/approvals/offline-keys-card";
+import { ApprovalRulesCard } from "@/features/approvals/approval-rules";
+import { TwoStepCard, TwoStepRequirementCard } from "@/features/auth/two-step";
+import { FEATURE_TWO_STEP } from "@/features/auth/two-step-logic";
+import { HardwareCard } from "@/features/hardware/hardware-card";
+import { RolesCard } from "@/features/roles/roles";
+import { MyPasswordCard } from "@/features/staff/staff";
 import { useSync } from "@/features/sync/sync-provider";
 import { errorMessage } from "@/lib/errors";
 
 import { deviceChecks } from "./device-check";
+import { ReceiptPaperCard } from "./receipt-paper-card";
 import { api } from "@/services/api/client";
 import { organisationApi } from "@/services/api/organisation";
 
@@ -30,12 +40,24 @@ export function Settings() {
   return (
     <section className="grid gap-4">
       <div>
-        <h1 className="text-2xl font-semibold">Settings</h1>
+        <h1 className="text-2xl font-semibold sm:text-[1.75rem]">Settings</h1>
         {!online && <p className="text-sm text-muted-foreground">Connect to change business settings.</p>}
       </div>
       {online && permissions.includes("organisations.organisation.edit") && <ReceiptDetails />}
+      {online && permissions.includes("organisations.organisation.edit") && <ShiftSetting />}
+      {online && permissions.includes("approvals.request.approve") && <ApprovalPinCard />}
+      {online && permissions.includes("access_control.role.view") && <RolesCard />}
+      {online && permissions.includes("approvals.request.view") && <ApprovalRulesCard />}
       {online && permissions.includes("subscriptions.subscription.view") && <PlanUsage />}
       {online && permissions.includes("migration.data.export") && <DownloadData />}
+      {online && <MyPasswordCard />}
+      {FEATURE_TWO_STEP && online && <TwoStepCard business={till.context.business_name} />}
+      {FEATURE_TWO_STEP && online && permissions.includes("access_control.two_step.require") && (
+        <TwoStepRequirementCard />
+      )}
+      {till.context.register_id && <ReceiptPaperCard />}
+      {till.context.register_id && <HardwareCard />}
+      {till.context.register_id && <TillOfflineApprovers />}
       <DeviceCheck />
     </section>
   );
@@ -55,7 +77,6 @@ function DeviceCheck() {
   }, [version]);
 
   if (!checks) return null;
-  const mark = { true: "✓", false: "✗", null: "?" };
   return (
     <Card>
       <CardHeader>
@@ -66,8 +87,8 @@ function DeviceCheck() {
         <ul className="grid max-w-lg gap-2 text-sm" data-testid="device-checks">
           {checks.map((c) => (
             <li key={c.id} className="flex gap-2" data-check={c.id} data-ok={String(c.ok)}>
-              <span aria-hidden className={c.ok ? "text-emerald-700 dark:text-emerald-400" : c.ok === false ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}>
-                {mark[String(c.ok)]}
+              <span aria-hidden className={c.ok ? "text-success" : c.ok === false ? "text-warning" : "text-muted-foreground"}>
+                {c.ok ? <CircleCheck className="mt-0.5 size-4" /> : c.ok === false ? <CircleX className="mt-0.5 size-4" /> : <CircleHelp className="mt-0.5 size-4" />}
               </span>
               <span className="grid">
                 <span className="font-medium">
@@ -138,7 +159,7 @@ function DownloadData() {
           </Button>
         </div>
         <FormError>{error}</FormError>
-        {done && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">{done}</p>}
+        {done && <p role="status" className="text-sm text-success">{done}</p>}
       </CardContent>
     </Card>
   );
@@ -219,7 +240,7 @@ function ReceiptDetails() {
             <div className="grid gap-1.5">
               <Label htmlFor="settings-address">Address ({branch.name})</Label>
               <textarea id="settings-address" value={form.address} rows={2} disabled={!canEditBranch}
-                className="rounded-md border bg-transparent px-3 py-2 text-sm"
+                className="rounded-lg border border-input bg-card px-3 py-2 text-sm shadow-xs"
                 placeholder="e.g. Shop 12, Makola Market, Accra" onChange={set("address")} />
             </div>
           )}
@@ -233,7 +254,7 @@ function ReceiptDetails() {
           <FormField id="settings-footer" label="Message at the bottom (optional)" value={form.receipt_footer}
             maxLength={120} placeholder="e.g. Thank you for buying!" autoComplete="off" onChange={set("receipt_footer")} />
           <FormError>{error}</FormError>
-          {done && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">{done}</p>}
+          {done && <p role="status" className="text-sm text-success">{done}</p>}
           <div>
             <Button type="submit" disabled={busy || !form.trading_name.trim()}>{busy ? "Saving…" : "Save"}</Button>
           </div>
@@ -285,18 +306,87 @@ function UsageRow({ item }) {
     <li className="grid gap-1 text-sm">
       <p className="flex justify-between">
         <span>{label}</span>
-        <span className={full ? "font-medium text-amber-700 dark:text-amber-400" : ""}>
+        <span className={full ? "font-medium text-warning" : ""}>
           {unlimited ? `${item.used} (no limit)` : `${item.used} of ${item.limit}`}
         </span>
       </p>
       {!unlimited && (
         <div className="h-1.5 rounded-full bg-muted" role="progressbar" aria-label={label}
           aria-valuemin={0} aria-valuemax={item.limit} aria-valuenow={item.used}>
-          <div className={`h-1.5 rounded-full ${full ? "bg-amber-600" : "bg-primary"}`}
+          <div className={`h-1.5 rounded-full ${full ? "bg-highlight" : "bg-primary"}`}
             style={{ width: `${share * 100}%` }} />
         </div>
       )}
       {full && <p className="text-xs text-muted-foreground">Limit reached.</p>}
     </li>
+  );
+}
+
+/** Till shifts on or off for the whole business (step 4.1, doc 16 D3). */
+function ShiftSetting() {
+  const { reloadTill } = useSync();
+  const [org, setOrg] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    organisationApi.getOrganisation().then(
+      (result) => !cancelled && setOrg(result),
+      (err) => !cancelled && setError(errorMessage(err)),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!org) return error ? <FormError>{error}</FormError> : null;
+  const choice = org.use_shifts === null ? "default" : org.use_shifts ? "on" : "off";
+
+  async function choose(value) {
+    setBusy(true);
+    setError("");
+    try {
+      const use = value === "default" ? null : value === "on";
+      setOrg(await organisationApi.updateOrganisation({ use_shifts: use }));
+      reloadTill();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const options = [
+    ["default", "Your plan's default (on for Business plans, off for Mobile plans)"],
+    ["on", "On: tills ask for the float and close with a count"],
+    ["off", "Off: no shifts"],
+  ];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Till shifts</CardTitle>
+        <CardDescription>
+          With shifts on, each till opens with the cash in the drawer and closes with a count; the app
+          works out the cash expected and records any difference. Selling is never blocked.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <fieldset className="grid gap-2 text-sm" disabled={busy}>
+          <legend className="sr-only">Till shifts</legend>
+          {options.map(([value, label]) => (
+            <label key={value} className="flex items-center gap-2">
+              <input type="radio" name="use-shifts" value={value} checked={choice === value}
+                onChange={() => choose(value)} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+        <p className="mt-2 text-sm text-muted-foreground" data-testid="shifts-state">
+          Shifts are {org.shifts_on ? "on" : "off"}. Other tills pick this up at their next start.
+        </p>
+        <FormError>{error}</FormError>
+      </CardContent>
+    </Card>
   );
 }

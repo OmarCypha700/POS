@@ -19,6 +19,8 @@ const SESSION_FIELDS = [
   "device_id",
   "membership_id",
   "tenant_id",
+  // Step 5.5: this session may only set up two-step sign-in (the business requires it).
+  "two_step_setup_required",
 ];
 
 function pickSession(data) {
@@ -58,8 +60,26 @@ export function createAuthService(api = defaultApi) {
         },
         { auth: false },
       );
+      // Step 5.5: the account has two-step sign-in; nothing is signed in until the code.
+      if (data.two_step_required) return { twoStep: data };
       await store.setSession(pickSession(data));
       return data;
+    },
+
+    /** The code step of signing in: a 6-digit code from the app, or a recovery code. */
+    async loginTwoStep({ challenge, code }) {
+      const data = await api.post("/api/v1/auth/login/two-step", { challenge, code }, { auth: false });
+      await store.setSession(pickSession(data));
+      return data;
+    },
+
+    /** True while this session can only set up two-step sign-in. */
+    needsTwoStepSetup: () => Boolean(store.getSession()?.two_step_setup_required),
+
+    /** Two-step is now set up: the session is an ordinary one (the server agrees). */
+    async twoStepSetUp() {
+      const session = store.getSession();
+      if (session) await store.setSession({ ...session, two_step_setup_required: false });
     },
 
     async logout() {
@@ -67,6 +87,20 @@ export function createAuthService(api = defaultApi) {
         await api.post("/api/v1/auth/logout");
       } finally {
         await store.clearSession();
+      }
+    },
+
+    /**
+     * Whether this server lets anyone create a business. A shop's own local
+     * server never does (doc 17); when the server cannot be reached, assume it
+     * does, as the cloud does.
+     */
+    async signupOpen() {
+      try {
+        const data = await api.request("/api/v1/auth/installation", { auth: false });
+        return data?.signup_open !== false;
+      } catch {
+        return true;
       }
     },
 

@@ -4,7 +4,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 
 import { createCustomer, getCustomer, recordPayment } from "@/offline/customers/customers";
 import { recordExpense } from "@/offline/expenses/expenses";
+import { clearHeld } from "@/offline/sales/held";
 import { recordSale } from "@/offline/sales/record-sale";
+import { pruneOfflineKeys } from "@/offline/approvals/offline-keys";
+import { recordReversal } from "@/offline/sales/reverse-sale";
+import { closeShift, openShift, recordCashMovement, recordDrawerOpening } from "@/offline/shifts/shifts";
 import { createSyncEngine } from "@/offline/sync/engine";
 import { startSyncScheduler } from "@/offline/sync/scheduler";
 import { tenantRepository } from "@/offline/tenant";
@@ -15,6 +19,9 @@ import { sessionStore } from "@/services/api/session-store";
 const SyncContext = createContext(null);
 
 const TILL_CONTEXT_KEY = "till_context";
+// Step 5.7: how often an open app re-reads its rules (approval rules, discount limit,
+// permissions), so a change reaches a till that is never reloaded. Sync now does it at once.
+const TILL_REFRESH_MS = 5 * 60_000;
 
 /** Who and where this device is, cached so the till also starts while offline. */
 async function loadTillContext(repo) {
@@ -28,6 +35,8 @@ async function loadTillContext(repo) {
       branch_code: me.device.branch_code,
       branch_name: me.device.branch_name ?? null,
       branch_address: me.device.branch_address ?? "",
+      // Step 7.3: the till's receipt paper (58 or 80 mm), cached for offline printing.
+      receipt_paper: me.device.receipt_paper ?? "80mm",
       currency: me.organisation.currency,
       timezone: me.organisation.timezone,
       business_name: me.organisation.name,
@@ -35,10 +44,32 @@ async function loadTillContext(repo) {
       business_phone: me.organisation.phone ?? "",
       business_tin: me.organisation.tin ?? "",
       receipt_footer: me.organisation.receipt_footer ?? "",
+      // Step 4.1: ask for a float before the first sale (doc 16 D3). Cached for offline.
+      shifts_on: Boolean(me.organisation.shifts_on),
       user_name: me.user.display_name,
       permissions: me.permissions,
+      // Step 4.3: the largest discount (%) allowed without approval; null = no limit. An
+      // older server that sends no limits gets the safe answer: approval for any discount.
+      // Step 5.2: with the discount rule off, no discount needs approval (the server agrees).
+      discount_limit:
+        me.approval_rules?.["sales.discount"]?.is_active === false
+          ? null
+          : me.limits
+            ? (me.limits.discount_percent ?? null)
+            : "0",
+      // Step 4.4: when a void or refund needs approval (D4), cached for offline. Missing
+      // (older server): the till asks for approval every time.
+      approval_rules: me.approval_rules ?? null,
+      // Step 6.3: whether this till may ask for payments through the provider, and how.
+      payment_gateway: me.payment_gateway ?? null,
+      // Step 8.4: the licence state ({state, plan, valid_until, grace_until}), or null where
+      // licences don't apply. Cached, so the notice also shows offline.
+      licence: me.licence ?? null,
     };
     await repo.setMeta(TILL_CONTEXT_KEY, context);
+    // Step 4.5: forget offline approval keys the server no longer lists for this till
+    // (expired, removed, or the manager changed their PIN). An older server sends none.
+    if (Array.isArray(me.offline_approvers)) await pruneOfflineKeys(repo, me.offline_approvers);
     return { context, me };
   } catch (error) {
     const cached = await repo.getMeta(TILL_CONTEXT_KEY);
@@ -64,6 +95,8 @@ export function SyncProvider({ children, onSignedOut }) {
   const [online, setOnline] = useState(onlineNow);
   const [till, setTill] = useState({ loading: true });
   const [tillVersion, setTillVersion] = useState(0);
+  // Bumped after anything that changes the open shift's figures, so the shift bar refreshes.
+  const [shiftVersion, setShiftVersion] = useState(0);
 
   useEffect(() => {
     if (!repo) return undefined;
@@ -73,13 +106,22 @@ export function SyncProvider({ children, onSignedOut }) {
       (error) => {
         if (cancelled) return;
         if (error.status === 401) onSignedOut?.();
-        else setTill({ loading: false, error });
+        // A failed refresh keeps the rules the till already has.
+        else setTill((prev) => (prev.context ? prev : { loading: false, error }));
       },
     );
     return () => {
       cancelled = true;
     };
   }, [repo, onSignedOut, tillVersion]);
+
+  useEffect(() => {
+    if (!repo) return undefined;
+    const timer = setInterval(() => {
+      if (onlineNow()) setTillVersion((v) => v + 1);
+    }, TILL_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [repo]);
 
   useEffect(() => {
     if (!engine) return undefined;
@@ -111,17 +153,33 @@ export function SyncProvider({ children, onSignedOut }) {
 
   const saved = useCallback(() => {
     scheduler?.nudge();
+    setShiftVersion((v) => v + 1);
     engine.status().then(setStatus, () => {});
   }, [scheduler, engine]);
 
   const sell = useCallback(
-    async (cart, payments, customerId = null) => {
-      const sale = await recordSale({ repo, context: tillContext(), cart, payments, customerId });
+    async (cart, payments, customerId = null, { saleDiscount = null, approvals = [], saleId } = {}) => {
+      const sale = await recordSale({
+        repo, context: tillContext(), cart, payments, customerId, saleDiscount, approvals,
+        ...(saleId ? { saleId } : {}),
+      });
       saved();
       if (!customerId) return sale;
       // For the receipt: what the customer owes now, including this sale.
       const customer = await getCustomer(repo, customerId);
       return { ...sale, customer_owes: customer?.owed ?? null };
+    },
+    [repo, tillContext, saved],
+  );
+
+  /** A void or a return (step 4.4). `sale` comes from returnableSale. */
+  const reverse = useCallback(
+    async (fields) => {
+      const reversal = await recordReversal({ repo, context: tillContext(), ...fields });
+      saved();
+      if (!reversal.customer_id) return reversal;
+      const customer = await getCustomer(repo, reversal.customer_id);
+      return { ...reversal, customer_owes: customer?.owed ?? null };
     },
     [repo, tillContext, saved],
   );
@@ -153,6 +211,45 @@ export function SyncProvider({ children, onSignedOut }) {
     [repo, tillContext, saved],
   );
 
+  const startShift = useCallback(
+    async (openingFloat) => {
+      const shift = await openShift({ repo, context: tillContext(), openingFloat });
+      saved();
+      return shift;
+    },
+    [repo, tillContext, saved],
+  );
+
+  const moveCash = useCallback(
+    async (fields) => {
+      const movement = await recordCashMovement({ repo, context: tillContext(), ...fields });
+      saved();
+      return movement;
+    },
+    [repo, tillContext, saved],
+  );
+
+  /** Record a cash drawer opening, after the desktop app reported the drawer opened (step 7.5). */
+  const drawerOpened = useCallback(
+    async (fields) => {
+      const opening = await recordDrawerOpening({ repo, context: tillContext(), ...fields });
+      saved();
+      return opening;
+    },
+    [repo, tillContext, saved],
+  );
+
+  const endShift = useCallback(
+    async (fields) => {
+      const shift = await closeShift({ repo, context: tillContext(), ...fields });
+      // Held sales do not outlive the shift (D8); the close dialog warned about them.
+      await clearHeld(repo, shift.register_id ?? tillContext().register_id);
+      saved();
+      return shift;
+    },
+    [repo, tillContext, saved],
+  );
+
   const value = useMemo(
     () => ({
       repo,
@@ -161,14 +258,28 @@ export function SyncProvider({ children, onSignedOut }) {
       online,
       till,
       sell,
+      reverse,
       addCustomer,
       takePayment,
       addExpense,
-      syncNow: () => engine?.syncNow().catch(() => {}),
+      startShift,
+      moveCash,
+      endShift,
+      drawerOpened,
+      shiftVersion,
+      /** The Sync now button: retries straight away, without waiting out back-off, and
+       * re-reads the till's rules (step 5.7). */
+      syncNow: () => {
+        setTillVersion((v) => v + 1);
+        return engine?.syncNow({ retryNow: true }).catch(() => {});
+      },
       /** Re-read who/where this device is (e.g. after it was made a till). */
       reloadTill: () => setTillVersion((v) => v + 1),
     }),
-    [repo, engine, status, online, till, sell, addCustomer, takePayment, addExpense],
+    [
+      repo, engine, status, online, till, sell, reverse, addCustomer, takePayment, addExpense,
+      startShift, moveCash, endShift, drawerOpened, shiftVersion,
+    ],
   );
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
 }

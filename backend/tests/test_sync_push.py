@@ -188,10 +188,13 @@ def test_short_payment_is_flagged(biz, till, milo):
 
 
 def test_sale_after_permission_removed_is_kept_and_flagged(biz, milo):
-    cashier = biz.add_staff("cashier", "register", [biz.register_id])
+    copy = biz.client.post(
+        f"/api/v1/roles/{biz.role_id('cashier')}/copy", {"name": "Till cashier"}, format="json"
+    )
+    role_id = copy.json()["id"]
+    cashier = biz.add_staff_with_role(role_id, "register", [biz.register_id])
     till = Till(cashier, biz.register_id)
     event = till.sale([(milo, 1)], created_at=past(60))  # sold while still allowed
-    role_id = biz.role_id("cashier")
     perms = biz.client.get(f"/api/v1/roles/{role_id}").json()["permissions"]
     biz.client.patch(
         f"/api/v1/roles/{role_id}",

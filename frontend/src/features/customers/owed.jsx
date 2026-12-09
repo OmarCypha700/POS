@@ -14,7 +14,7 @@ export function OwedAmount({ owed, currency, compact = false }) {
   const owes = new Big(owed ?? "0").gt(0);
   return (
     <span
-      className={`${compact ? "text-xs" : "text-sm"} ${owes ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}
+      className={`${compact ? "text-xs" : "text-sm"} ${owes ? "font-medium text-warning" : "text-muted-foreground"}`}
     >
       {owedText(owed, currency)}
     </span>

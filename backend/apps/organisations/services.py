@@ -16,6 +16,7 @@ ORGANISATION_FIELDS = [
     "tin",
     "phone",
     "receipt_footer",
+    "use_shifts",
     "vat_registered",
     "currency",
     "locale",
@@ -23,7 +24,7 @@ ORGANISATION_FIELDS = [
     "rounding_rule",
 ]
 BRANCH_FIELDS = ["code", "name", "address", "timezone", "is_active"]
-REGISTER_FIELDS = ["branch_id", "outlet_id", "code", "name", "is_active"]
+REGISTER_FIELDS = ["branch_id", "outlet_id", "code", "name", "is_active", "receipt_paper"]
 
 
 def create_tenant(*, name, deployment_mode):
@@ -43,6 +44,15 @@ def get_tenant(tenant_id):
 
 def primary_organisation():
     return Organisation.objects.order_by("created_at").first()
+
+
+def shifts_on(org=None):
+    """Do tills open and close shifts (step 4.1, doc 16 D3)? The owner's choice, else the
+    plan's default."""
+    org = org or primary_organisation()
+    if org.use_shifts is not None:
+        return org.use_shifts
+    return subscriptions.feature("defaults.shifts_on")
 
 
 @transaction.atomic
@@ -71,6 +81,23 @@ def update_organisation(org, *, actor, **changes):
         actor=actor,
         before=before,
         after=audit.snapshot(org, ORGANISATION_FIELDS),
+    )
+    return org
+
+
+@transaction.atomic
+def set_two_step_for(org, codes, *, actor):
+    """Who must use two-step sign-in (step 5.5). The caller checks the codes exist."""
+    before = {"permissions": list(org.two_step_for or [])}
+    org.two_step_for = sorted(set(codes))
+    org.save(update_fields=["two_step_for", "updated_at"])
+    audit.record(
+        action="two_step.requirement_changed",
+        target_type="organisation",
+        target_id=org.id,
+        actor=actor,
+        before=before,
+        after={"permissions": org.two_step_for},
     )
     return org
 
@@ -134,10 +161,14 @@ def _ensure_unique_register_code(branch, code, exclude_id=None):
 
 
 @transaction.atomic
-def create_register(*, actor, branch, code, name, outlet=None):
+def create_register(
+    *, actor, branch, code, name, outlet=None, receipt_paper=Register.ReceiptPaper.MM80
+):
     subscriptions.check_limit("limits.registers", Register.objects.filter(is_active=True).count())
     _ensure_unique_register_code(branch, code)
-    register = Register.objects.create(branch=branch, outlet=outlet, code=code, name=name)
+    register = Register.objects.create(
+        branch=branch, outlet=outlet, code=code, name=name, receipt_paper=receipt_paper
+    )
     audit.record(
         action="register.created",
         target_type="register",

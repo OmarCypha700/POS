@@ -64,7 +64,7 @@ export function CustomerPicker({ customer, onChange, currency, canCreate }) {
 
   if (customer) {
     return (
-      <div className="grid gap-1 rounded-md border p-2 text-sm" data-testid="sale-customer">
+      <div className="grid gap-1 rounded-xl bg-muted/60 p-2.5 text-sm" data-testid="sale-customer">
         <div className="flex items-center justify-between gap-2">
           <span>
             <span className="text-muted-foreground">Customer </span>
@@ -76,7 +76,7 @@ export function CustomerPicker({ customer, onChange, currency, canCreate }) {
         </div>
         <OwedAmount owed={customer.owed} currency={currency} />
         {duplicates.length > 0 && (
-          <p className="text-xs text-amber-700 dark:text-amber-400">
+          <p className="text-xs text-warning">
             Another customer has this phone number ({duplicates.map((d) => d.name).join(", ")}). Saved
             anyway; a manager will be asked to check.
           </p>
@@ -94,7 +94,7 @@ export function CustomerPicker({ customer, onChange, currency, canCreate }) {
   }
 
   return (
-    <div className="grid gap-2 rounded-md border p-2 text-sm">
+    <div className="grid gap-2 rounded-xl bg-muted/60 p-2.5 text-sm">
       {!adding ? (
         <>
           <Label htmlFor="customer-search">Customer</Label>
@@ -112,11 +112,11 @@ export function CustomerPicker({ customer, onChange, currency, canCreate }) {
                 <button
                   type="button"
                   onClick={() => choose(c)}
-                  className="flex w-full justify-between gap-2 rounded-md border px-2 py-1 text-left hover:bg-accent"
+                  className="flex w-full justify-between gap-2 rounded-lg bg-card px-3 py-2 text-left transition-colors hover:bg-accent"
                 >
                   <span>
                     {c.name}
-                    {c.phone && <span className="text-muted-foreground"> · {c.phone}</span>}
+                    {c.phone && <span className="text-muted-foreground">, {c.phone}</span>}
                   </span>
                   <OwedAmount owed={c.owed} currency={currency} compact />
                 </button>

@@ -9,10 +9,30 @@ function megabytes(bytes) {
 }
 
 /**
- * @param {{ win?: Window, nav?: Navigator }} [env]
+ * Can this browser sign with Ed25519 (spike S6, offline manager approvals, ADR-038)? Makes a
+ * throwaway key in memory and signs one test message; nothing is stored.
+ */
+async function canSignApprovals(subtle) {
+  if (!subtle?.generateKey) return false;
+  try {
+    const key = await subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
+    const message = new TextEncoder().encode("acpos-device-check");
+    const signature = await subtle.sign({ name: "Ed25519" }, key.privateKey, message);
+    return await subtle.verify({ name: "Ed25519" }, key.publicKey, signature, message);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @param {{ win?: Window, nav?: Navigator, subtle?: SubtleCrypto }} [env]
  * @returns {Promise<Array<{ id: string, label: string, ok: boolean|null, detail: string }>>}
  */
-export async function deviceChecks({ win = globalThis.window, nav = globalThis.navigator } = {}) {
+export async function deviceChecks({
+  win = globalThis.window,
+  nav = globalThis.navigator,
+  subtle = win?.crypto?.subtle,
+} = {}) {
   const secure = Boolean(win?.isSecureContext);
   const worker = Boolean(nav?.serviceWorker?.controller);
   let persisted = null;
@@ -28,6 +48,7 @@ export async function deviceChecks({ win = globalThis.window, nav = globalThis.n
     win?.matchMedia?.("(display-mode: standalone)")?.matches || nav?.standalone === true,
   );
   const share = typeof nav?.share === "function";
+  const signing = await canSignApprovals(subtle);
   const used = megabytes(estimate?.usage);
   const quota = megabytes(estimate?.quota);
   return [
@@ -71,6 +92,14 @@ export async function deviceChecks({ win = globalThis.window, nav = globalThis.n
       label: "Share receipts to WhatsApp",
       ok: share,
       detail: share ? "The share sheet is available." : "No share sheet here; receipts are copied instead.",
+    },
+    {
+      id: "signing",
+      label: "Manager approvals without internet",
+      ok: signing,
+      detail: signing
+        ? "This browser can sign approvals offline."
+        : "Not in this browser. A manager will need a connection to approve.",
     },
   ];
 }

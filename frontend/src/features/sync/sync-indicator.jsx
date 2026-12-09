@@ -1,5 +1,6 @@
 "use client";
 
+import { Cloud, CloudOff, RefreshCw } from "lucide-react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -50,40 +51,44 @@ export function SyncIndicator() {
     status.oldestWaitingAt &&
     status.checkedAt - new Date(status.oldestWaitingAt).getTime() > DAY_MS;
 
+  const good = connection === "Online";
+  const allSent = !status.blocked && !status.syncing && !(status.waiting > 0);
   return (
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-sm"
+      className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm sm:gap-x-3"
       data-testid="sync-indicator"
     >
-      <span className="flex items-center gap-1.5 font-medium">
-        <span
-          aria-hidden="true"
-          className={`size-2 rounded-full ${connection === "Online" ? "bg-emerald-500" : "bg-amber-500"}`}
-        />
+      <span
+        className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ${
+          good ? "bg-success/12 text-success" : "bg-highlight/20 text-highlight-foreground dark:text-highlight"
+        }`}
+      >
+        {good ? <Cloud aria-hidden="true" className="size-3.5" /> : <CloudOff aria-hidden="true" className="size-3.5" />}
         {connection}
       </span>
-      <span>{message}</span>
+      <span className={allSent ? "text-muted-foreground" : "font-medium"}>{message}</span>
       {status.needsAttention > 0 && (
-        <Link href="/attention/" className="font-medium text-destructive underline underline-offset-4">
+        <Link
+          href="/attention/"
+          className="inline-flex h-7 items-center gap-1 rounded-full bg-destructive/10 px-2.5 text-xs font-medium text-destructive hover:bg-destructive/15"
+        >
           {status.needsAttention} need{status.needsAttention === 1 ? "s" : ""} attention
         </Link>
       )}
       {status.catalogueSyncedAt && (
-        <span className="text-muted-foreground">Products updated {clock(status.catalogueSyncedAt)}</span>
+        <span className="hidden text-xs text-muted-foreground md:inline">
+          Products updated {clock(status.catalogueSyncedAt)}
+        </span>
       )}
-      <Button
-        size="sm"
-        variant="outline"
-        className="ml-auto"
-        onClick={syncNow}
-        disabled={!online || status.syncing}
-      >
-        Sync now
+      <Button size="sm" variant="ghost" className="ml-auto" onClick={syncNow} disabled={!online || status.syncing}
+        aria-label="Sync now">
+        <RefreshCw aria-hidden="true" className={status.syncing ? "animate-spin" : ""} />
+        <span className="hidden sm:inline">Sync now</span>
       </Button>
       {stale && (
-        <p className="basis-full text-amber-700 dark:text-amber-400">
+        <p className="basis-full rounded-lg bg-highlight/15 px-3 py-2 text-highlight-foreground dark:text-highlight">
           Some sales or payments have not reached the server for over a day. Connect to the internet soon: if
           this device is lost or reset, anything unsent is lost with it.
         </p>

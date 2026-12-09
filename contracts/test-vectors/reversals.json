@@ -1,0 +1,195 @@
+{
+  "description": "Golden cases for voids and returns (step 4.4, doc 16 §4.3, ADR-043). Run by pytest (backend/tests/test_sale_vectors.py, apps/sales/calc.py) and Vitest (frontend/src/domain/reversal.test.js). A returned item is worth round(net_total x (already + quantity) / sold) - round(net_total x already / sold), rounded half-up to the currency's minor units, where net_total is what the line finally cost after discounts and `already` is the quantity of that line returned before. Returning a line bit by bit always adds up to exactly what it cost. A void is a return of every line in full. One return may not name an unknown line, the same line twice, a quantity of 0 or less, or more than the line sold (invalid_return). Returning more than is left across several returns (two offline tills) is priced the same way and flagged by the server, never refused. Refunds: what was paid per method is the amount handed over less change. MoMo, card, bank transfer and credit refunds are each limited to what is left of what was paid that way; cash is limited only by the total left. `over` lists the methods (and `total`) that these refunds take past what was paid; the server records them and flags over_refund.",
+  "return_cases": [
+    {
+      "name": "a whole line is worth what it finally cost",
+      "currency": "GHS",
+      "lines": [{ "quantity": "2", "net_total": "23.75" }],
+      "already": ["0"],
+      "items": [{ "line": 0, "quantity": "2" }],
+      "expected": { "line_amounts": ["23.75"], "refund_total": "23.75" }
+    },
+    {
+      "name": "one of three, first",
+      "currency": "GHS",
+      "lines": [{ "quantity": "3", "net_total": "10.00" }],
+      "already": ["0"],
+      "items": [{ "line": 0, "quantity": "1" }],
+      "expected": { "line_amounts": ["3.33"], "refund_total": "3.33" }
+    },
+    {
+      "name": "one of three, second",
+      "currency": "GHS",
+      "lines": [{ "quantity": "3", "net_total": "10.00" }],
+      "already": ["1"],
+      "items": [{ "line": 0, "quantity": "1" }],
+      "expected": { "line_amounts": ["3.34"], "refund_total": "3.34" }
+    },
+    {
+      "name": "one of three, last: the three add up to 10.00",
+      "currency": "GHS",
+      "lines": [{ "quantity": "3", "net_total": "10.00" }],
+      "already": ["2"],
+      "items": [{ "line": 0, "quantity": "1" }],
+      "expected": { "line_amounts": ["3.33"], "refund_total": "3.33" }
+    },
+    {
+      "name": "several lines, in any order, rounding half up",
+      "currency": "GHS",
+      "lines": [
+        { "quantity": "1", "net_total": "34.10" },
+        { "quantity": "2", "net_total": "9.19" }
+      ],
+      "already": ["0", "0"],
+      "items": [
+        { "line": 1, "quantity": "1" },
+        { "line": 0, "quantity": "1" }
+      ],
+      "expected": { "line_amounts": ["4.60", "34.10"], "refund_total": "38.70" }
+    },
+    {
+      "name": "fractional quantities",
+      "currency": "GHS",
+      "lines": [{ "quantity": "1.5", "net_total": "12.00" }],
+      "already": ["0.5"],
+      "items": [{ "line": 0, "quantity": "0.25" }],
+      "expected": { "line_amounts": ["2.00"], "refund_total": "2.00" }
+    },
+    {
+      "name": "an item that was free is worth nothing",
+      "currency": "GHS",
+      "lines": [{ "quantity": "2", "net_total": "0.00" }],
+      "already": ["0"],
+      "items": [{ "line": 0, "quantity": "1" }],
+      "expected": { "line_amounts": ["0.00"], "refund_total": "0.00" }
+    },
+    {
+      "name": "already returned on another till: priced the same way, flagged by the server",
+      "currency": "GHS",
+      "lines": [{ "quantity": "2", "net_total": "10.00" }],
+      "already": ["2"],
+      "items": [{ "line": 0, "quantity": "1" }],
+      "expected": { "line_amounts": ["5.00"], "refund_total": "5.00" }
+    }
+  ],
+  "return_error_cases": [
+    {
+      "name": "unknown line",
+      "currency": "GHS",
+      "lines": [{ "quantity": "2", "net_total": "10.00" }],
+      "already": ["0"],
+      "items": [{ "line": 1, "quantity": "1" }],
+      "error": "invalid_return"
+    },
+    {
+      "name": "the same line twice",
+      "currency": "GHS",
+      "lines": [{ "quantity": "2", "net_total": "10.00" }],
+      "already": ["0"],
+      "items": [
+        { "line": 0, "quantity": "1" },
+        { "line": 0, "quantity": "1" }
+      ],
+      "error": "invalid_return"
+    },
+    {
+      "name": "nothing returned",
+      "currency": "GHS",
+      "lines": [{ "quantity": "2", "net_total": "10.00" }],
+      "already": ["0"],
+      "items": [{ "line": 0, "quantity": "0" }],
+      "error": "invalid_return"
+    },
+    {
+      "name": "more than the line sold, in one return",
+      "currency": "GHS",
+      "lines": [{ "quantity": "2", "net_total": "10.00" }],
+      "already": ["0"],
+      "items": [{ "line": 0, "quantity": "3" }],
+      "error": "invalid_return"
+    }
+  ],
+  "refund_cases": [
+    {
+      "name": "back the way it was paid",
+      "currency": "GHS",
+      "tenders": [
+        { "method": "cash", "amount": "50.00", "change": "15.00" },
+        { "method": "momo", "amount": "15.00", "change": "0.00" }
+      ],
+      "refunded_before": {},
+      "refunds": [
+        { "method": "cash", "amount": "35.00" },
+        { "method": "momo", "amount": "15.00" }
+      ],
+      "expected": {
+        "paid": { "cash": "35.00", "momo": "15.00", "card": "0.00", "bank_transfer": "0.00", "credit": "0.00" },
+        "remaining": { "cash": "35.00", "momo": "15.00", "card": "0.00", "bank_transfer": "0.00", "credit": "0.00", "total": "50.00" },
+        "over": []
+      }
+    },
+    {
+      "name": "all in cash instead is allowed",
+      "currency": "GHS",
+      "tenders": [
+        { "method": "cash", "amount": "50.00", "change": "15.00" },
+        { "method": "momo", "amount": "15.00", "change": "0.00" }
+      ],
+      "refunded_before": {},
+      "refunds": [{ "method": "cash", "amount": "50.00" }],
+      "expected": {
+        "paid": { "cash": "35.00", "momo": "15.00", "card": "0.00", "bank_transfer": "0.00", "credit": "0.00" },
+        "remaining": { "cash": "35.00", "momo": "15.00", "card": "0.00", "bank_transfer": "0.00", "credit": "0.00", "total": "50.00" },
+        "over": []
+      }
+    },
+    {
+      "name": "more by MoMo than was paid by MoMo",
+      "currency": "GHS",
+      "tenders": [
+        { "method": "cash", "amount": "50.00", "change": "15.00" },
+        { "method": "momo", "amount": "15.00", "change": "0.00" }
+      ],
+      "refunded_before": {},
+      "refunds": [{ "method": "momo", "amount": "20.00" }],
+      "expected": {
+        "paid": { "cash": "35.00", "momo": "15.00", "card": "0.00", "bank_transfer": "0.00", "credit": "0.00" },
+        "remaining": { "cash": "35.00", "momo": "15.00", "card": "0.00", "bank_transfer": "0.00", "credit": "0.00", "total": "50.00" },
+        "over": ["momo"]
+      }
+    },
+    {
+      "name": "more than is left of the total after an earlier refund",
+      "currency": "GHS",
+      "tenders": [
+        { "method": "cash", "amount": "50.00", "change": "15.00" },
+        { "method": "momo", "amount": "15.00", "change": "0.00" }
+      ],
+      "refunded_before": { "cash": "35.00" },
+      "refunds": [
+        { "method": "momo", "amount": "15.00" },
+        { "method": "cash", "amount": "1.00" }
+      ],
+      "expected": {
+        "paid": { "cash": "35.00", "momo": "15.00", "card": "0.00", "bank_transfer": "0.00", "credit": "0.00" },
+        "remaining": { "cash": "0.00", "momo": "15.00", "card": "0.00", "bank_transfer": "0.00", "credit": "0.00", "total": "15.00" },
+        "over": ["total"]
+      }
+    },
+    {
+      "name": "a credit refund reduces the debt, up to what was on credit",
+      "currency": "GHS",
+      "tenders": [
+        { "method": "cash", "amount": "10.00", "change": "0.00" },
+        { "method": "credit", "amount": "40.00", "change": "0.00" }
+      ],
+      "refunded_before": { "credit": "30.00" },
+      "refunds": [{ "method": "credit", "amount": "15.00" }],
+      "expected": {
+        "paid": { "cash": "10.00", "momo": "0.00", "card": "0.00", "bank_transfer": "0.00", "credit": "40.00" },
+        "remaining": { "cash": "10.00", "momo": "0.00", "card": "0.00", "bank_transfer": "0.00", "credit": "10.00", "total": "20.00" },
+        "over": ["credit"]
+      }
+    }
+  ]
+}

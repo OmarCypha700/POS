@@ -1,0 +1,22 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "polish",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "custom: Lagoon & Marigold",
+  "genre": "modern-minimal",
+  "signature": "the till: product tiles and a sale panel that stays put",
+  "waived": [
+   "7b"
+  ],
+  "sections": [
+   "checkout",
+   "today",
+   "reports",
+   "payments"
+  ],
+  "prompt": "/hallmark audit, then run the polish",
+  "date": "2026-12-08"
+ }
+]

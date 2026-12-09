@@ -24,7 +24,8 @@ def _methods(callback, view_class):
     if actions:
         # The router maps every standard method; the view's http_method_names decides
         # which are served (others return 405 before any permission check).
-        return {m: a for m, a in actions.items() if m in names}
+        # DRF adds "head" to this map on the first GET; HEAD is answered as GET anyway.
+        return {m: a for m, a in actions.items() if m in names and m not in ("options", "head")}
     return {m: m for m in names if m not in ("options", "head") and hasattr(view_class, m)}
 
 

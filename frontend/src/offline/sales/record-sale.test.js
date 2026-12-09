@@ -28,7 +28,7 @@ describe("recording a sale offline", () => {
     expect(entry.event.payload.sale.lines[0]).toMatchObject({ quantity: "2", unit_price: "35.00" });
     // v3 (step 3.1) still names the seller, so a later sign-in by someone else does not take
     // the credit (ADR-050).
-    expect(entry.event.schema).toBe(4);
+    expect(entry.event.schema).toBe(6);
     expect(entry.event.payload.sale.tenders).toEqual([
       { id: expect.any(String), method: "cash", amount: "100.00", change: "30.00" },
     ]);
@@ -74,6 +74,25 @@ describe("recording a sale offline", () => {
     ).rejects.toMatchObject({ code });
     expect(await repo.count("sales")).toBe(0);
     expect(await repo.count("outbox")).toBe(0);
+  });
+
+  it("sends a provider-confirmed payment as schema 8, naming the payment (step 6.3)", async () => {
+    const repo = freshRepo();
+    const attempt = "01900000-0000-7000-8000-000000000001";
+    const sale = await recordSale({
+      repo,
+      context: { ...CONTEXT, payment_gateway: { name: "Paystack" } },
+      cart: [{ item: MILO, quantity: "1" }],
+      payments: [
+        { method: "momo", amount: "20", reference: "acp_1", payment_attempt_id: attempt },
+        { method: "cash", amount: "15" },
+      ],
+    });
+    expect(sale.confirmed_by).toBe("Paystack");
+    const [entry] = await repo.query("outbox");
+    expect(entry.event.schema).toBe(8);
+    expect(entry.event.payload.sale.tenders[0]).toMatchObject({ method: "momo", payment_attempt_id: attempt });
+    expect(entry.event.payload.sale.tenders[1].payment_attempt_id).toBeUndefined();
   });
 
   it("numbers sales consecutively", async () => {
@@ -130,5 +149,44 @@ describe("recording a sale offline", () => {
     await expect(
       recordSale({ repo, context: { ...CONTEXT, register_id: null }, cart: [{ item: MILO, quantity: "1" }], tendered: "35" }),
     ).rejects.toMatchObject({ code: "no_register" });
+  });
+
+  it("records discounts on the line and the sale, and names approvals (step 4.3)", async () => {
+    const repo = freshRepo();
+    await seedStock(repo);
+    const approvals = [{ request_id: "0190a0b0-0000-7000-8000-000000000001", action: "sales.discount" }];
+    const sale = await recordSale({
+      repo,
+      context: CONTEXT,
+      cart: [{ item: MILO, quantity: "2", discount: { type: "percent", value: "10" } }],
+      saleDiscount: { type: "amount", value: "3" },
+      approvals,
+      tendered: "60",
+    });
+    // 70.00 - 7.00 (10%) - 3.00 off the sale = 60.00
+    expect(sale).toMatchObject({ total: "60.00", discount_total: "10.00", change: "0.00" });
+    expect(sale.lines[0]).toMatchObject({ line_total: "70.00", line_discount: "7.00", net_total: "60.00" });
+    expect(sale.sale_discount).toEqual({ type: "amount", value: "3", amount: "3.00" });
+
+    const [entry] = await repo.query("outbox");
+    expect(entry.event.schema).toBe(6);
+    expect(entry.event.payload.sale).toMatchObject({
+      totals: { subtotal: "70.00", discount_total: "10.00", total: "60.00" },
+      discount: { type: "amount", value: "3" },
+      approvals,
+    });
+    expect(entry.event.payload.sale.lines[0].discount).toEqual({ type: "percent", value: "10" });
+  });
+
+  it("refuses a discount bigger than the line, saving nothing", async () => {
+    const repo = freshRepo();
+    await seedStock(repo);
+    await expect(
+      recordSale({
+        repo, context: CONTEXT, tendered: "35",
+        cart: [{ item: MILO, quantity: "1", discount: { type: "amount", value: "40" } }],
+      }),
+    ).rejects.toMatchObject({ code: "discount_too_large" });
+    expect(await repo.count("outbox")).toBe(0);
   });
 });

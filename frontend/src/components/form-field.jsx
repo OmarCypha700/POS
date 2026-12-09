@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 export function FormField({ id, label, hint, ...inputProps }) {
   const hintId = hint ? `${id}-hint` : undefined;
   return (
-    <div className="grid gap-1.5">
+    <div className="grid gap-2">
       <Label htmlFor={id}>{label}</Label>
       <Input id={id} name={id} aria-describedby={hintId} {...inputProps} />
       {hint && (
@@ -21,7 +21,7 @@ export function FormField({ id, label, hint, ...inputProps }) {
 export function FormError({ children }) {
   if (!children) return null;
   return (
-    <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+    <p role="alert" className="rounded-lg border border-destructive/25 bg-destructive/8 px-3 py-2 text-sm text-destructive">
       {children}
     </p>
   );

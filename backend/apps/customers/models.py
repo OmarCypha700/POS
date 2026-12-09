@@ -51,6 +51,7 @@ class CustomerLedgerEntry(AppendOnlyModel, TenantOwnedModel):
     class Kind(models.TextChoices):
         CREDIT_SALE = "credit_sale"  # amount > 0: the customer owes more
         PAYMENT = "payment"  # amount < 0: the customer paid
+        REFUND = "refund"  # amount < 0: items returned from a credit sale (step 4.4)
 
     class Verification(models.TextChoices):
         NOT_APPLICABLE = "not_applicable"  # credit sales
@@ -65,6 +66,7 @@ class CustomerLedgerEntry(AppendOnlyModel, TenantOwnedModel):
     currency = models.CharField(max_length=3)
     sale_id = models.UUIDField(null=True, blank=True)
     payment_id = models.UUIDField(null=True, blank=True)  # device-made id of the payment
+    shift_id = models.UUIDField(null=True, blank=True)  # till shift of a payment (step 4.1)
     receipt_no = models.CharField(max_length=60, blank=True)
     method = models.CharField(max_length=20, blank=True)
     reference = models.CharField(max_length=100, blank=True)

@@ -75,11 +75,26 @@ async function migrateFromLocalStorage(backend) {
   storage.removeItem(LEGACY_KEYS.session);
 }
 
+/**
+ * The desktop app (step 7.4) keeps these in its own store, encrypted with the Windows
+ * account's key (Electron safeStorage), instead of IndexedDB.
+ * @returns {SessionBackend | null}
+ */
+export function desktopBackend(desktop = globalThis.acposDesktop) {
+  const store = desktop?.secureStore;
+  if (!store) return null;
+  return {
+    read: async (key) => (await store.read(key)) ?? undefined,
+    write: (key, value) => store.write(key, value),
+    remove: (key) => store.remove(key),
+  };
+}
+
 /** @param {SessionBackend} [backend] */
 export function createSessionStore(backend) {
   let cache = { loaded: false, installationId: null, session: null };
   let loading = null;
-  const getBackend = () => (backend = backend ?? indexedDbBackend());
+  const getBackend = () => (backend = backend ?? desktopBackend() ?? indexedDbBackend());
 
   function requireLoaded() {
     if (!cache.loaded) throw new Error("sessionStore.load() must finish before use");
