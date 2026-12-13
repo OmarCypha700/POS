@@ -248,9 +248,9 @@ The source stays stopped but intact for 7 days. The export package (format 1.5) 
 | **8.3** | Control centre: project, staff sign-in with required codes, customers, installations, VPS inventory, audit log, secret storage | Here |
 | **8.4** | Licences: signing in the control centre, checking and grace in the app, the local server switched from the installer plan, heartbeat | Here |
 | **8.5** | Provisioning and deprovisioning CLI, with dry-run | Dry-run here (**done**). Two customers on staging |
-| **8.6** | Backups: nightly dumps, WAL archiving, encryption, off-server copy, retention, restore drill, alerts. S12 measurements | Staging and your object storage |
+| **8.6** | Backups: nightly dumps, WAL archiving, encryption, off-server copy, retention, restore drill, alerts. S12 measurements | Built here and tested with stand-ins (**done**, except WAL archiving). Staging and your object storage |
 | **8.7** | Moving a customer, release waves (canary customer first), rollback, runbooks | Staging rehearsal |
-| **8.8** | Desktop auto-update (test and stable feeds), plus signing if you choose it | Feed here. Update on a test PC you install it on |
+| **8.8** | Desktop auto-update (test and stable feeds), plus signing if you choose it | Feed here (**done**). Update on a test PC you install it on |
 | **8.9** | S8 density measurement: load profiles per plan on the staging VPS, internal density table | Staging |
 | **8.10** | Hardening and exit review: a security review of the bundle and control centre, isolation between two customer stacks on one VPS, data export check, demo script section | Here and staging |
 
@@ -474,3 +474,117 @@ manage.py provisioning_spec kumasi-mart --staff ama | ssh vps-a sudo python3 /sr
 - The hashed lock file and server image for the control centre.
 
 Next: the rest of 8.5 on staging (when you have the VPS and domain), or step 8.6 (backups), whose dry-run part can also be built here.
+
+### 8.6 Backups — the buildable part done (9 Dec 2026)
+
+Each customer's nightly backup is made and **sealed inside its own container**, with its own key. The VPS only moves sealed files: it never holds a key, so neither the VPS nor the storage provider can read a backup.
+
+| Piece | What was built |
+|---|---|
+| Sealed format | `apps/migration/sealed.py`: AES-256-GCM in 1 MiB chunks. The key comes from the customer's `BACKUP_KEY` through HKDF, with a new random salt per file. Changing, reordering, dropping or adding a chunk, or cutting the file short, is detected. Opening then fails and leaves nothing half-written |
+| Backup job | `backup_hosted --dir`: the existing dump module (one snapshot for the dump and the business totals, then a read-back check). It seals the dump and its record, and deletes the plain copies. Beside them is a small `.info.json` with the time and sizes only. It runs as the migration role, the table owner, so row-level security hides nothing from it |
+| Restore check | `backup_drill FILE`: opens a sealed backup into an empty scratch database (`<database>_drill`) and compares every business's totals with those recorded at backup time. **It refuses any database whose name doesn't end in `_drill`.** The backup job reaches the scratch database with `ACPOS_RESTORE_CHECK=1`: the same role, no extra password |
+| VPS: `deploy/backup.py` | Standard library only. `run SLUG` runs the job and copies the files to S3-compatible storage with rclone. It keeps **7 daily, 4 weekly and 6 monthly** copies off the server and the newest 2 on the VPS. `drill SLUG` fetches the newest **off-server** copy, makes the scratch database, checks it and drops it again. `drill-due` runs the month's checks: everyone never checked or checked 90+ days ago, and at least the oldest third. So everyone is checked each quarter. `purge SLUG --confirm SLUG` deletes a removed customer's backups. `status` shows the results. `--dry-run` changes nothing. Results go to `backups/<slug>/status/status.json` |
+| Storage | `deploy/backup-storage.env.example`: the bucket and rclone settings, kept at `/srv/acpos/secrets/backup-storage.env` (mode 600). With no storage set up, nothing is backed up and the failure is recorded |
+| Provisioning | Writes `backup.env` (`BACKUP_KEY`, mode 600, read only by the backup job), makes the backup folders and takes **the first backup and its restore check** before the first check-in. Adds a nightly backup line to the customer's cron file and a monthly `drill-due` for the VPS. Removal deletes the customer's backups. The key is generated into the vault with the other secrets |
+| Image | The backend image gains `pg_dump`/`pg_restore` 18 from PostgreSQL's own Debian repository |
+| Check-in | The backend reads the VPS's status file (read-only) and reports the backup's age. Two optional fields, `drill_age_days` and `drill_ok`, are added to `check-in.v1`, so older installations still check in. A failed restore check makes the health `degraded` |
+| Control centre | Stores both new fields. `manage.py attention` lists running installations with no check-in for 26 hours, a backup older than 26 hours, or a restore check that failed or is more than a quarter old. It exits 1 when there is anything, so a scheduler can raise it |
+
+**Tests:**
+- 34 new backend tests:
+  - the sealed format: round trips at chunk edges, and seven kinds of damage, a wrong key and a short key all refused;
+  - **a real backup and restore check on PostgreSQL 18**, including one with totals made to differ;
+  - the check-in report;
+  - `backup.py` with stand-ins for docker, psql and rclone: retention over 20 nights, the quarterly rota, a failed copy, a failed check, no storage, dry run, purge;
+  - the templates, and the scratch-database setting.
+- Control centre: 8 new tests, **132 in all**.
+- **The backend suite passes: 1,073 on SQLite and 1,093 on PostgreSQL 18.** Control centre: 132 on PostgreSQL too. Ruff, the import contracts, migrations and OpenAPI: clean.
+
+**Differences from §5.5 and ADR-056, so far:**
+- **WAL archiving (pgBackRest) isn't built yet.** It needs pgBackRest inside the VPS's PostgreSQL container and real storage to test against. So it is part of the staging run. Until then the recovery point is the nightly dump, up to 24 hours.
+- **Alerts:** there are no emails yet (D8-10). `attention` lists what needs a person, and the app's own check-in health turns `degraded`.
+- The S12 measurements (times at three sizes, point-in-time recovery, the real RTO, the effect on checkout) need staging.
+
+**Still to do on staging:** set up the storage bucket, the first real backup and restore check, pgBackRest, and the S12 measurements, which set RPO and RTO in doc 07 §7.
+
+Next: the update feed in 8.8 can be built here; the rest of Phase 8 waits for the staging VPS.
+
+### 8.8 Desktop updates — the feed and the app's side done (9 Dec 2026)
+
+The installed till now updates itself from our own feed. **Nothing has been installed or updated on a real PC yet**: that is your test (below).
+
+| Piece | What was built |
+|---|---|
+| The till (`electron/src/updates.js`) | Electron's own updater (Squirrel.Windows) reads `<feed>/win32/x64/<channel>/`. It checks 15 seconds after start-up and every 4 hours, downloads in the background, and **never restarts on its own**. On the first run after installing, it waits 10 minutes, because Squirrel still holds its lock. A failed check is tried again at the next one. A download that is ready stays ready |
+| Restarting | The till shows "Update ready (version …): restart when convenient. Finish the open sale first." with a **Restart to update** button. The desktop app asks once more before restarting. If nobody restarts, the new version starts the next time the app is opened. Sales not yet sent stay on the computer either way |
+| The feed address | Fixed when the installer is built: `ACPOS_UPDATE_FEED=https://…/desktop` is written into the app. **HTTPS only**, with no user name, password or query. A wrong address stops the build. A build without it never updates itself (as today's test installer) |
+| Channels | **Each till's own setting, not the build's.** So a release tested on `test` is promoted to `stable` unchanged. Every till follows `stable` unless `%APPDATA%\Alfa Calix POS\updates.json` says `{"channel": "test"}` (your own tills; our staff create the file) |
+| Publishing (`deploy/desktop_feed.py`) | `add BUILD` puts a new build on **test**. It checks each package's size and SHA-1, refuses a version that isn't newer, and keeps a delta package only if it was built against test's newest release. `promote VERSION` copies that tested release, unchanged, to **stable**: the full package and its installer. Packages are copied first and the RELEASES list is replaced last in one step, so a till never sees a list naming a missing package. Also `check` (every listed package present and intact), `list` and `--dry-run`. Standard library only |
+| Serving | `render.platform_files(…, updates_domain=…)` makes a Caddy site serving `/srv/acpos/updates` as plain files: `/desktop/*` only, hidden working files never served, RELEASES and installers never cached. Caddy validates it |
+| Builds | Squirrel builds the small delta package against the test channel's newest release (`remoteReleases`). The first release of all is built with `ACPOS_UPDATE_FIRST_RELEASE=1` |
+
+**Tests:**
+- Desktop app: 18 new tests for the update check, **78 in all**. They cover the feed rules, the till's channel, check timing, the first run, download to ready, restart only when asked, and failures. The security test covers the two new calls from the page.
+- Feed tool: 10 tests, including delta rules, old versions, damaged packages, promotion, dry run, `check` and a strange RELEASES file. 2 more for the Caddy site.
+- Web app: 460 pass and the build works.
+
+**Not done here, and why:**
+- **The real update test needs a PC you install the app on** (doc 24 §9, item 5) and an HTTPS address for the feed (the staging VPS, or any static HTTPS host):
+  1. build version N with the feed set and install it;
+  2. publish N+1 with `desktop_feed.py add`;
+  3. check the till shows "Update ready" and restarts into N+1.
+
+  I won't run the installer on this PC.
+- **Signing is still your decision (D8-9).** Without it, Windows SmartScreen warns when the installer is first run. Updates work unsigned.
+- The desktop app's tests now run in CI (`.github/workflows/desktop.yml`, on Windows, whenever `electron/` changes). The pinning tests' certificates are now kept in git (certificates only; CI refuses a private key in the fixtures).
+
+Next: everything left in Phase 8 waits for the staging VPS, or for your test PC (8.8).
+
+**Accepted on 9 Dec 2026: ADR-060, shared cloud first and installed without Docker, for now.** The steps above change as its table says:
+- 8.1 gains a native layout and `deploy/host.py`;
+- 8.5 isn't needed for shared cloud;
+- 8.6's backups call `manage.py` directly;
+- 8.7 becomes releases and rollback of the one installation;
+- 8.9 measures capacity.
+
+Business POS starts on shared cloud (D60-1). **Docker is planned to return** once the core functions are well tested; the owner considers it essential for robustness, and it gets its own ADR. The Docker bundle stays in the repository and its tests keep running.
+
+Next: the native layout and `host.py` (step 8.1, second part), built here with dry runs.
+
+### 8.1 (second part) The shared cloud without Docker — built here (9 Dec 2026, ADR-060)
+
+`deploy/host.py` sets up and runs the shared cloud directly on Ubuntu. **It has only run here, against stand-ins: the first real run is on the staging server.**
+
+| Piece | What was built |
+|---|---|
+| `host.py bundle` (on this PC) | Packs a release: the backend, the contracts, the deploy scripts and the built web app, with `manifest.json` listing every file's SHA-256 and `backend/VERSION`. Tests, local databases and settings files are left out. A real bundle of this repository: 654 files, 1.3 MB |
+| `host.py setup` (on the server) | Installs PostgreSQL 18 (from PostgreSQL's own packages), Caddy, rclone and Python's venv. It also: <ul><li>makes the service user `acpos` and the folders;</li><li>makes the database and its two roles (the same SQL as step 8.5; PostgreSQL only on the server itself);</li><li>writes the three settings files (mode 600) from the control centre's vault;</li><li>writes the API's systemd service and Caddy's configuration, and validates Caddy;</li><li>schedules the daily check-in, the nightly backup and the monthly restore check.</li></ul>Safe to run again. `--no-packages` skips the installing |
+| `host.py release BUNDLE` | Checks the bundle file by file and refuses links, absolute paths, `..` and anything not in the manifest. Then: <ol><li>unpacks it into `releases/<version>/` and installs its locked packages (checksums required);</li><li>migrates as the migration role;</li><li>switches the `current` link and restarts the API;</li><li>waits for `/readyz`.</li></ol>If a step fails, the running release stays in use, and a re-run skips what was finished. The last three releases are kept |
+| `host.py rollback [--to V]` | Switches back and restarts. It doesn't undo database changes, so **each release's migrations must work with the release before it** |
+| `host.py status`, `host.py manage CMD` | What runs, the releases, and the last backup and restore check. `manage` runs one management command as a job (the check-in uses it) |
+| The API's service | gunicorn on `127.0.0.1:8000` only, as `acpos`. Its sandbox: <ul><li>the system is read-only, with its own `/tmp`;</li><li>it can't open the settings folder or the backups;</li><li>no capabilities, and memory, CPU and process limits.</li></ul>systemd reads `runtime.env` for it. `migrate.env` and `backup.env` are never given to it |
+| Jobs | Migrations, backups, restore checks and the check-in run once each through `systemd-run`, as `acpos`, with only the settings files they need. This replaces Docker's `compose run` |
+| Backups | `backup.py` sees the installation from `host.json` and runs the same sealed backup and restore check as jobs. Everything else from 8.6 is unchanged |
+| Control centre | `manage.py host_spec SLUG --staff YOU` hands `host.py setup` the shared cloud's secrets from the vault (contract `host.v1`). There's no licence and no first owner (businesses sign up). `attention` now expects backups and restore checks from the shared cloud too |
+| The release's version | Read from `backend/VERSION` and reported at check-in (it was always "dev") |
+
+**Tests:**
+- 26 for `host.py`:
+  - jobs and setup: the files, modes, order and that no secret is printed;
+  - wrong specs;
+  - bundles, including changed, dangerous and missing-web-app bundles;
+  - releases: unpacking for real, the order, keeping three, a failed migration, re-runs;
+  - rollback and status.
+- The backup script's tests now run for both the Docker and the Docker-free layout, with 1 more test for the latter.
+- 8 for the rendered service, the Caddy site and gunicorn's address, and Caddy validates the new site.
+- Control centre: 6 more, **138 in all, on SQLite and PostgreSQL**.
+- **Backend: 1,126 pass on SQLite.** Ruff, import contracts and migrations are clean. The PostgreSQL run wasn't repeated: the only backend change is reading the version file.
+
+**Open, for staging:**
+- **D60-2, the server's Python.** `requirements.lock` holds Python 3.12 packages. If Ubuntu 26.04's own Python is another version, either the lock is regenerated for it (after the full test suite passes on it), or Python 3.12 is installed beside it and passed as `--python`.
+- **Caddy's version.** Ubuntu's own Caddy package is used. If it is too old, Caddy's own repository is used instead.
+- **Real runs:** the first setup, a release, a rollback and the restart time (a few seconds of "offline" on the tills, which keep working offline), WAL archiving, and the capacity measurement (8.9).
+- **The firewall** (only SSH, HTTP and HTTPS open) is set by hand: switching it on from a script could lock you out.
+
+Next: the staging server (D8-2). The Docker bundle stays in the repository with its tests, for when Docker returns.

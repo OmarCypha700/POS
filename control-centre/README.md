@@ -115,7 +115,29 @@ python manage.py removal spec 1 --staff kofi | ssh vps-a sudo python3 /srv/acpos
 python manage.py removal finish 1 --staff kofi           # deletes its secrets and token
 ```
 
-`removal cancel ID` and `removal list` are there too. Backups are kept apart from this (step 8.6).
+`removal cancel ID` and `removal list` are there too. `provision.py remove` also deletes the customer's backups.
+
+## The shared cloud's spec (ADR-060)
+
+```
+manage.py host_spec SLUG --staff YOU | ssh SERVER sudo python3 \
+    /root/acpos/deploy/host.py setup --acme-email OPS@EXAMPLE --dry-run -
+```
+
+This is for an installation whose deployment is `shared`. It hands over the secrets from the vault: no licence and no first owner, because businesses sign up. It needs a fresh code, like `provisioning_spec`, and re-running it hands over the same secrets.
+
+## What needs attention (step 8.6)
+
+```
+python manage.py attention
+```
+
+It lists the running installations with:
+- no check-in for 26 hours;
+- a backup older than 26 hours (or none reported);
+- a restore check that failed, or none in the last quarter (dedicated installations).
+
+It exits 1 when there is anything, so a scheduler can raise it. Email alerts come later (D8-10).
 
 ## Running it here
 

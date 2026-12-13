@@ -103,6 +103,8 @@ const IPC = {
   "acpos:store:write": "app",
   "acpos:store:remove": "app",
   "acpos:server:change": "app",
+  // Step 9.4: go to the address a moved business gave (after the person's yes, asked here).
+  "acpos:server:switch": "app",
   // Step 7.5: printers and the cash drawer.
   "acpos:hw:settings": "app",
   "acpos:hw:save": "app",
@@ -110,6 +112,9 @@ const IPC = {
   "acpos:hw:print-page": "app",
   "acpos:hw:print-receipt": "app",
   "acpos:hw:drawer": "app",
+  // Step 8.8: whether an update is ready, and restarting into it (after the person's yes).
+  "acpos:update:status": "app",
+  "acpos:update:restart": "app",
   "acpos:setup:current": "setup",
   "acpos:setup:connect": "setup",
   "acpos:setup:cancel": "setup",

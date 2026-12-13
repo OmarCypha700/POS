@@ -93,7 +93,7 @@ def test_running_it_again_hands_over_the_same_secrets(inst, ops):
     first = spec_for(inst, ops)
     second = spec_for(inst, ops)
     assert first["secrets"] == second["secrets"]
-    assert Secret.objects.filter(installation=inst).count() == 7
+    assert Secret.objects.filter(installation=inst).count() == 8
 
 
 def test_a_replaced_check_in_token_is_replaced_in_the_vault_too(inst, ops):

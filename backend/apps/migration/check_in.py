@@ -10,6 +10,7 @@ import json
 import logging
 import urllib.error
 import urllib.request
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
@@ -32,9 +33,37 @@ class CheckInError(RuntimeError):
     pass
 
 
+def _hours_since(moment):
+    return round(max(0.0, (timezone.now() - moment).total_seconds()) / 3600, 1)
+
+
+def hosted_backup_status():
+    """The VPS's report (deploy/backup.py) for a hosted installation, or None."""
+    path = getattr(settings, "BACKUP_STATUS_FILE", "")
+    if not path:
+        return None
+    try:
+        status = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return status if isinstance(status, dict) else {}
+
+
+def _moment(value):
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else None
+
+
 def backup_age_hours():
-    """Hours since the newest backup in BACKUP_DIR, or None where this installation doesn't
-    keep its own (hosted backups are reported by the VPS, step 8.6)."""
+    """Hours since the newest backup: from the VPS's report where hosted (step 8.6), else
+    from BACKUP_DIR (local servers). None where there is none."""
+    status = hosted_backup_status()
+    if status is not None:
+        moment = _moment(status.get("last_backup_at"))
+        return _hours_since(moment) if moment else None
     folder = getattr(settings, "BACKUP_DIR", "")
     if not folder or not Path(folder).is_dir():
         return None
@@ -44,15 +73,30 @@ def backup_age_hours():
     return round((timezone.now().timestamp() - found[0].stat().st_mtime) / 3600, 1)
 
 
+def drill_fields():
+    """The last restore check, where the VPS reports one."""
+    status = hosted_backup_status() or {}
+    moment = _moment(status.get("last_drill_at"))
+    if moment is None:
+        return {}
+    return {
+        "drill_age_days": round(_hours_since(moment) / 24, 1),
+        "drill_ok": bool(status.get("last_drill_ok")),
+    }
+
+
 def payload():
     """Exactly the fields the check-in contract allows."""
     age = backup_age_hours()
     with platform_scope():
         devices = Device.objects.filter(status=Device.Status.ACTIVE).count()
         businesses = Tenant.objects.count()
+    drill = drill_fields()
+    late = age is not None and age > BACKUP_LATE_HOURS
     return {
+        **drill,
         "version": str(getattr(settings, "APP_VERSION", "dev")),
-        "health": "degraded" if age is not None and age > BACKUP_LATE_HOURS else "ok",
+        "health": "degraded" if late or drill.get("drill_ok") is False else "ok",
         "backup_age_hours": age,
         "licence_state": licence.current().state,
         "devices": devices,

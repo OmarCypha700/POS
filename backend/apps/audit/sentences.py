@@ -293,6 +293,29 @@ ACTIONS = {
         "A sign-in on {target} was used twice, so that sign-in was ended (it may have been copied)",
     ),
     "data.exported": ("security", "{actor} downloaded all the business's data"),
+    # Moving a business (step 9.2)
+    "business.frozen": (
+        "security",
+        "The business was made read-only, to be moved to another server",
+    ),
+    "business.moved": (
+        "security",
+        "The business moved to another server, and its tills are now sent there",
+    ),
+    "business.unfrozen": ("security", "The move was abandoned and the business opened again"),
+    "business.held_applied": (
+        "security",
+        "Sales the tills sent during the move were added",
+    ),
+    "subscription.plan_changed": (
+        "security",
+        "The plan was changed by Alfa Calix at the business's request",
+    ),
+    "business.arrived": (
+        "security",
+        "The business was moved here, and {target} was given a first password",
+    ),
+    "business.first_password_replaced": ("security", "{target} was given a new first password"),
     # Sign-in security (step 5.6)
     "auth.signed_in": ("security", "{actor} signed in"),
     "auth.sign_in_failed": ("security", _wrong_password),

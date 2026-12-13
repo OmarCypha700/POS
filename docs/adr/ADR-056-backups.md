@@ -33,3 +33,16 @@ pgBackRest's maintenance was in doubt in April and May 2026.
 ## Consequences
 - Two backup paths to run. The dumps carry single-customer restore and moves, and pgBackRest carries whole-server recovery.
 - Nothing about RPO or RTO is promised until step 8.6 has measured it.
+
+## Implementation status (step 8.6, 9 Dec 2026)
+- **Nightly dumps:** built as decided.
+  - Each dump is sealed with AES-256-GCM in chunks.
+  - The key comes from the customer's own key through HKDF, with a random salt per file.
+  - Sealing happens inside the customer's container, so the VPS and the storage provider never hold a key.
+- **Retention:** 7, 4 and 6 copies off the server, through rclone to S3-compatible storage, plus 2 on the VPS.
+- **Restore checks:** into a `_drill` scratch database, comparing business totals. They run at provisioning, monthly for at least the oldest third of customers, and for everyone at least once a quarter.
+- **Reports:** results go to the control centre through the check-in.
+- **Differences so far:**
+  - pgBackRest WAL archiving is not built yet: it needs staging.
+  - Alerts are a list (`manage.py attention`) and a `degraded` health, not emails yet (D8-10).
+  - The restore check compares business totals, not row counts per table: the totals are what the dump records.

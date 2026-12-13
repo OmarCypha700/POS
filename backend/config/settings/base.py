@@ -220,6 +220,21 @@ LICENCE_MODE = "off"
 # `installation_token`). Empty: no check-in.
 CONTROL_CENTRE_URL = env("CONTROL_CENTRE_URL", "")
 CONTROL_CENTRE_TOKEN = env("CONTROL_CENTRE_TOKEN", "")
+
+# The release's version (reported at check-in): a release bundle carries backend/VERSION
+# (deploy/host.py, ADR-060); APP_VERSION overrides it; "dev" otherwise.
+try:
+    _VERSION_FILE = (BASE_DIR / "VERSION").read_text(encoding="utf-8").strip()
+except OSError:
+    _VERSION_FILE = ""
+APP_VERSION = env("APP_VERSION", "") or _VERSION_FILE or "dev"
+
+# Hosted backups (step 8.6, ADR-056). BACKUP_KEY seals this installation's backups (only
+# the backup job gets it). BACKUP_STATUS_FILE is the VPS's report of the last backup and
+# restore check, read for the check-in. BACKUP_WORK_DIR holds a restore check's open copy.
+BACKUP_KEY = env("BACKUP_KEY", "")
+BACKUP_STATUS_FILE = env("BACKUP_STATUS_FILE", "")
+BACKUP_WORK_DIR = env("BACKUP_WORK_DIR", "") or None
 SYNC_MIN_CLIENT_SCHEMA = int(env("SYNC_MIN_CLIENT_SCHEMA", "1"))
 SYNC_MAX_BATCH = 200
 SYNC_MAX_PULL = 1000

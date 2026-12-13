@@ -177,6 +177,8 @@ Each endpoint and the permission it needs; who holds it is in §1. `GET /api/v1/
 | DELETE | `/api/v1/members/{pk}/assignments/{assignment_id}` | `access_control.member.edit` |
 | POST | `/api/v1/members/{pk}/password` | `access_control.member.edit` |
 | POST | `/api/v1/members/{pk}/unpause` | `access_control.member.unpause` |
+| GET | `/api/v1/move-report` | `migration.data.export` |
+| GET | `/api/v1/move-report/file` | `migration.data.export` |
 | GET | `/api/v1/organisation` | `organisations.organisation.view` |
 | PATCH | `/api/v1/organisation` | `organisations.organisation.edit` |
 | GET | `/api/v1/payment-accounts` | `payments.account.manage` |

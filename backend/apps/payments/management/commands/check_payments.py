@@ -36,7 +36,10 @@ class Command(BaseCommand):
                 )
             )
         totals, refunds = {}, {}
-        for tenant in Tenant.objects.filter(pk__in=list(tenant_ids)):
+        # A business frozen for a move is read-only; its new server asks about these.
+        for tenant in Tenant.objects.filter(pk__in=list(tenant_ids)).exclude(
+            status=Tenant.Status.WRITE_FROZEN
+        ):
             with tenant_context(tenant.pk):
                 for state, count in services.check_due().items():
                     totals[state] = totals.get(state, 0) + count

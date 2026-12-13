@@ -21,6 +21,8 @@ const SESSION_FIELDS = [
   "tenant_id",
   // Step 5.5: this session may only set up two-step sign-in (the business requires it).
   "two_step_setup_required",
+  // Step 9.2: signed in with a first password; only choosing one's own is allowed.
+  "password_change_required",
 ];
 
 function pickSession(data) {
@@ -80,6 +82,15 @@ export function createAuthService(api = defaultApi) {
     async twoStepSetUp() {
       const session = store.getSession();
       if (session) await store.setSession({ ...session, two_step_setup_required: false });
+    },
+
+    /** True while this session is signed in with a password someone else made. */
+    needsNewPassword: () => Boolean(store.getSession()?.password_change_required),
+
+    /** Their own password is set: the session is an ordinary one (the server agrees). */
+    async passwordChanged() {
+      const session = store.getSession();
+      if (session) await store.setSession({ ...session, password_change_required: false });
     },
 
     async logout() {

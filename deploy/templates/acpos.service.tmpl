@@ -1,0 +1,56 @@
+# The shared cloud's API (ADR-060). Made by deploy/host.py from
+# deploy/templates/acpos.service.tmpl. Do not edit on the server: it is rewritten.
+#
+# Settings come from {{ root }}/config/runtime.env (mode 600), which systemd reads before
+# starting the process; the process itself can't open the config folder. The migration and
+# backup settings are never given to it: they go only to the short jobs host.py starts.
+[Unit]
+Description=Alfa Calix POS API (gunicorn)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=acpos
+Group=acpos
+WorkingDirectory={{ root }}/current/backend
+EnvironmentFile={{ root }}/config/runtime.env
+Environment=DJANGO_SETTINGS_MODULE=config.settings.production
+Environment=GUNICORN_BIND=127.0.0.1:8000
+Environment=GUNICORN_WORKERS={{ workers }}
+Environment=BACKUP_STATUS_FILE={{ root }}/backups/{{ slug }}/status/status.json
+ExecStart={{ root }}/current/venv/bin/gunicorn --config {{ root }}/current/deploy/images/backend/gunicorn.conf.py config.wsgi:application
+Restart=always
+RestartSec=5
+TimeoutStopSec=40
+
+# Limits (as the container had): memory, CPU and processes.
+MemoryMax={{ memory_max }}
+CPUQuota={{ cpu_quota }}
+TasksMax={{ tasks_max }}
+
+# Sandboxing: the process sees the system read-only, its own /tmp, and nothing of the
+# settings, the backups or anyone's home folder.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths={{ root }}/config {{ root }}/backups/{{ slug }}/files
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

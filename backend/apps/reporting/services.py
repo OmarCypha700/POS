@@ -78,6 +78,11 @@ def _usage_counters():
     }
 
 
+def usage_counts():
+    """{limit key: how many the business in context has}, counted as the limits are."""
+    return {key: count() for key, count in _usage_counters().items()}
+
+
 def plan_usage():
     """How much of each plan limit the business uses. Limits come from plan data."""
     sub = subscriptions.current_subscription()

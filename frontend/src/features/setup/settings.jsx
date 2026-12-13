@@ -1,10 +1,11 @@
 "use client";
 
 import { CircleCheck, CircleHelp, CircleX } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { FormError, FormField } from "@/components/form-field";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { ApprovalPinCard } from "@/features/approvals/approvals";
@@ -21,6 +22,7 @@ import { errorMessage } from "@/lib/errors";
 import { deviceChecks } from "./device-check";
 import { ReceiptPaperCard } from "./receipt-paper-card";
 import { api } from "@/services/api/client";
+import { moveReportApi } from "@/services/api/move-report";
 import { organisationApi } from "@/services/api/organisation";
 
 const LIMIT_LABELS = {
@@ -50,6 +52,7 @@ export function Settings() {
       {online && permissions.includes("approvals.request.view") && <ApprovalRulesCard />}
       {online && permissions.includes("subscriptions.subscription.view") && <PlanUsage />}
       {online && permissions.includes("migration.data.export") && <DownloadData />}
+      {online && permissions.includes("migration.data.export") && <MoveReportCard />}
       {online && <MyPasswordCard />}
       {FEATURE_TWO_STEP && online && <TwoStepCard business={till.context.business_name} />}
       {FEATURE_TWO_STEP && online && permissions.includes("access_control.two_step.require") && (
@@ -160,6 +163,38 @@ function DownloadData() {
         </div>
         <FormError>{error}</FormError>
         {done && <p role="status" className="text-sm text-success">{done}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A business that was moved here (or away) has its report (step 9.6). */
+function MoveReportCard() {
+  const [report, setReport] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    moveReportApi.summary().then(
+      (found) => !cancelled && setReport(found.report),
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (!report) return null;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Move report</CardTitle>
+        <CardDescription>
+          What was moved between servers, the totals on both and whether they match.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Link href="/move-report/" className={buttonVariants({ variant: "outline" })}>
+          Open the report
+        </Link>
       </CardContent>
     </Card>
   );

@@ -24,6 +24,9 @@ mobile/ios/App/build/
 .env.*
 !.env.example
 *.pem
+# Except the desktop pinning tests' certificates: public certificates only, no keys
+# (made by make_fixtures.py; CI checks no key is ever added).
+!electron/test/fixtures/*.pem
 *.key
 secrets/
 
@@ -52,3 +55,6 @@ tools/
 backend/.local_secret_key
 backend/.local_tls/
 backend/logs/
+
+# Written by a build with ACPOS_UPDATE_FEED set (step 8.8); never kept in the repository.
+electron/src/update-feed.json

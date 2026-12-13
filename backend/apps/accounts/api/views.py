@@ -45,6 +45,8 @@ class TokenPairSerializer(serializers.Serializer):
     # Step 5.5: true = this session can only set up two-step sign-in, which the business
     # requires of this person.
     two_step_setup_required = serializers.BooleanField(default=False)
+    # Step 9.2: signed in with a first password; only choosing their own is allowed.
+    password_change_required = serializers.BooleanField(default=False)
 
 
 class TwoStepChallengeSerializer(serializers.Serializer):
@@ -154,7 +156,9 @@ class RefreshView(AuthThrottleMixin, APIView):
 
 class LogoutView(APIView):
     required_permissions = {"POST": AUTHENTICATED}
+    allowed_while_frozen = True
     allowed_during_two_step_setup = True
+    allowed_during_password_change = True
 
     @extend_schema(request=None, responses={204: None})
     def post(self, request):
@@ -171,6 +175,8 @@ class MeSerializer(serializers.Serializer):
     permissions = serializers.ListField(child=serializers.CharField())
     limits = serializers.DictField()
     approval_rules = serializers.DictField(required=False)
+    # Step 9.4: the address the business has moved to, or "".
+    moved_to = serializers.CharField(required=False, allow_blank=True)
     # Step 4.5: managers who can approve on this till without internet, and until when.
     offline_approvers = serializers.ListField(child=serializers.DictField(), required=False)
     # Step 6.3: {provider, name, mode, channels, needs_email, till_timeout_seconds}, or null
@@ -197,6 +203,7 @@ class MyPasswordView(AuthThrottleMixin, APIView):
     one stays signed in."""
 
     required_permissions = {"POST": AUTHENTICATED}
+    allowed_during_password_change = True
 
     @extend_schema(request=PasswordChangeSerializer, responses={204: None})
     def post(self, request):
@@ -213,6 +220,7 @@ class MeView(APIView):
 
     required_permissions = {"GET": AUTHENTICATED}
     allowed_during_two_step_setup = True
+    allowed_during_password_change = True
 
     @extend_schema(responses=MeSerializer)
     def get(self, request):
@@ -220,8 +228,9 @@ class MeView(APIView):
         user = membership.user
         org = org_services.primary_organisation()
         device = request.auth.device
-        if request.auth.setup_only:
-            # Only enough to set up two-step sign-in: nothing about the business.
+        if request.auth.setup_only or user.must_change_password:
+            # Only enough to set up two-step sign-in, or to choose a password: nothing about
+            # the business.
             return Response(
                 {
                     "user": _user(user),
@@ -273,6 +282,7 @@ class MeView(APIView):
                 "limits": {"discount_percent": _discount_limit(membership, device)},
                 # Sections from higher modules, e.g. approval_rules (step 4.4).
                 **me_sections(membership, device),
+                "moved_to": org_services.moved_to(membership.tenant_id),
                 "two_step": two_step.status_for(membership, request.auth),
             }
         )

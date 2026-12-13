@@ -109,6 +109,7 @@ Capabilities:
 - Branch support where licensed.
 - Offline-capable desktop and local-server configurations.
 - Dedicated application installation as the standard commercial offering, while allowing multiple customer installations to share a managed VPS where appropriate.
+  - *Amended 9 Dec 2026 (ADR-060, D60-1): at launch, Business POS runs on the shared cloud with strict tenant isolation. A dedicated installation is an option a client can ask for.*
 
 #### D. Enterprise POS
 Target: chains, large supermarkets, malls and complex organisations.
@@ -136,6 +137,8 @@ Capabilities:
 | Dedicated infrastructure | Customer has a dedicated VPS/server or customer-controlled infrastructure | Larger Enterprise customers |
 | Local/offline-only | Software operates on local device or local server without depending on cloud access for normal supported operations | Businesses requiring local-only operation |
 | Hybrid | Local operations continue during outages and synchronise with a cloud environment when connectivity is available | Business and Enterprise customers |
+
+*Amended 9 Dec 2026 (ADR-060, D60-1): at launch, Business POS uses the shared cloud too. The dedicated managed instance becomes an option on request.*
 
 A dedicated installation does not require a dedicated physical VPS in every case. Several isolated customer application instances and databases may be hosted on one adequately sized VPS. This provides logical and application-level separation, but not full physical infrastructure isolation.
 

@@ -3,7 +3,7 @@
 Other modules call limit()/feature()/check_limit() and never hard-code plan values.
 """
 
-from apps.platform_core.errors import EntitlementExceeded
+from apps.platform_core.errors import ConflictError, EntitlementExceeded
 
 from .models import Entitlement, Plan, TenantSubscription
 
@@ -88,6 +88,30 @@ def subscribe(plan_code=DEFAULT_PLAN_CODE):
 
 def current_subscription():
     return TenantSubscription.objects.select_related("plan").get()
+
+
+def set_plan(code):
+    """Put the business in context on `code`, unless a licence decides this installation's
+    plan. Returns the plan it is on. Nothing is deleted when the new plan is smaller: limits
+    are only checked when something is added."""
+    from . import licence
+
+    licensed = licence.current().plan
+    if licensed is not None:
+        if code != licensed:
+            raise ConflictError(
+                f"This installation's licence decides the plan: {licensed}.",
+                code="plan_licensed",
+            )
+        return licensed
+    plan = Plan.objects.filter(code=code).first()
+    if plan is None:
+        raise ConflictError(f"Unknown plan: {code}", code="unknown_plan")
+    subscription = current_subscription()
+    if subscription.plan_id != plan.pk:
+        subscription.plan = plan
+        subscription.save(update_fields=["plan", "updated_at"])
+    return plan.code
 
 
 def plan_in_force():

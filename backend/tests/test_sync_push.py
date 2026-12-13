@@ -223,6 +223,23 @@ def test_sequence_gaps_are_tracked_and_reuse_is_refused(biz, till, milo):
     assert reused["status"] == "rejected" and reused["error_code"] == "device_seq_reused"
 
 
+def test_past_the_missing_list_only_a_number_really_used_is_refused(biz, till, milo):
+    """A till further behind than the list holds (9.7): a late sale is checked against what
+    the server really received, not taken for a repeat because it isn't listed."""
+    newest = till.sale([(milo, 1)], seq=1500)
+    till.push(newest)
+    status = biz.client.get("/api/v1/sync/status").json()
+    assert status["gap_overflow"] is True and 1200 not in status["missing_seqs"]
+
+    late = till.sale([(milo, 1)], seq=1200)  # never seen, though not listed
+    assert till.push_one(late)["status"] == "accepted"
+    assert till.push_one(late)["status"] == "duplicate"
+    for used in (1200, 1500):  # another event under a number that was used
+        reused = till.push_one(till.sale([(milo, 1)], seq=used))
+        assert reused["error_code"] == "device_seq_reused", used
+    assert till.push_one(till.sale([(milo, 1)], seq=1199))["status"] == "accepted"
+
+
 def test_same_sale_id_under_a_new_key_is_refused(biz, till, milo):
     sale_id = str(uuid.uuid4())
     till.push_one(till.sale([(milo, 1)], sale_id=sale_id))

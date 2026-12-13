@@ -179,10 +179,13 @@ def restore(path, folder=None):
         ],
         env,
     )
-    found = _totals()
-    problems = [
+    return safety, compare_totals(_totals(), meta["totals"])
+
+
+def compare_totals(found, recorded):
+    """Problems, one per business whose totals differ from those recorded at backup time."""
+    return [
         f"business {tenant}: totals differ from the backup"
-        for tenant in sorted(set(found) | set(meta["totals"]))
-        if json.loads(json.dumps(found.get(tenant), default=str)) != meta["totals"].get(tenant)
+        for tenant in sorted(set(found) | set(recorded))
+        if json.loads(json.dumps(found.get(tenant), default=str)) != recorded.get(tenant)
     ]
-    return safety, problems

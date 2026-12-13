@@ -363,3 +363,13 @@
     left: auto;
   }
 }
+
+/* Printing a report: dark text on white, whichever theme the screen uses. */
+@media print {
+  .printed-report,
+  .printed-report * {
+    color: var(--print-ink) !important;
+    background: var(--print-paper) !important;
+    box-shadow: none !important;
+  }
+}

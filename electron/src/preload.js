@@ -22,6 +22,7 @@ if (info) {
       remove: (key) => ipcRenderer.invoke("acpos:store:remove", key),
     },
     changeServer: () => ipcRenderer.invoke("acpos:server:change"),
+    switchServer: (address) => ipcRenderer.invoke("acpos:server:switch", address),
     // Step 7.5: printers and the cash drawer. Each answers { ok, problem? }.
     hardware: {
       settings: () => ipcRenderer.invoke("acpos:hw:settings"),
@@ -30,6 +31,11 @@ if (info) {
       printPage: (size) => ipcRenderer.invoke("acpos:hw:print-page", size),
       printReceipt: (doc) => ipcRenderer.invoke("acpos:hw:print-receipt", doc),
       openDrawer: () => ipcRenderer.invoke("acpos:hw:drawer"),
+    },
+    // Step 8.8: { state: off|idle|checking|downloading|ready, version, problem }.
+    updates: {
+      status: () => ipcRenderer.invoke("acpos:update:status"),
+      restart: () => ipcRenderer.invoke("acpos:update:restart"),
     },
     ...(onSetup
       ? {

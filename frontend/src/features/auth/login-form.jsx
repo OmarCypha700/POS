@@ -11,13 +11,10 @@ import { errorMessage } from "@/lib/errors";
 import { auth } from "@/services/api/auth";
 
 import { AuthShell } from "./auth-shell";
-import { pausedMessage } from "./sign-in-logic";
+import { afterSignIn, pausedMessage } from "./sign-in-logic";
 import { codeProblem } from "./two-step-logic";
-
-/** Where to go once signed in: set up two-step first if the business requires it. */
-function afterSignIn(data) {
-  return data?.two_step_setup_required ? "/two-step-setup/" : "/checkout/";
-}
+import { MovedTo } from "@/features/sync/moved-to";
+import { movedNotice } from "@/features/sync/moved-logic";
 
 export function LoginForm() {
   const router = useRouter();
@@ -29,6 +26,8 @@ export function LoginForm() {
   const [signupOpen, setSignupOpen] = useState(true);
   // Step 5.5: the password was right and the account has two-step sign-in.
   const [challenge, setChallenge] = useState(null);
+  // Step 9.4: the business lives elsewhere now (a device this server doesn't know).
+  const [moved, setMoved] = useState(null);
 
   useEffect(() => {
     let live = true;
@@ -43,6 +42,7 @@ export function LoginForm() {
     const form = new FormData(event.currentTarget);
     setBusy(true);
     setError("");
+    setMoved(null);
     try {
       const data = await auth.login({
         identifier: form.get("identifier"),
@@ -56,10 +56,15 @@ export function LoginForm() {
       }
       router.replace(afterSignIn(data));
     } catch (err) {
+      // Step 9.4: the notice below says it, with the way there.
+      const notice = err.code === "business_moved" ? movedNotice({ movedTo: err.body?.moved_to }) : null;
+      setMoved(notice);
       if (err.code === "organisation_required") {
         setOrganisations(err.body?.organisations || []);
       }
-      setError(err.code === "account_paused" ? pausedMessage(err.body?.paused_until) : errorMessage(err));
+      if (!notice) {
+        setError(err.code === "account_paused" ? pausedMessage(err.body?.paused_until) : errorMessage(err));
+      }
       setBusy(false);
     }
   }
@@ -120,6 +125,7 @@ export function LoginForm() {
           </div>
         )}
         <FormError>{error}</FormError>
+        {moved && <MovedTo notice={moved} />}
         <Button type="submit" disabled={busy} className="w-full">
           {busy ? "Signing in…" : "Sign in"}
         </Button>

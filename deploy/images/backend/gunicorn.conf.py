@@ -2,7 +2,8 @@
 
 import os
 
-bind = "0.0.0.0:8000"
+# The container listens on its own network; installed directly (ADR-060), only on 127.0.0.1.
+bind = os.environ.get("GUNICORN_BIND", "0.0.0.0:8000")
 # Sync workers: each request runs in one transaction (ATOMIC_REQUESTS). The count comes from
 # the customer's compose file until the S8 measurements (step 8.9) set it per plan.
 workers = int(os.environ.get("GUNICORN_WORKERS", "3"))

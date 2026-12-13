@@ -21,6 +21,10 @@ APPS = pathlib.Path(__file__).resolve().parent.parent / "apps"
 # Calls whose action code is worked out when it runs, and every code each can give. A new
 # such call fails `test_every_action_code_has_a_sentence` until it is listed here.
 DYNAMIC = {
+    (
+        "migration/arrival.py",
+        "'business.arrived' if first_time else 'business.first_password_replaced'",
+    ): {"business.arrived", "business.first_password_replaced"},
     ("approvals/services.py", "f'approval.{decision}'"): {"approval.approved", "approval.declined"},
     ("approvals/services.py", "'manager_pin.changed' if changed else 'manager_pin.set'"): {
         "manager_pin.changed",

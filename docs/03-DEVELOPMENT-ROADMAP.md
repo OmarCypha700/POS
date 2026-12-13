@@ -138,10 +138,36 @@ Deliverables: docs 00, 03–08, ADRs 033–046. Exit: product owner approves; no
   - removal needs two staff members, after the 90-day hold, each with a new code;
   - the owner's first password is kept sealed and passed on by staff (no invitation emails yet).
 
+  8.6 buildable part done (the real run waits for staging and your storage bucket):
+  - nightly backups sealed in each customer's own container with its own key, copied off the server, kept 7 daily, 4 weekly and 6 monthly;
+  - a restore check that opens a backup into a scratch database and compares the business totals, monthly for a third of customers and quarterly for everyone;
+  - results reported at check-in, and listed in the control centre's `attention` command;
+  - WAL archiving (pgBackRest) is left for staging.
+
+  8.8 feed and app side done (the real update waits for your test PC):
+  - the installed till checks our own HTTPS feed at start-up and every 4 hours, downloads in the background, and shows "Update ready", never restarting on its own;
+  - test and stable channels, chosen per till (stable unless set to test); `deploy/desktop_feed.py` adds builds to test and promotes them unchanged to stable;
+  - signing stays your decision (D8-9).
+
+  ADR-060 accepted (shared cloud first, without Docker for now; Docker returns later). Its server setup was built here:
+  - `deploy/host.py` packs releases, sets up the server, releases, rolls back and reports status;
+  - the API runs as a sandboxed systemd service, and short jobs run through systemd-run;
+  - backups work on that layout too, and the control centre hands over the secrets (`host_spec`);
+  - the first real run is on staging.
+
 ## Phase 9 — Data Migration and Upgrade Journeys
 
 - **Depends on:** Phase 2 package format; Phase 8 provisioning.
 - **Deliverables / acceptance:** as v2.0, detailed in doc 06 §10–12.
+- **Plan:** doc 25 (accepted 9 Dec 2026, with the defaults in its §8): local server → shared cloud and plan changes first; delta export, held sales during the freeze, the "moved" notice on tills, the reconciliation report. Built and rehearsed on this PC; a real-server rehearsal waits for staging.
+- **Progress:** 9.0 done (11 Dec 2026): browser tills can't carry waiting sales to a new address, so sales are held during the move; a 50,000-sale business exports, checks and imports in under 6 minutes and reconciles, so import stays all or nothing; memory use (about 2 GB) is to be reduced in 9.1. ADR-061.
+  9.1 done (11 Dec 2026): delta export (`--since`), totals per branch and day, format 1.6, one PostgreSQL snapshot, and memory down from 2.1 GB to 165 MB for the 50,000-sale business.
+  9.2 done (12 Dec 2026): a delta is applied onto an imported business (safe to run again, ledgers only added); `finish_move` gives the owner a first password they must change, and sets the plan.
+  9.3 done (13 Dec 2026): a frozen business is read-only and holds what tills send; the held events are applied once, at the new server.
+  9.4 done (13 Dec 2026): tills are told the new address; browser tills get a link, the desktop app "Switch server" after a yes. Next: 9.5.
+  9.5 done (13 Dec 2026): move runbook (doc 26), deleting the old copy after 30 days, going back, plan changes. Next: 9.6.
+  9.6 done (13 Dec 2026): the reconciliation report (page and file), recorded explanations.
+  9.7 done (13 Dec 2026): a full move rehearsed with four tills selling, and going back; no sale lost or counted twice. Exit review in doc 25 §12. A real-server rehearsal waits for staging.
 
 ## Phase 10 — Enterprise and Industry Modules
 

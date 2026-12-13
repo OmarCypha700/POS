@@ -12,7 +12,9 @@
     "backup_age_hours": {"type": ["number", "null"], "minimum": 0},
     "licence_state": {"enum": ["valid", "grace", "admin_paused", "missing", "off"]},
     "devices": {"type": "integer", "minimum": 0},
-    "businesses": {"type": "integer", "minimum": 0}
+    "businesses": {"type": "integer", "minimum": 0},
+    "drill_age_days": {"type": "number", "minimum": 0, "description": "Optional (step 8.6): days since a backup was last restored and checked, where the VPS reports it"},
+    "drill_ok": {"type": "boolean", "description": "Optional (step 8.6): whether that restore matched the recorded business totals"}
   },
   "$defs": {
     "reply": {

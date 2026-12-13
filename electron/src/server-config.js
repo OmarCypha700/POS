@@ -40,6 +40,17 @@ function parseAddress(text, mode) {
   return { origin: url.origin };
 }
 
+/**
+ * "Switch server" after a business has moved (step 9.4): the address the old server gave. The
+ * new home is always a cloud address, so no shop certificate is carried over.
+ */
+function switchTarget(address, currentOrigin) {
+  const { origin, problem } = parseAddress(String(address ?? "").slice(0, 300), "cloud");
+  if (problem) return { problem };
+  if (origin === currentOrigin) return { problem: "This till already uses that server." };
+  return { origin };
+}
+
 function configPath(dir) {
   return path.join(dir, "server.json");
 }
@@ -71,4 +82,4 @@ function authorityUrl(origin) {
   return `http://${u.host.replace(/:\d+$/, "")}/connect/shop-ca.crt`;
 }
 
-module.exports = { parseAddress, loadConfig, saveConfig, configPath, authorityUrl };
+module.exports = { parseAddress, switchTarget, loadConfig, saveConfig, configPath, authorityUrl };

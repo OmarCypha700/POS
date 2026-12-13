@@ -21,15 +21,17 @@ from apps.expenses import services as expenses
 from apps.expenses.models import ExpenseCategory
 from apps.inventory.models import StockLevel
 from apps.organisations import selectors as org_selectors
+from apps.organisations import services as organisations
 from apps.organisations.models import Tenant
 from apps.platform_core.errors import ConflictError, DomainError
+from apps.platform_core.ids import uuid7
 from apps.platform_core.models import ChangeCounter
 from apps.platform_core.money import format_money
 from apps.platform_core.policy import check, scope_branch_ids
 from apps.sales import services as sales
 
 from .events import first_error, validator_for
-from .models import ConflictRecord, DeviceSyncState, InboxEvent, SyncBatch
+from .models import ConflictRecord, DeviceSyncState, HeldEvent, InboxEvent, SyncBatch
 
 MAX_MISSING_SEQS = 1000
 
@@ -49,9 +51,10 @@ def device_state(device, *, lock=False):
     return state
 
 
-def _record_seq(state, seq):
-    """Track the device's sequence numbers. Raises DomainError if this number was already
-    used by a different event."""
+def _record_seq(state, inbox):
+    """Track the device's sequence numbers. Raises DomainError if this event's number was
+    already used by a different event."""
+    seq = inbox.device_seq
     missing = set(state.missing_seqs)
     if seq > state.highest_seq:
         gap = range(state.highest_seq + 1, seq)
@@ -62,7 +65,10 @@ def _record_seq(state, seq):
         state.highest_seq = seq
     elif seq in missing:
         missing.discard(seq)
-    else:
+    elif not state.gap_overflow or _seq_received(inbox):
+        # Below the highest and not listed as missing: used. Unless the list overflowed,
+        # when a number that never arrived may not be on it (a move brings old sales in
+        # after newer ones), so the inbox decides.
         raise DomainError(
             f"Sequence number {seq} was already used by another event from this device.",
             code="device_seq_reused",
@@ -71,18 +77,31 @@ def _record_seq(state, seq):
     state.save()
 
 
+def _seq_received(inbox):
+    """Whether another event from this device already came with this one's number."""
+    same = InboxEvent.objects.filter(device=inbox.device_id, device_seq=inbox.device_seq)
+    return same.exclude(pk=inbox.pk).exists()
+
+
 # ---------------------------------------------------------------- push
 
 
+def _refuse_frozen():
+    raise PushRefused(
+        "The business is being moved; your sales are kept on this device and will be sent "
+        "automatically later.",
+        code="tenant_write_frozen",
+        status_code=423,
+    )
+
+
+def _frozen(device):
+    """Is the business frozen for a move? Call inside the transaction that would write, so
+    a freeze cannot slip in between (step 9.3)."""
+    return organisations.status_for_write(device.tenant_id) == Tenant.Status.WRITE_FROZEN
+
+
 def check_can_push(device, client_schema_version):
-    tenant = Tenant.objects.get(pk=device.tenant_id)
-    if tenant.status == Tenant.Status.WRITE_FROZEN:
-        raise PushRefused(
-            "The business is being moved; your sales are kept on this device and will be sent "
-            "automatically later.",
-            code="tenant_write_frozen",
-            status_code=423,
-        )
     if client_schema_version < settings.SYNC_MIN_CLIENT_SCHEMA:
         raise PushRefused(
             "This app version is too old to send sales. Update the app; your sales are kept.",
@@ -92,10 +111,37 @@ def check_can_push(device, client_schema_version):
         )
 
 
-def push(*, device, membership, batch_id, client_schema_version, events, app_version=""):
+def push(
+    *,
+    device,
+    membership,
+    batch_id,
+    client_schema_version,
+    events,
+    app_version="",
+    accepts_held=False,
+):
+    """Apply a till's events. While the business is frozen for a move they are held instead,
+    for a till that says it understands that answer (`accepts_held`); an older one is told
+    to keep them, as before."""
     check_can_push(device, client_schema_version)
     received_at = timezone.now()
+
+    def held():
+        if not accepts_held:
+            _refuse_frozen()
+        results = [
+            _hold(device=device, membership=membership, raw=raw, received_at=received_at)
+            for raw in events
+        ]
+        answer = {"batch_id": str(batch_id), "server_time": received_at, "results": results}
+        # Step 9.4: after the move the old server still holds, and says where to go.
+        moved = organisations.moved_to(device.tenant_id)
+        return {**answer, "moved_to": moved} if moved else answer
+
     with transaction.atomic():
+        if _frozen(device):
+            return held()  # nothing else is written: the business stays as it was
         state = device_state(device, lock=True)
         state.client_schema_version = client_schema_version
         state.last_push_at = received_at
@@ -112,7 +158,12 @@ def push(*, device, membership, batch_id, client_schema_version, events, app_ver
         )
     results = [
         _process_event(
-            device=device, membership=membership, batch=batch, raw=raw, received_at=received_at
+            device=device,
+            membership=membership,
+            batch=batch,
+            raw=raw,
+            received_at=received_at,
+            accepts_held=accepts_held,
         )
         for raw in events
     ]
@@ -120,7 +171,9 @@ def push(*, device, membership, batch_id, client_schema_version, events, app_ver
     for r in results:
         summary[r["status"]] = summary.get(r["status"], 0) + 1
     batch.summary = summary
-    batch.save(update_fields=["summary", "updated_at"])
+    with transaction.atomic():
+        if not _frozen(device):
+            batch.save(update_fields=["summary", "updated_at"])
     return {"batch_id": str(batch_id), "server_time": received_at, "results": results}
 
 
@@ -143,7 +196,57 @@ def _duplicate(existing):
     }
 
 
-def _process_event(*, device, membership, batch, raw, received_at):
+def _refusal(raw):
+    """(why this event can't be taken at all, when the till made it)."""
+    validator = validator_for(raw.get("type"), raw.get("schema"))
+    if validator is None:
+        # Not stored: without a known schema the key may be unusable. Retrying gives the
+        # same answer anyway.
+        return (
+            _rejected(
+                raw,
+                "unknown_event_type",
+                f"Unknown event type/version {raw.get('type')!r} v{raw.get('schema')!r}.",
+            ),
+            None,
+        )
+    problem = first_error(validator, raw)
+    device_created_at = parse_datetime(raw.get("device_created_at") or "")
+    if problem is None and (device_created_at is None or device_created_at.tzinfo is None):
+        problem = "device_created_at: must be an ISO 8601 date-time with a timezone"
+    if problem is not None:
+        return _rejected(raw, "invalid_event", problem), None
+    return None, device_created_at
+
+
+def _hold(*, device, membership, raw, received_at):
+    """Keep one event for after the move. Safe to repeat: the key is kept once."""
+    if not isinstance(raw, dict):
+        return _rejected({}, "invalid_event", "Each event must be a JSON object.")
+    key = raw.get("idempotency_key")
+    if isinstance(key, str) and 8 <= len(key) <= 100:
+        existing = InboxEvent.objects.filter(idempotency_key=key).first()
+        if existing is not None:
+            return _duplicate(existing)
+        if HeldEvent.objects.filter(idempotency_key=key).exists():
+            return {**_base_result(raw), "status": "held"}
+    refused, _ = _refusal(raw)
+    if refused is not None:
+        return refused
+    HeldEvent.objects.get_or_create(
+        idempotency_key=key,
+        defaults={
+            "device": device,
+            "membership": membership,
+            "device_seq": raw["device_seq"],
+            "raw": raw,
+            "received_at": received_at,
+        },
+    )
+    return {**_base_result(raw), "status": "held"}
+
+
+def _process_event(*, device, membership, batch, raw, received_at, accepts_held=False):
     if not isinstance(raw, dict):
         return _rejected({}, "invalid_event", "Each event must be a JSON object.")
     key = raw.get("idempotency_key")
@@ -152,24 +255,16 @@ def _process_event(*, device, membership, batch, raw, received_at):
         if existing is not None:
             return _duplicate(existing)
 
-    validator = validator_for(raw.get("type"), raw.get("schema"))
-    if validator is None:
-        # Not stored: without a known schema the key may be unusable. Retrying gives the
-        # same answer anyway.
-        return _rejected(
-            raw,
-            "unknown_event_type",
-            f"Unknown event type/version {raw.get('type')!r} v{raw.get('schema')!r}.",
-        )
-    problem = first_error(validator, raw)
-    device_created_at = parse_datetime(raw.get("device_created_at") or "")
-    if problem is None and (device_created_at is None or device_created_at.tzinfo is None):
-        problem = "device_created_at: must be an ISO 8601 date-time with a timezone"
-    if problem is not None:
-        return _rejected(raw, "invalid_event", problem)
+    refused, device_created_at = _refusal(raw)
+    if refused is not None:
+        return refused
 
     try:
         with transaction.atomic():
+            if _frozen(device):  # frozen since the batch began
+                if not accepts_held:
+                    _refuse_frozen()
+                return _hold(device=device, membership=membership, raw=raw, received_at=received_at)
             inbox = InboxEvent.objects.create(
                 device=device,
                 membership=membership,
@@ -199,11 +294,58 @@ def _process_event(*, device, membership, batch, raw, received_at):
         raise
 
 
+def apply_held():
+    """Apply what was held during a move, through the ordinary path and in the order it
+    arrived, so each till's events keep their order. The business must be in scope and open.
+    One that is refused becomes something for a manager to look at: the till has already been
+    told the server has it. Safe to run again. Returns ({status: count}, [refused])."""
+    waiting = list(
+        HeldEvent.objects.select_for_update()
+        .filter(applied_at__isnull=True)
+        .order_by("received_at", "device_seq")
+    )
+    counts, rejected, batches = {}, [], {}
+    for held in waiting:
+        device = held.device
+        if device.pk not in batches:
+            batches[device.pk] = SyncBatch.objects.create(
+                device=device,
+                client_batch_id=uuid7(),
+                received_at=timezone.now(),
+                event_count=sum(1 for h in waiting if h.device_id == device.pk),
+            )
+        result = _process_event(
+            device=device,
+            membership=held.membership,
+            batch=batches[device.pk],
+            raw=held.raw,
+            received_at=held.received_at,
+        )
+        held.applied_at, held.outcome = timezone.now(), result["status"]
+        held.save(update_fields=["applied_at", "outcome", "updated_at"])
+        counts[result["status"]] = counts.get(result["status"], 0) + 1
+        if result["status"] == "rejected":
+            refusal = {
+                "event_type": held.raw.get("type"),
+                "idempotency_key": held.idempotency_key,
+                "error_code": result.get("error_code"),
+                "error_detail": result.get("error_detail"),
+            }
+            rejected.append(refusal)
+            ConflictRecord.objects.create(
+                branch_id=_device_branch(device),
+                type="held_event_rejected",
+                severity="high",
+                details=refusal,
+            )
+    return counts, rejected
+
+
 def _apply(inbox, device, membership, raw, device_created_at, received_at):
     base = _base_result(raw)
     try:
         with transaction.atomic():
-            _record_seq(device_state(device, lock=True), raw["device_seq"])
+            _record_seq(device_state(device, lock=True), inbox)
     except DomainError as exc:
         return {**base, "status": "rejected", "error_code": exc.code, "error_detail": str(exc)}
     handler = HANDLERS[raw["type"]]

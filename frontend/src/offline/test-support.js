@@ -86,6 +86,7 @@ export function fakeServer({ decide = () => "accept", extras = () => ({}) } = {}
             return { ...original, status: "duplicate", original_status: original.status };
           }
           const verdict = server.decide(event);
+          if (verdict === "held") return { ...base, status: "held" }; // a business being moved
           const { sale, customer, payment, expense } = event.payload;
           const customerId = sale?.customer_id ?? customer?.id ?? payment?.customer_id;
           const extra = {

@@ -1,0 +1,26 @@
+# The shared cloud (ADR-060). Made by deploy/host.py from deploy/templates/shared.caddy.tmpl.
+# Do not edit on the server: it is rewritten.
+{{ domain }} {
+	import common
+	@api path /api/* /healthz /readyz
+	handle @api {
+		reverse_proxy 127.0.0.1:8000 {
+			health_uri /healthz
+			health_interval 30s
+			# Django accepts only this host name (ALLOWED_HOSTS).
+			health_headers {
+				Host {{ domain }}
+			}
+		}
+	}
+	# The app's files from the release in use (host.py switches the `current` link).
+	handle {
+		root * {{ root }}/current/frontend
+		import static_app
+	}
+	handle_errors 404 {
+		root * {{ root }}/current/frontend
+		rewrite * /404.html
+		file_server
+	}
+}

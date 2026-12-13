@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.organisations import services as org_services
 from apps.platform_core.context import tenant_context
 from apps.platform_core.errors import PROBLEM_CONTENT_TYPE, PermissionDeniedError
 from apps.platform_core.policy import PUBLIC, get_actor, scope_branch_ids, scope_targets
@@ -522,6 +523,10 @@ class PaymentWebhookView(APIView):
         if len(body) > services.MAX_WEBHOOK_BYTES:
             return _problem(413, "payload_too_large", "The event is too large.")
         account = services.find_account_for_webhook(provider, account_id)
+        if org_services.get_tenant(account.tenant_id).status == "write_frozen":
+            # Not stored (step 9.3): the provider sends it again, and the new server asks the
+            # provider about every payment still unfinished.
+            return _problem(503, "tenant_write_frozen", "The business is being moved.")
         with tenant_context(account.tenant_id):
             event = services.receive_webhook(account, body=body, headers=request.headers)
         if not event.signature_valid:

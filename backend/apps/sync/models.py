@@ -66,6 +66,33 @@ class InboxEvent(TenantOwnedModel):
         indexes = [models.Index(fields=["tenant", "device", "device_seq"])]
 
 
+class HeldEvent(TenantOwnedModel):
+    """An event a till sent while the business was frozen for a move (step 9.3): kept as it
+    arrived and not applied. It travels with the business, and is applied once, at the new
+    server (or here, if the move is abandoned)."""
+
+    device = models.ForeignKey("accounts.Device", on_delete=models.PROTECT, related_name="+")
+    membership = models.ForeignKey(
+        "accounts.Membership", on_delete=models.PROTECT, related_name="+"
+    )
+    idempotency_key = models.CharField(max_length=100)
+    device_seq = models.PositiveBigIntegerField()
+    raw = models.JSONField()  # the event exactly as the till sent it
+    received_at = models.DateTimeField()
+    applied_at = models.DateTimeField(null=True, blank=True)
+    outcome = models.CharField(max_length=30, blank=True)  # the status applying it gave
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "idempotency_key"], name="held_unique_idempotency_key"
+            )
+        ]
+
+    def __str__(self):
+        return f"held {self.idempotency_key}"
+
+
 class ConflictRecord(TenantOwnedModel):
     """Something a manager should look at. Created when a sale was accepted but broke a
     business rule (doc 06 §7). Resolution happens through normal actions (e.g. a stock

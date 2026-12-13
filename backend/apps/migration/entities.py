@@ -16,10 +16,13 @@ FORMAT = "acpos-migration"
 # 5.5): who must use two-step sign-in. 1.4 (step 6.8): payments through a provider, refunds,
 # settlements, fee schedules and pricing runs (doc 21 §5.8). 1.5 (step 7.7): label templates,
 # label print jobs, labels marked done, cash drawer openings and each till's receipt paper
-# (doc 22 §5.8). Older packages still import: a
+# (doc 22 §5.8). 1.6 (steps 9.1 and 9.3,
+# not released in between): totals per branch and day, events held during a move, and delta
+# packages (`kind`,
+# `base`). Older packages still import: a
 # field they do not have takes its default (package._instance_kwargs), and a kind of record
 # added later (`since`) is simply empty.
-FORMAT_VERSION = "1.5"
+FORMAT_VERSION = "1.6"
 
 _COMMON = ["id", "created_at", "updated_at", "tenant_id"]
 
@@ -42,6 +45,9 @@ class Entity:
     # Values set on import instead of the exported ones (e.g. an account whose keys stay
     # behind is turned off until the owner enters them again).
     on_import: dict = field(default_factory=dict)
+    # Records of this kind can really be deleted (most are only deactivated), so a delta
+    # carries all of them and applying it removes the ones that are gone (step 9.2).
+    whole: bool = False
 
     @property
     def file(self):
@@ -54,6 +60,11 @@ ENTITIES = [
         "organisations.tenant",
         "organisations.Tenant",
         ["id", "created_at", "updated_at", "name", "status", "deployment_mode"],
+        excluded={
+            "moved_to": "where this server's business went: only the server it left says it",
+            "moved_at": "when it went: kept by the server it left",
+            "held_exported_at": "about this server's copy, not about the business",
+        },
         tenant_path="id",
     ),
     Entity(
@@ -114,6 +125,7 @@ ENTITIES = [
             "is_platform_staff": "platform role, never moved with a business",
             "failed_sign_ins": "sign-in security (step 5.6): starts again on the new system",
             "paused_until": "sign-in security (step 5.6): starts again on the new system",
+            "must_change_password": "about the password on this server, which does not move",
         },
         tenant_path="memberships__tenant_id",
     ),
@@ -156,6 +168,7 @@ ENTITIES = [
             "grants_all",
             "template_permissions_offered",
         ],
+        whole=True,
     ),
     Entity(
         160,
@@ -163,12 +176,14 @@ ENTITIES = [
         "access_control.RolePermission",
         ["id", "role_id", "permission_id", "conditions"],
         tenant_path="role__tenant_id",
+        whole=True,
     ),
     Entity(
         170,
         "access_control.scope_assignment",
         "access_control.ScopeAssignment",
         [*_COMMON, "membership_id", "role_id", "scope_type", "scope_ids"],
+        whole=True,
     ),
     Entity(
         200,
@@ -381,6 +396,7 @@ ENTITIES = [
             "quantity_received",
             "unit_cost",
         ],
+        whole=True,
     ),
     Entity(
         470,
@@ -735,6 +751,7 @@ ENTITIES = [
             "attempt_id",
         ],
         since="1.4",
+        whole=True,
     ),
     Entity(
         648,
@@ -974,6 +991,24 @@ ENTITIES = [
             "last_pull_cursor",
         ],
     ),
+    # Format 1.6 (step 9.3): what tills sent while the business was frozen for the move.
+    Entity(
+        630,
+        "sync.held_event",
+        "sync.HeldEvent",
+        [
+            *_COMMON,
+            "device_id",
+            "membership_id",
+            "idempotency_key",
+            "device_seq",
+            "raw",
+            "received_at",
+            "applied_at",
+            "outcome",
+        ],
+        since="1.6",
+    ),
     Entity(
         700,
         "sales.sale",
@@ -1133,6 +1168,8 @@ ENTITIES = [
 EXCLUDED_MODELS = {
     "accounts.DeviceToken": "secret sign-in tokens: devices sign in again on the new system",
     "audit.AuditChainHead": "rebuilt on import from the last audit event",
+    "migration.Arrival": "about a move onto this installation, not about the business",
+    "migration.MoveReport": "about one move between two installations, kept by each of them",
     "approvals.ManagerPin": "PIN hashes, like passwords, never leave: managers set their PIN again",
     # Step 5.5: two-step sign-in belongs to each person's account and is encrypted with this
     # server's key, so it cannot move; people set it up again on the new system.

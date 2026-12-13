@@ -2,6 +2,8 @@
 
 **Status:** **Accepted** by the product owner on 8 Dec 2026. Proposed in step 8.0. It follows the accepted doc 24 defaults D8-1 to D8-4.
 
+**Amended by ADR-060 (9 Dec 2026):** the launch runs one shared-cloud installation directly on Ubuntu, without Docker, to keep things simple while the core functions are tested. Caddy, PostgreSQL 18, gunicorn and the lock file from this ADR are unchanged. The Docker bundle described here stays in the repository and is **planned to return**: the owner considers containers essential for robustness, and their return gets its own ADR.
+
 ## Problem
 Doc 07 §4 describes per-customer stacks on a shared VPS, but nothing deployable exists yet. Choices left open:
 - the proxy (Traefik or Caddy);

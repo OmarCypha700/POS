@@ -1,6 +1,67 @@
 """Database helpers that must work on SQLite (development) and PostgreSQL (production)."""
 
+from contextlib import contextmanager
+
 from django.db import migrations
+
+# Step 9.5: the one exception. Removing a whole business from an installation (the old copy
+# 30 days after a move) may delete its rows. It takes both: the transaction names that
+# business, and the connection is the tables' owner. The runtime role owns nothing and has
+# no DELETE on these tables at all.
+REMOVING_SETTING = "acpos.removing_tenant"
+_FUNCTION = (
+    "CREATE OR REPLACE FUNCTION acpos_forbid_modification() RETURNS trigger "
+    "LANGUAGE plpgsql AS $$ BEGIN "
+    "IF TG_OP = 'DELETE' AND current_setting('acpos.removing_tenant', true) = OLD.tenant_id::text "
+    "AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'USAGE') "
+    "THEN RETURN OLD; END IF; "
+    "RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END; $$;"
+)
+
+
+def can_remove(connection, tables):
+    """May this connection remove a business's rows from all `tables`? On PostgreSQL only the
+    tables' owner (the migration role) may; SQLite has no roles."""
+    if connection.vendor != "postgresql":
+        return True
+    with connection.cursor() as cursor:
+        for table in tables:
+            cursor.execute(
+                "SELECT pg_has_role(current_user, relowner, 'USAGE') "
+                "FROM pg_class WHERE oid = to_regclass(%s)",
+                [table],
+            )
+            if not cursor.fetchone()[0]:
+                return False
+    return True
+
+
+@contextmanager
+def removing_business(connection, tenant_id, append_only):
+    """Inside a transaction: let the `append_only` tables lose this business's rows, and only
+    for as long as the block runs. A failure rolls the whole transaction back."""
+    if not connection.in_atomic_block:
+        raise RuntimeError("A business is removed inside one transaction.")
+    with connection.cursor() as cursor:
+        if connection.vendor == "postgresql":
+            cursor.execute("SELECT set_config(%s, %s, true)", [REMOVING_SETTING, str(tenant_id)])
+            yield
+            cursor.execute("SELECT set_config(%s, '', true)", [REMOVING_SETTING])
+        else:
+            for table in append_only:
+                cursor.execute(f"DROP TRIGGER IF EXISTS {table}_no_delete")
+            yield
+            for table in append_only:
+                cursor.execute(
+                    f"CREATE TRIGGER IF NOT EXISTS {table}_no_delete BEFORE DELETE ON {table} "
+                    f"BEGIN SELECT RAISE(ABORT, '{table} is append-only'); END;"
+                )
+
+
+def replace_trigger_function(schema_editor):
+    if schema_editor.connection.vendor == "postgresql":
+        # No parameters: keep psycopg from reading '%' as a placeholder.
+        schema_editor.execute(_FUNCTION, params=None)
 
 
 def _create_triggers(schema_editor, table):
@@ -13,12 +74,7 @@ def _create_triggers(schema_editor, table):
                 f"BEGIN SELECT RAISE(ABORT, '{table} is append-only'); END;"
             )
     elif vendor == "postgresql":
-        schema_editor.execute(
-            "CREATE OR REPLACE FUNCTION acpos_forbid_modification() RETURNS trigger "
-            "LANGUAGE plpgsql AS $$ BEGIN "
-            "RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END; $$;",
-            params=None,  # no parameters: keep psycopg from reading '%' as a placeholder
-        )
+        replace_trigger_function(schema_editor)
         schema_editor.execute(f"DROP TRIGGER IF EXISTS {table}_append_only ON {table};")
         schema_editor.execute(
             f"CREATE TRIGGER {table}_append_only BEFORE UPDATE OR DELETE ON {table} "

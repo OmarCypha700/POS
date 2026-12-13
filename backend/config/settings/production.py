@@ -52,6 +52,11 @@ if DATABASES["default"]["ENGINE"] not in POSTGRES_ENGINES:
     raise ImproperlyConfigured("A hosted installation needs PostgreSQL in DATABASE_URL")
 if not env("DATABASE_URL"):
     raise ImproperlyConfigured("DATABASE_URL must be set for a hosted installation")
+# The restore check (step 8.6) runs in the backup job with ACPOS_RESTORE_CHECK=1: the same
+# role, on the scratch database beside the live one (<database>_drill, made and dropped by
+# deploy/backup.py). Nothing else ever connects there.
+if env_bool("ACPOS_RESTORE_CHECK", False):
+    DATABASES["default"]["NAME"] = f"{DATABASES['default']['NAME']}_drill"
 
 # Never the pretend payment provider. Live payments stay refused unless explicitly allowed.
 PAYMENTS_FAKE_PROVIDER = False

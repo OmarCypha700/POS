@@ -13,7 +13,7 @@ declares its permissions (tests/test_policy_coverage.py).
 from decimal import Decimal
 
 from rest_framework.exceptions import NotAuthenticated
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 from .errors import PermissionDeniedError
 
@@ -100,13 +100,30 @@ class HasPolicy(BasePermission):
         actor = get_actor(request)
         if actor is None:
             raise NotAuthenticated()
-        if getattr(request.auth, "setup_only", False) and not getattr(
-            view, "allowed_during_two_step_setup", False
+        membership = getattr(request.auth, "membership", None)
+        first_password = getattr(getattr(membership, "user", None), "must_change_password", False)
+        if first_password and not getattr(view, "allowed_during_password_change", False):
+            # Step 9.2: a first password is only good for setting your own.
+            raise PermissionDeniedError(
+                "Choose your own password first.", code="password_change_required"
+            )
+        if (
+            getattr(request.auth, "setup_only", False)
+            and not getattr(view, "allowed_during_two_step_setup", False)
+            # A first password is replaced before two-step is set up. Only the views allowed
+            # above get this far while there is one.
+            and not first_password
         ):
             # Step 5.5: someone who must use two-step sign-in and has not set it up yet.
             raise PermissionDeniedError(
                 "Set up two-step sign-in first.", code="two_step_setup_required"
             )
+        # Step 9.3: a business frozen for a move is read-only, whoever asks. The few views
+        # that must still work (a till handing over its sales, signing out) say so.
+        if request.method not in SAFE_METHODS and not getattr(view, "allowed_while_frozen", False):
+            gate = getattr(request.auth, "assert_writable", None)
+            if gate:
+                gate()
         if code == AUTHENTICATED:
             return True
         return check(actor, code)

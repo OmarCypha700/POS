@@ -29,6 +29,8 @@ from .models import CheckIn, CheckInToken, Licence, PlanTerms
 VALID_DAYS = 45
 REFRESH_HOURS = 24
 LICENSED = (Installation.Deployment.LOCAL, Installation.Deployment.DEDICATED)
+# Hosted by us: backed up and restore-checked by deploy/backup.py (steps 8.6, ADR-060).
+HOSTED = (Installation.Deployment.DEDICATED, Installation.Deployment.SHARED)
 TOKEN_PREFIX = "cci_"  # noqa: S105 - a marker, not a secret
 
 
@@ -151,3 +153,40 @@ def check_in(installation, payload, *, request=None):
         "licence": licence.document if licence is not None else None,
         "server_time": _iso(timezone.now().replace(microsecond=0)),
     }
+
+
+# ---- What needs attention (step 8.6) ----------------------------------------------------
+
+LATE_HOURS = 26  # a nightly backup or check-in older than this is late (ADR-056)
+DRILL_LATE_DAYS = 92  # every hosted customer is restore-checked at least once a quarter
+
+
+def attention(now=None):
+    """[(installation, problem)] for every running installation that needs a person: no
+    check-in, a late backup, or a restore check that failed or is overdue."""
+    now = now or timezone.now()
+    problems = []
+    running = Installation.objects.filter(
+        state__in=[Installation.State.ACTIVE, Installation.State.SUSPENDED]
+    ).order_by("slug")
+    for installation in running:
+        last = installation.check_ins.order_by("-received_at").first()
+        if last is None:
+            problems.append((installation, "has never checked in"))
+            continue
+        hours = (now - last.received_at).total_seconds() / 3600
+        if hours > LATE_HOURS:
+            problems.append((installation, f"last checked in {hours:.0f} hours ago"))
+        if last.backup_age_hours is None:
+            if installation.deployment in (*LICENSED, *HOSTED):
+                problems.append((installation, "reports no backup"))
+        elif last.backup_age_hours > LATE_HOURS:
+            problems.append(
+                (installation, f"newest backup is {last.backup_age_hours:.0f} hours old")
+            )
+        if installation.deployment in HOSTED:
+            if last.drill_ok is False:
+                problems.append((installation, "its last restore check failed"))
+            elif last.drill_age_days is None or last.drill_age_days > DRILL_LATE_DAYS:
+                problems.append((installation, "no restore check in the last quarter"))
+    return problems

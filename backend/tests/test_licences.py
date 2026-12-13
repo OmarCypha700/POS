@@ -298,7 +298,9 @@ def test_the_check_in_sends_only_what_the_contract_allows(biz, settings, tmp_pat
     settings.BACKUP_DIR = str(tmp_path)
     sent = check_in.payload()
     jsonschema.validate(sent, _schema())
-    assert set(sent) == set(_schema()["properties"])
+    # Everything required; the restore-check fields only where a VPS reports them (8.6).
+    assert set(_schema()["required"]) <= set(sent) <= set(_schema()["properties"])
+    assert "drill_ok" not in sent
     assert sent["businesses"] == 1 and sent["devices"] >= 1 and sent["licence_state"] == "off"
     assert sent["backup_age_hours"] is None  # no backups in that folder
 

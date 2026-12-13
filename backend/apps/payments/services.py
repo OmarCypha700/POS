@@ -18,6 +18,8 @@ from django.utils import timezone
 
 from apps.audit import services as audit
 from apps.organisations import selectors as org_selectors
+from apps.organisations import services as org_services
+from apps.organisations.models import Tenant
 from apps.platform_core.context import current_tenant_id, platform_scope, tenant_context
 from apps.platform_core.errors import (
     ConflictError,
@@ -140,6 +142,11 @@ def update_account(account, *, actor, display_name=None, status=None, credential
             after={**after, "keys_replaced": replaced},
         )
     return account
+
+
+def _frozen(tenant_id):
+    """Is the business frozen for a move? A freeze waits for whoever has asked this."""
+    return org_services.status_for_write(tenant_id) == Tenant.Status.WRITE_FROZEN
 
 
 def _credentials(account):
@@ -458,6 +465,8 @@ def check_now(attempt, *, source=PaymentAttempt.Source.SERVER_CHECK, force=False
     """Ask the provider about the attempt (the server-to-server check). Called by the till's
     status requests (at most every MIN_CHECK_INTERVAL), a webhook (at once) and the
     scheduled `check_payments` command. Returns the attempt as it now is."""
+    if _frozen(attempt.tenant_id):
+        return attempt  # step 9.3: the new server asks, not this one
     attempt = PaymentAttempt.objects.select_for_update().get(pk=attempt.pk)
     now = timezone.now()
     if attempt.status not in CHECKED or _expire_if_due(attempt, now):
@@ -486,7 +495,13 @@ def check_due(now=None, limit=500):
     due = PaymentAttempt.objects.filter(status__in=CHECKED).order_by("requested_at")[:limit]
     counts = {}
     for attempt in due:
-        after = check_now(attempt, force=True)
+        try:
+            after = check_now(attempt, force=True)
+        except DomainError as exc:
+            # One account whose keys can't be read (a moved one, until they are entered
+            # again) must not stop the checks of everyone else.
+            logger.warning("payment check %s: %s", attempt.reference, exc)
+            after = attempt
         counts[after.status] = counts.get(after.status, 0) + 1
     return counts
 
@@ -1149,8 +1164,9 @@ def _apply_refund_result(refund, result):
 def advance_refund(refund_id, *, force=False):
     """Send a refund that is approved but not yet accepted by the provider, or ask the
     provider where one it accepted stands. Returns the refund as it now is."""
+    frozen = _frozen(current_tenant_id())  # before the row lock, as check_now does
     refund = ProviderRefund.objects.select_for_update().select_related("attempt").get(pk=refund_id)
-    if refund.status not in REFUND_OPEN:
+    if frozen or refund.status not in REFUND_OPEN:
         return refund
     now = timezone.now()
     sending = refund.status == RefundStatus.TO_SEND
@@ -1187,7 +1203,11 @@ def refunds_due(limit=500):
     counts = {}
     due = ProviderRefund.objects.filter(status__in=REFUND_OPEN).order_by("requested_at")
     for refund in due[:limit]:
-        after = advance_refund(refund.pk, force=True)
+        try:
+            after = advance_refund(refund.pk, force=True)
+        except DomainError as exc:
+            logger.warning("refund %s: %s", refund.reference, exc)
+            after = refund
         counts[after.status] = counts.get(after.status, 0) + 1
     return counts
 

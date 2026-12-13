@@ -10,6 +10,7 @@ import zipfile
 
 import pytest
 from django.apps import apps
+from django.core.management import call_command
 
 from apps.access_control.models import Permission
 from apps.accounts.models import User
@@ -105,6 +106,18 @@ def test_the_owner_downloads_a_package_that_validates(shop):
     assert owner.password.encode() not in everything
     assert b'"password"' not in everything and b"token_hash" not in everything
     assert shop.tokens["access_token"].encode() not in everything
+
+
+@pytest.mark.django_db
+def test_the_export_command_puts_the_business_in_scope_itself(shop, tmp_path):
+    """Outside a request nothing is in scope; on PostgreSQL row-level security then hid
+    every sale and the export failed its own check (step 9.0)."""
+    path = tmp_path / "business.zip"
+    call_command("export_business", str(shop.tenant_id), str(path))
+    with path.open("rb") as source:
+        report = package.validate_package(source)
+    assert report["ok"], report["problems"]
+    assert report["counts"]["sales.sale"] > 0 and report["counts"]["inventory.stock_level"] > 0
 
 
 @pytest.mark.django_db
@@ -515,7 +528,7 @@ def test_phase_5_records_round_trip(shop):
         )
 
     data = download(c)
-    assert _manifest(data)["format_version"] == FORMAT_VERSION == "1.5"
+    assert _manifest(data)["format_version"] == FORMAT_VERSION == "1.6"
     _prepare_empty_installation()
     result = package.import_package(io.BytesIO(data), using=TARGET)
     assert result["ok"], result["problems"]
@@ -906,7 +919,7 @@ def test_phase_7_records_round_trip(labelled_shop):
     shop = labelled_shop
     data = download(shop.client)
     manifest = _manifest(data)
-    assert manifest["format_version"] == "1.5"
+    assert manifest["format_version"] == "1.6"
     counts = {e["entity"]: e["count"] for e in manifest["entities"]}
     for name in PHASE_7:
         assert counts[name] >= 1, name
@@ -989,3 +1002,33 @@ def test_a_format_1_4_package_without_labels_or_drawer_openings_imports(labelled
     assert result["ok"], result["problems"]
     with tenant_context(shop.tenant_id):
         assert Register.objects.using(TARGET).get(pk=shop.register_id).receipt_paper == "80mm"
+
+
+@pytest.mark.django_db
+def test_pins_two_step_secrets_and_recovery_codes_never_leave(shop):
+    """Doc 25 §7, criterion 8: searched for by value, not only left out by rule."""
+    from apps.accounts.models import Membership, RecoveryCode, TwoStep, User
+    from apps.approvals.models import ManagerPin
+    from apps.platform_core.context import tenant_context
+
+    values = [
+        "pbkdf2_sha256$manager-pin-marker",
+        "pbkdf2_sha256$cashier-pin-marker",
+        "two-step-secret-marker",
+        "recovery-code-marker",
+    ]
+    with tenant_context(shop.tenant_id):
+        member = Membership.objects.order_by("created_at").first()
+        ManagerPin.objects.create(membership=member, pin_hash=values[0])
+        member.pin_hash = values[1]
+        member.save(update_fields=["pin_hash"])
+    user = User.objects.get(pk=member.user_id)
+    TwoStep.objects.create(user=user, secret=values[2])
+    RecoveryCode.objects.create(user=user, code_hash=values[3])
+
+    data = download(shop.client)
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        everything = b"".join(zf.read(n) for n in zf.namelist())
+    assert str(member.pk).encode() in everything  # the person themself does travel
+    for value in (*values, user.password):
+        assert value.encode() not in everything, value

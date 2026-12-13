@@ -7,7 +7,7 @@ const path = require("node:path");
 const { describe, it } = require("node:test");
 
 const { createSecureStore } = require("../src/secure-store");
-const { authorityUrl, loadConfig, parseAddress, saveConfig } = require("../src/server-config");
+const { authorityUrl, loadConfig, parseAddress, saveConfig, switchTarget } = require("../src/server-config");
 
 const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "acpos-desktop-test-"));
 
@@ -115,5 +115,31 @@ describe("encrypted store", () => {
     } finally {
       console.warn = warn;
     }
+  });
+});
+
+describe("switching to where a business moved (step 9.4)", () => {
+  it("takes a secure address, as a cloud server", () => {
+    assert.deepEqual(switchTarget("https://pos.example.com", "https://old.local"), {
+      origin: "https://pos.example.com",
+    });
+  });
+
+  it("refuses what Change server would refuse, and the server it already uses", () => {
+    for (const bad of ["http://pos.example.com", "https://a:b@pos.example.com", "https://pos.example.com/x", ""]) {
+      assert.ok(switchTarget(bad, "https://old.local").problem, bad);
+    }
+    assert.ok(switchTarget("https://pos.example.com/", "https://pos.example.com").problem);
+  });
+
+  it("forgets only the sign-in: the till keeps its identity", async () => {
+    const dir = tempDir();
+    const store = createSecureStore({ dir, crypto: fakeCrypto() });
+    await store.write("installation_id", "till-1");
+    await store.write("session", { token: "x" });
+    await store.remove("session");
+    const again = createSecureStore({ dir, crypto: fakeCrypto() });
+    assert.equal(await again.read("installation_id"), "till-1");
+    assert.equal(await again.read("session"), null);
   });
 });

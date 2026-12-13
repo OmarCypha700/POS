@@ -15,14 +15,15 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, session } = require("electron");
+const { app, autoUpdater, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, session } = require("electron");
 
 const { chainFromElectron, fingerprintOf, normaliseFingerprint, verifyPinned } = require("./pinning");
 const security = require("./security");
 const { createSecureStore, electronCrypto } = require("./secure-store");
-const { authorityUrl, loadConfig, parseAddress, saveConfig } = require("./server-config");
+const { authorityUrl, loadConfig, parseAddress, saveConfig, switchTarget } = require("./server-config");
 const { createHardware, electronPrintPage } = require("./hardware/bridge");
 const networkPrinter = require("./hardware/network-printer");
+const { createUpdater, loadSettings } = require("./updates");
 
 /**
  * The Windows installer (Squirrel) starts the app with --squirrel-* while installing,
@@ -70,6 +71,7 @@ let config = null; // the saved server choice
 let store = null;
 let hardware = null;
 let mainWindow = null;
+let updates = null; // step 8.8: the update check
 
 // ---------------------------------------------------------------- the server's certificate
 
@@ -258,6 +260,38 @@ async function changeServer() {
   return true;
 }
 
+/**
+ * Step 9.4: the business has moved. Unlike Change server, the till keeps its identity (the
+ * new server knows it) and its waiting sales are sent there. Only the sign-in is forgotten.
+ */
+async function switchServer(address) {
+  const { origin, problem } = switchTarget(address, config?.origin);
+  if (problem) return { ok: false, problem };
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: "question",
+    buttons: ["Switch server", "Not now"],
+    defaultId: 1,
+    cancelId: 1,
+    title: "Switch server",
+    message: `Connect this till to ${origin}?`,
+    detail:
+      "Switch only if you know your business has moved there. You'll sign in again. Sales not yet sent stay on this computer and are sent to the new server.",
+  });
+  if (response !== 0) return { ok: false };
+  const next = { mode: "cloud", origin };
+  try {
+    const health = await probeSession(next).fetch(`${origin}/healthz`, { signal: AbortSignal.timeout(8000) });
+    if (!health.ok) throw new Error(String(health.status));
+  } catch {
+    return { ok: false, problem: "Can't reach the new server. Check the internet connection and try again." };
+  }
+  await store.remove("session");
+  saveConfig(DATA_DIR(), next);
+  app.relaunch();
+  app.exit(0);
+  return { ok: true };
+}
+
 function registerCalls() {
   ipcMain.on("acpos:info", (event) => {
     event.returnValue = allowed(event, "acpos:info") ? info() : null;
@@ -277,6 +311,7 @@ function registerCalls() {
     await store.remove(key);
   });
   handle("acpos:server:change", () => changeServer());
+  handle("acpos:server:switch", (address) => switchServer(address));
   handle("acpos:setup:current", () => ({ mode: config?.mode ?? null, origin: config?.origin ?? "", first: !config }));
   handle("acpos:setup:connect", (form) => connect(form));
   handle("acpos:setup:cancel", () => {
@@ -289,6 +324,24 @@ function registerCalls() {
   handle("acpos:hw:print-page", (sender, size) => hardware.printPage(sender, size), { withSender: true });
   handle("acpos:hw:print-receipt", (doc) => hardware.printReceipt(doc));
   handle("acpos:hw:drawer", () => hardware.openDrawer());
+  // Updates (step 8.8): the page shows "Update ready"; restarting needs the person's yes.
+  handle("acpos:update:status", () => updates.status());
+  handle("acpos:update:restart", () => restartToUpdate());
+}
+
+async function restartToUpdate() {
+  if (updates.status().state !== "ready") return { problem: "No update is ready." };
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: "question",
+    buttons: ["Restart now", "Later"],
+    defaultId: 1,
+    cancelId: 1,
+    title: "Update ready",
+    message: "Restart the till to finish updating?",
+    detail: "Finish the open sale first. Sales not yet sent stay on this computer and are sent after the restart.",
+  });
+  if (response !== 0) return { ok: false };
+  return updates.restart();
 }
 
 // ---------------------------------------------------------------- locking down every page
@@ -376,6 +429,17 @@ app.whenReady().then(() => {
   lockDownSession(ses);
   checkCertificates(ses, () => config);
   serveApp();
+  updates = createUpdater({
+    updater: autoUpdater,
+    settings: loadSettings({
+      readBuild: () => fs.readFileSync(path.join(__dirname, "update-feed.json"), "utf8"),
+      readTill: () => fs.readFileSync(path.join(DATA_DIR(), "updates.json"), "utf8"),
+    }),
+    platform: process.platform,
+    packaged: app.isPackaged,
+    firstRun: process.argv.includes("--squirrel-firstrun"),
+  });
+  updates.start();
   registerCalls();
   buildMenu();
   createWindow();

@@ -715,3 +715,15 @@ def test_a_refund_webhook_makes_the_server_check_the_refund(
     # The same event again is a duplicate and changes nothing.
     assert post_webhook(signed_shop, body, HTTP_PAYSTACK_SIGNATURE=sig).status_code == 200
     assert events(signed_shop)[-1].outcome == "duplicate"
+
+
+def test_after_a_smaller_plan_old_payments_are_still_checked_and_refunded(
+    shop, ps, django_capture_on_commit_callbacks
+):
+    """Step 9.5: going down stops new requests for payment, never the money already taken."""
+    attempt = paid(shop, ps)
+    shop.set_plan("free_mobile")
+    ask(shop, expect=403)
+    assert check(shop, attempt)["status"] == "succeeded"
+    refund = refund_payment(shop, attempt, django_capture_on_commit_callbacks, amount="10.00")
+    assert refund["id"]

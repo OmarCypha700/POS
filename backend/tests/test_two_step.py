@@ -432,3 +432,44 @@ def test_while_paused_it_is_off_everywhere(make_business):
         "setup_required": False,
         "recovery_codes_left": 0,
     }
+
+
+# A first password (step 9.2) together with a requirement to use two-step. These run while
+# two-step is paused too, because they guard what the two kinds of limited session may do.
+
+
+def _required_owner(make_business, monkeypatch, *, first_password):
+    from apps.accounts.models import User
+    from apps.organisations.models import Organisation
+
+    monkeypatch.setattr(two_step, "ENABLED", True)
+    biz = make_business()
+    with tenant_context(biz.tenant_id):
+        Organisation.objects.update(two_step_for=["access_control.member.edit"])
+    User.objects.filter(email=biz.email).update(must_change_password=first_password)
+    body = login(biz.email).json()
+    assert body["two_step_setup_required"] is True
+    return authed_client(body["access_token"])
+
+
+def _change_password(client):
+    return client.post(
+        "/api/v1/auth/me/password",
+        {"current_password": PASSWORD, "new_password": PASSWORD + " new"},
+        format="json",
+    )
+
+
+@pytest.mark.django_db
+def test_a_first_password_is_replaced_before_two_step_is_set_up(make_business, monkeypatch):
+    client = _required_owner(make_business, monkeypatch, first_password=True)
+    assert client.get("/api/v1/products").json()["code"] == "password_change_required"
+    assert _change_password(client).status_code == 204
+    assert client.get("/api/v1/products").json()["code"] == "two_step_setup_required"
+
+
+@pytest.mark.django_db
+def test_a_session_waiting_for_two_step_cannot_change_the_password(make_business, monkeypatch):
+    client = _required_owner(make_business, monkeypatch, first_password=False)
+    refused = _change_password(client)
+    assert refused.status_code == 403 and refused.json()["code"] == "two_step_setup_required"

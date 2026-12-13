@@ -400,3 +400,14 @@ PHASE_7_PERMISSIONS = [
 @pytest.mark.parametrize("permission", PHASE_7_PERMISSIONS)
 def test_label_and_drawer_permissions_cannot_be_given_by_someone_without_them(shop, permission):
     test_payment_and_pricing_permissions_cannot_be_given_by_someone_without_them(shop, permission)
+
+
+# ---------------------------------------------------------------- Phase 9 (doc 25 §7, criterion 8)
+
+
+def test_downloading_data_and_reading_the_move_report_cannot_be_given_without_it(shop):
+    """One permission covers the data export and the move report (steps 3.7 and 9.6)."""
+    permission = "migration.data.export"
+    test_payment_and_pricing_permissions_cannot_be_given_by_someone_without_them(shop, permission)
+    for url in ("/api/v1/move-report", "/api/v1/move-report/file", "/api/v1/data-export"):
+        assert shop.admin.get(url).status_code == 403, url

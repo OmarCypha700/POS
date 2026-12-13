@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { MovedNotice } from "@/features/sync/moved-notice";
 import { SyncIndicator } from "@/features/sync/sync-indicator";
 import { SyncProvider, useSync } from "@/features/sync/sync-provider";
 import { auth } from "@/services/api/auth";
@@ -122,16 +123,19 @@ const NAV_GROUPS = [
 export function SignedInShell({ children, wide = false }) {
   const router = useRouter();
   const signedIn = auth.isSignedIn();
-  // Step 5.5: a session that may only set up two-step sign-in goes to that page first.
+  // Step 9.2 and 5.5: a session that may only choose a password, or only set up two-step
+  // sign-in, goes to that page first.
+  const passwordFirst = signedIn && auth.needsNewPassword();
   const setupFirst = signedIn && auth.needsTwoStepSetup();
   const toLogin = useCallback(() => router.replace("/login/"), [router]);
 
   useEffect(() => {
     if (!signedIn) toLogin();
+    else if (passwordFirst) router.replace("/change-password/");
     else if (setupFirst) router.replace("/two-step-setup/");
-  }, [signedIn, setupFirst, toLogin, router]);
+  }, [signedIn, passwordFirst, setupFirst, toLogin, router]);
 
-  if (!signedIn || setupFirst) return null;
+  if (!signedIn || passwordFirst || setupFirst) return null;
   return (
     <SyncProvider onSignedOut={toLogin}>
       <AppFrame wide={wide}>{children}</AppFrame>
@@ -204,6 +208,7 @@ function AppFrame({ wide, children }) {
           </div>
         </header>
         <main className={`mx-auto grid w-full content-start gap-5 px-4 py-5 sm:px-6 sm:py-7 ${wide ? "max-w-7xl" : "max-w-4xl"}`}>
+          <MovedNotice />
           <LicenceNotice />
           {children}
         </main>

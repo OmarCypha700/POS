@@ -64,7 +64,7 @@ Every offline write is a **domain command recorded as an immutable event**, not 
 }
 ```
 
-- `device_seq` is a gap-free per-device counter written in the same local transaction; the server detects gaps (missing events) and reports them.
+- `device_seq` is a gap-free per-device counter written in the same local transaction; the server detects gaps (missing events) and reports them. It lists at most 1,000 missing numbers per device; past that, a late number that isn't listed is refused as reused only if an event with that number was really received (changed 13 Dec 2026, step 9.7).
 - Initial event types (Phase 2–3): `sale.completed`, `sale.returned`, `sale.voided`, `stock.adjusted`, `expense.recorded`, `customer.created`, `customer.updated`, `customer.payment_recorded`, `shift.opened`, `shift.closed`, `cash.moved`.
 - Catalogue and price edits are **online-only** in the MVP (admin screens call REST directly); devices receive them through pull.
 

@@ -26,6 +26,18 @@ Electron ships a new major version every 8 weeks (ADR-054), so tills must update
   - Prices and the choice of authority are yours. I don't contact vendors.
 - **Until signing is bought:** unsigned builds for your own tills only. Auto-update works unsigned.
 
+## Implementation status (step 8.8, 9 Dec 2026)
+- **Built as decided:**
+  - checks at start-up and every 4 hours;
+  - background download;
+  - the update applied only when the person restarts (they confirm once more) or at the next start;
+  - no check soon after the first run;
+  - the feed address fixed in the build, HTTPS only.
+- **Detail added:**
+  - The channel is each till's own setting (`updates.json` in its data folder, `stable` unless it says `test`), not part of the build. A release tested on `test` is then promoted to `stable` without being rebuilt.
+  - `deploy/desktop_feed.py` publishes and promotes. Caddy serves the feed as plain files.
+- **Not yet done:** the real update on a test PC, and signing (D8-9).
+
 ## Alternatives considered
 1. **update.electronjs.org:** free, but it needs a public repository.
 2. **electron-updater (electron-builder):** a different packaging tool from the Forge we've accepted.

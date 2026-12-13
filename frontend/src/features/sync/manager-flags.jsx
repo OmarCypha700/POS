@@ -51,6 +51,9 @@ const EXPLAIN = {
   shift_already_closed: () =>
     "Cash was recorded against a shift that was already closed. It was kept; check the shift's count.",
   permission_changed: (d) => permissionFlagMessage(d),
+  // Step 9.3: held while the business moved, and refused when it was applied.
+  held_event_rejected: (d) =>
+    `Something a till sent while the business was being moved (${d.event_type}) could not be added: ${d.error_detail ?? d.error_code}. Enter it again if it happened.`,
   register_mismatch: () => "Sold on a till assigned to a different register.",
   clock_skew: () => "The till's clock was well off when this sale was made.",
   seller_unverified: () =>

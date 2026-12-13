@@ -6,6 +6,7 @@ new resources to be added to the fixture.
 """
 
 import io
+import uuid
 import zipfile
 from datetime import timedelta
 
@@ -23,6 +24,9 @@ from apps.customers.models import Customer
 from apps.expenses.models import Expense, ExpenseCategory
 from apps.inventory.models import StockLevel, StockMovement, Stocktake, StockTransfer
 from apps.labels.models import LabelPrintJob, LabelTemplate
+from apps.migration import report
+from apps.migration.models import MoveReport
+from apps.migration.package import database_totals
 from apps.organisations.models import Branch, Register
 from apps.payments.models import PaymentAttempt, ProviderAccount, ProviderRefund
 from apps.platform_core.context import tenant_context
@@ -35,6 +39,36 @@ from .routes import api_routes
 from .sync_helpers import Till
 
 pytestmark = pytest.mark.django_db
+
+
+def _keep_a_report(tenant_id):
+    """A report of that business, as one move would have left it. Returns its package id."""
+    migration_id = str(uuid.uuid4())
+    with tenant_context(tenant_id):
+        totals = database_totals(tenant_id)
+        manifest = {
+            "tenant_id": str(tenant_id),
+            "migration_id": migration_id,
+            "exported_at": timezone.now().isoformat(),
+            "format_version": "1.6",
+            "entities": [],
+            "source": {"app_version": "test"},
+            "totals": totals,
+        }
+        result = {"counts": {}, "totals": totals}
+        report.save(
+            report.build(
+                manifest,
+                package_sha256="0" * 64,
+                result=result,
+                differences=[],
+                passed=True,
+                branches={},
+                business=str(tenant_id),
+                schema={},
+            )
+        )
+    return migration_id
 
 
 @pytest.fixture
@@ -252,6 +286,10 @@ def two_tenants(make_business):
             ScopeAssignment.objects.filter(membership_id=cashier.membership_id).first().pk
         )
         variant_id = product.json()["variant_id"]
+    # Step 9.6: each business has a move report, so the report endpoints answer for both
+    # and a leak of A's would show.
+    objects[MoveReport] = _keep_a_report(a.tenant_id)
+    _keep_a_report(b.tenant_id)
     a.extra.update(objects=objects, assignment_id=assignment_id, variant_id=variant_id)
     return a, b
 

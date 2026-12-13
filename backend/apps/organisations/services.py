@@ -1,11 +1,12 @@
 """Commands for the tenancy structure. Every change writes an audit event in the same
 transaction, and plan limits are checked through the subscriptions module."""
 
-from django.db import transaction
+from django.db import connection, transaction
 
 from apps.audit import services as audit
 from apps.platform_core.context import platform_scope
-from apps.platform_core.errors import ConflictError
+from apps.platform_core.errors import ConflictError, DomainError
+from apps.subscriptions import licence
 from apps.subscriptions import services as subscriptions
 
 from .models import Branch, Organisation, Register, Tenant
@@ -40,6 +41,79 @@ def tenant_count():
 def get_tenant(tenant_id):
     with platform_scope():
         return Tenant.objects.get(pk=tenant_id)
+
+
+class BusinessFrozen(DomainError):
+    status_code = 423
+    code = "tenant_write_frozen"
+
+
+FROZEN_MESSAGE = (
+    "The business is being moved to a new server, so nothing can be changed here just now."
+)
+
+
+class BusinessMoved(DomainError):
+    status_code = 410
+    code = "business_moved"
+
+    def __init__(self, address):
+        super().__init__(
+            f"This business has moved. Open it at {address}", extra={"moved_to": address}
+        )
+
+
+def moved_to(tenant_id):
+    """The new address of a business that has moved away, or ""."""
+    return Tenant.objects.filter(pk=tenant_id).values_list("moved_to", flat=True).first() or ""
+
+
+def status_for_write(tenant_id):
+    """The business's status, for something about to change its data. On PostgreSQL the row
+    is shared until the transaction ends, so a freeze waits for every write already under
+    way (step 9.3); writers don't wait for each other. SQLite has one writer at a time."""
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT status FROM organisations_tenant WHERE id = %s FOR SHARE", [tenant_id]
+            )
+            row = cursor.fetchone()
+        return row[0] if row else None
+    return Tenant.objects.filter(pk=tenant_id).values_list("status", flat=True).first()
+
+
+def require_writable(tenant_id):
+    """Refuse a change to a business that is frozen for a move."""
+    if status_for_write(tenant_id) == Tenant.Status.WRITE_FROZEN:
+        raise BusinessFrozen(FROZEN_MESSAGE)
+
+
+@transaction.atomic
+def change_plan(tenant_id, code, *, asked_by, staff):
+    """Move the business in context to another plan (step 9.5, doc 25 §5.6): for now by
+    Alfa Calix staff, on the owner's request. Recorded in the business's own audit log."""
+    require_writable(tenant_id)
+    if licence.current().plan is not None:
+        raise ConflictError(
+            "This installation's licence decides the plan: change it in the control centre.",
+            code="plan_licensed",
+        )
+    asked_by, staff = (asked_by or "").strip(), (staff or "").strip()
+    if not asked_by or not staff:
+        raise ConflictError("Say who asked for the change and which staff member makes it.")
+    subscription = subscriptions.current_subscription()
+    before = subscription.plan.code
+    after = subscriptions.set_plan(code)
+    if after == before:
+        raise ConflictError(f"The business is already on {before}. Nothing changed.")
+    audit.record(
+        action="subscription.plan_changed",
+        target_type="subscription",
+        target_id=subscription.id,
+        before={"plan": before},
+        after={"plan": after, "asked_by": asked_by, "staff": staff},
+    )
+    return before, after
 
 
 def primary_organisation():

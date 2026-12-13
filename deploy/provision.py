@@ -135,7 +135,7 @@ def check_provision_spec(spec):
     _need(owner.get("business") and owner.get("name"), "The owner's business or name is missing.")
     _need(owner.get("email") or owner.get("phone"), "The owner needs an email or phone.")
     secrets = spec.get("secrets") or {}
-    for name in ("secret_key", "mfa_key", "payments_key", "db_migrate_password"):
+    for name in ("secret_key", "mfa_key", "payments_key", "db_migrate_password", "backup_key"):
         _need(re.match(r"^[A-Za-z0-9_-]{43,}$", secrets.get(name, "")), f"{name} is too weak.")
     _need(
         re.match(r"^[A-Za-z0-9_-]{43,}$", secrets.get("db_runtime_password", "")),
@@ -267,6 +267,9 @@ def apply_plan(spec, root=DEFAULT_ROOT, cron_dir=CRON_DIR):
         database_url=_db_url(n["migrate_role"], secrets["db_migrate_password"], n["database"]),
         runtime_role=n["runtime_role"],
     )
+    backup_env = render.customer_backup_env(slug=slug, backup_key=secrets["backup_key"])
+    backups = root / "backups" / slug
+    backup_py = ["python3", str(HERE / "backup.py")]
     business = {
         "business": owner["business"],
         "owner": owner["name"],
@@ -280,6 +283,14 @@ def apply_plan(spec, root=DEFAULT_ROOT, cron_dir=CRON_DIR):
         f"# {slug}: daily check-in with the control centre (step 8.5). Made by provisioning.\n"
         f"{17 + len(slug) % 40} 10 * * * root docker compose -f {folder}/compose.yml "
         f"exec -T backend python manage.py check_in 2>&1 | logger -t acpos-{slug}\n"
+        "# Nightly backup, sealed and copied off the server (step 8.6).\n"
+        f"{10 + len(slug) % 45} 2 * * * root {' '.join(backup_py)} run {slug} --root {root} "
+        f"2>&1 | logger -t acpos-{slug}-backup\n"
+    )
+    drills = (
+        "# The month's restore checks of backups, for every customer on this VPS (step 8.6).\n"
+        f"40 3 1 * * root {' '.join(backup_py)} drill-due --root {root} "
+        "2>&1 | logger -t acpos-backup-drills\n"
     )
     net = n["network"]
     return [
@@ -293,6 +304,23 @@ def apply_plan(spec, root=DEFAULT_ROOT, cron_dir=CRON_DIR):
             + [
                 Write(folder / "runtime.env", runtime_env, 0o600, secret=True),
                 Write(folder / "migrate.env", migrate_env, 0o600, secret=True),
+                Write(folder / "backup.env", backup_env, 0o600, secret=True),
+                # The backup job runs as the container's user (10001): only it and root can
+                # read the sealed files. The backend reads the status folder.
+                Run(
+                    [
+                        "install",
+                        "-d",
+                        "-o",
+                        "10001",
+                        "-g",
+                        "10001",
+                        "-m",
+                        "700",
+                        str(backups / "files"),
+                    ]
+                ),
+                Run(["install", "-d", "-m", "755", str(backups / "status")]),
             ],
         ),
         Step(
@@ -345,6 +373,14 @@ def apply_plan(spec, root=DEFAULT_ROOT, cron_dir=CRON_DIR):
         ),
         Step("Check it answers over HTTPS", [WaitReady(f"https://{inst['domain']}/readyz")]),
         Step(
+            "Take the first backup, copy it off the server and restore-check it",
+            [
+                Run([*backup_py, "run", slug, "--root", str(root)]),
+                Run([*backup_py, "drill", slug, "--root", str(root)]),
+                Write(cron_dir / "acpos-backup-drills", drills),
+            ],
+        ),
+        Step(
             "Check in with the control centre, then daily",
             [
                 _compose(folder, "exec", "-T", "backend", "python", "manage.py", "check_in"),
@@ -384,6 +420,23 @@ def remove_plan(spec, confirm, root=DEFAULT_ROOT, cron_dir=CRON_DIR):
                 Run(["docker", "network", "rm", net], tolerate="not found"),
             ],
         ),
+        Step(
+            "Delete its backups, here and off the server",
+            [
+                Run(
+                    [
+                        "python3",
+                        str(HERE / "backup.py"),
+                        "purge",
+                        slug,
+                        "--confirm",
+                        slug,
+                        "--root",
+                        str(root),
+                    ]
+                )
+            ],
+        ),  # fmt: skip
         Step("Delete the customer's files", [Delete(folder)]),
     ]
 

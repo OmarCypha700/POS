@@ -54,7 +54,7 @@
           "additionalProperties": false,
           "required": [
             "secret_key", "mfa_key", "payments_key", "db_migrate_password",
-            "db_runtime_password", "check_in_token", "owner_first_password"
+            "db_runtime_password", "check_in_token", "owner_first_password", "backup_key"
           ],
           "properties": {
             "secret_key": {"$ref": "#/$defs/secret"},
@@ -63,7 +63,8 @@
             "db_migrate_password": {"$ref": "#/$defs/secret"},
             "db_runtime_password": {"$ref": "#/$defs/secret"},
             "check_in_token": {"type": "string", "pattern": "^cci_[A-Za-z0-9_-]{40,}$"},
-            "owner_first_password": {"type": "string", "minLength": 12}
+            "owner_first_password": {"type": "string", "minLength": 12},
+            "backup_key": {"$ref": "#/$defs/secret"}
           }
         },
         "licence": {"type": "object", "description": "A licence document (licence.v1.schema.json)"}

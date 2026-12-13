@@ -11,7 +11,7 @@ Provisioning (step 8.5) calls these functions; tests render them on any PC.
 import json
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePath
 
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE / "templates"
@@ -151,15 +151,81 @@ def customer_migrate_env(*, slug, database_url, runtime_role):
     return render("customer.migrate.env.tmpl", values)
 
 
-def platform_files(*, acme_email):
-    """{relative path: text} for the VPS-wide services: Caddy and PostgreSQL."""
+def customer_backup_env(*, slug, backup_key):
+    """backup.env: the key that seals this customer's backups (step 8.6)."""
+    if not _SECRET.match(backup_key or ""):
+        raise RenderError("backup_key is missing or too short")
+    return render(
+        "customer.backup.env.tmpl", {"slug": _check(SLUG, slug, "slug"), "backup_key": backup_key}
+    )
+
+
+def platform_files(*, acme_email, updates_domain=None):
+    """{relative path: text} for the VPS-wide services: Caddy and PostgreSQL, and the
+    desktop app's update feed when `updates_domain` is given (step 8.8)."""
     if not re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", acme_email or ""):
         raise RenderError("acme_email must be an email address for certificate notices")
     values = {**versions(), "acme_email": acme_email}
-    return {
+    files = {
         "platform/compose.yml": render("platform.compose.yml.tmpl", values),
         "proxy/Caddyfile": render("Caddyfile.tmpl", values),
     }
+    if updates_domain is not None:
+        files["proxy/sites/updates.caddy"] = render(
+            "updates.caddy.tmpl",
+            {
+                "updates_domain": _check(DOMAIN, updates_domain, "updates domain"),
+                "updates_root": "/srv/updates",  # Caddy's container sees the feed here
+            },
+        )
+    return files
+
+
+NATIVE_LIMITS = {"workers": "3", "memory_max": "1G", "cpu_quota": "200%", "tasks_max": "512"}
+_MEMORY_MAX = re.compile(r"^[0-9]+[KMG]$")
+_CPU_QUOTA = re.compile(r"^[0-9]{2,4}%$")
+# No spaces or quotes: it goes into unit files. (Backslashes only for tests on Windows.)
+_ROOT = re.compile(r"^[A-Za-z0-9_./:\\-]+$")
+
+
+def shared_files(*, slug, domain, root, acme_email, updates_domain=None, **limits):
+    """{relative path: text} for the shared cloud installed directly on Ubuntu (ADR-060):
+    the API's systemd service and Caddy's configuration. `root` is /srv/acpos."""
+    root = str(root)
+    absolute = root.startswith("/") or PurePath(root).is_absolute()
+    if not _ROOT.match(root) or ".." in root or not absolute:
+        raise RenderError(f"root must be an absolute path: {root!r}")
+    values = {
+        "slug": _check(SLUG, slug, "slug"),
+        "domain": _check(DOMAIN, domain, "domain"),
+        "root": root.rstrip("/"),
+        **NATIVE_LIMITS,
+    }
+    for key, value in limits.items():
+        if key not in NATIVE_LIMITS:
+            raise RenderError(f"unknown limit {key}")
+        values[key] = str(value)
+    if not values["workers"].isdigit() or not 1 <= int(values["workers"]) <= 16:
+        raise RenderError("workers must be 1 to 16")
+    _check(_MEMORY_MAX, values["memory_max"], "memory_max")
+    _check(_CPU_QUOTA, values["cpu_quota"], "cpu_quota")
+    if not values["tasks_max"].isdigit() or not 32 <= int(values["tasks_max"]) <= 4096:
+        raise RenderError("tasks_max must be 32 to 4096")
+    platform = platform_files(acme_email=acme_email)
+    files = {
+        "systemd/acpos.service": render("acpos.service.tmpl", values),
+        "caddy/Caddyfile": platform["proxy/Caddyfile"],
+        f"caddy/sites/{slug}.caddy": render("shared.caddy.tmpl", values),
+    }
+    if updates_domain is not None:
+        files["caddy/sites/updates.caddy"] = render(
+            "updates.caddy.tmpl",
+            {
+                "updates_domain": _check(DOMAIN, updates_domain, "updates domain"),
+                "updates_root": f"{values['root']}/updates",
+            },
+        )
+    return files
 
 
 if __name__ == "__main__":

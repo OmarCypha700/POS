@@ -1,5 +1,6 @@
 import { Bricolage_Grotesque, Geist, Geist_Mono } from "next/font/google";
 import { AppBootstrap } from "@/components/app-bootstrap";
+import { DesktopUpdateNotice } from "@/features/desktop-updates/desktop-update-notice";
 import { ServiceWorkerManager } from "@/features/pwa/service-worker-manager";
 import { THEME_SCRIPT } from "@/lib/theme";
 
@@ -33,6 +34,7 @@ export default function RootLayout({ children }) {
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <AppBootstrap>{children}</AppBootstrap>
         <ServiceWorkerManager />
+        <DesktopUpdateNotice />
       </body>
     </html>
   );

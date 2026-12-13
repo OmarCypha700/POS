@@ -26,6 +26,7 @@ function clock(iso) {
 const BLOCKED = {
   client_upgrade_required: "Update the app to send sales and payments. They are kept on this device.",
   tenant_write_frozen: "The server is moving your data. Sales are kept and will be sent shortly.",
+  business_moved: "This business has moved. Sales are kept on this device.",
   signed_out: "Sign in again to send sales and payments. They are kept on this device.",
 };
 
@@ -40,6 +41,8 @@ export function SyncIndicator() {
   else if (status.waiting > 0) {
     message = `${status.waiting} waiting to send`;
     if (status.oldestWaitingAt) message += ` (oldest ${ago(status.oldestWaitingAt, status.checkedAt)})`;
+  } else if (status.held > 0) {
+    message = `${status.held} held by the server while your data moves`;
   } else message = "Everything sent";
 
   // The browser can be online while the server is unreachable (server down, bad Wi-Fi).

@@ -18,6 +18,13 @@ class Tenant(UUIDModel, TimestampedModel):
     name = models.CharField(max_length=200)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
     deployment_mode = models.CharField(max_length=20)
+    # Step 9.4: where a moved business now lives, told to its tills at the server it left.
+    # Never exported: the new server is the home, and must not send anyone elsewhere.
+    moved_to = models.CharField(max_length=200, blank=True, db_default="")
+    moved_at = models.DateTimeField(null=True, blank=True)
+    # Step 9.5: when what the tills sent was last taken off this server. The old copy isn't
+    # removed while something arrived later.
+    held_exported_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return self.name

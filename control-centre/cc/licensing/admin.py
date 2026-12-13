@@ -45,6 +45,8 @@ class CheckInAdmin(ReadOnlyAdmin):
         "version",
         "health",
         "backup_age_hours",
+        "drill_age_days",
+        "drill_ok",
         "licence_state",
         "devices",
     )

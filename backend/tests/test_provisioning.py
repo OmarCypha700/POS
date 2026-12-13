@@ -69,6 +69,7 @@ def make_spec(**changes):
                     "payments_key",
                     "db_migrate_password",
                     "db_runtime_password",
+                    "backup_key",
                 )
             },
             "check_in_token": "cci_" + secrets.token_urlsafe(32),
@@ -152,13 +153,31 @@ def test_apply_writes_the_customers_files_and_runs_the_steps_in_order(tmp_path):
     assert migrate["DB_RUNTIME_ROLE"] == "kumasi_mart_app"
     assert migrate["DATABASE_URL"].startswith("postgres://kumasi_mart_migrate:")
     assert (root / "proxy/sites/kumasi-mart.caddy").is_file()
-    assert "check_in" in (cron / "acpos-kumasi-mart").read_text(encoding="utf-8")
+    cron_text = (cron / "acpos-kumasi-mart").read_text(encoding="utf-8")
+    assert "check_in" in cron_text and "backup.py run kumasi-mart" in cron_text
+    assert "drill-due" in (cron / "acpos-backup-drills").read_text(encoding="utf-8")
+    backup_env = _env_file_values((folder / "backup.env").read_text(encoding="utf-8"))
+    assert backup_env == {"BACKUP_KEY": spec["secrets"]["backup_key"]}
+    assert "BACKUP_KEY" not in runtime  # the running app never holds it
     if os.name == "posix":
         assert (folder / "runtime.env").stat().st_mode & 0o777 == 0o600
         assert (folder / "migrate.env").stat().st_mode & 0o777 == 0o600
+        assert (folder / "backup.env").stat().st_mode & 0o777 == 0o600
 
     texts = [" ".join(c.argv) for c in runner.commands]
-    order = ["network create", "psql", "pull", "migrate", "setup_dedicated", "up -d", "reload"]
+    order = [
+        "install -d",
+        "network create",
+        "psql",
+        "pull",
+        "migrate",
+        "setup_dedicated",
+        "up -d",
+        "reload",
+        "backup.py run",
+        "backup.py drill",
+        "check_in",
+    ]
     positions = [next(i for i, t in enumerate(texts) if word in t) for word in order]
     assert positions == sorted(positions)
     sql = next(c.input for c in runner.commands if "psql" in c.argv)
@@ -249,6 +268,8 @@ def test_remove_takes_away_what_apply_made(tmp_path):
     assert not (cron / "acpos-kumasi-mart").exists()
     sql = next(c.input for c in runner.commands if "psql" in c.argv)
     assert 'DROP DATABASE IF EXISTS "acpos_kumasi_mart" WITH (FORCE)' in sql
+    purge = next(c for c in runner.commands if "purge" in c.argv)
+    assert purge.argv[-4:-2] == ["--confirm", "kumasi-mart"]
     # Running it again after a partial removal goes through.
     ok, runner, _, _ = run(remove_spec(), tmp_path, action="remove", confirm="kumasi-mart")
     assert ok, runner.printed

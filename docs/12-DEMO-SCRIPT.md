@@ -256,6 +256,16 @@ Only on a PC with the desktop app installed (doc 22 §12, 7.4) and signed in to 
 - Switch the receipt printer off and make a sale: it completes, and the till says **Receipt not printed: …** with **Print again**.
 - Points: a printer problem never blocks or loses a sale. Only the devices in `docs/hardware-matrix.md` are supported, and only after they were tried in a recorded session; don't promise other models.
 
+## 8w. Moving a business (optional, 10 min)
+
+Needs two installations and the commands of [26-MOVE-RUNBOOK](26-MOVE-RUNBOOK.md); rehearse it before showing it. It is staff work on the servers: there is no move button in the app.
+
+- Sell on a till, then **rehearse**: `export_business` on the old server, `import_package … --report` on the new one. Show "Imported and reconciled".
+- `freeze_business` on the old server and keep selling: the till says **N held by the server while your data moves**. Then `export_business --since`, `apply_delta` and `finish_move` (it shows the owner's first password once), `keep_report` and `mark_moved`.
+- The till says **This business has moved to …**. A browser till gets a link; the desktop app gets **Switch server** and asks first. Sign in at the new address, sell, then `export_business --held-only` and `apply_held`.
+- As the owner, **Settings → Move report**: the totals on both servers side by side, **Everything matches**, then **Print** or **Download the file**.
+- Points: no sale is lost or counted twice; passwords and PINs never travel, so people set new ones; the old server keeps a read-only copy for 30 days, and the move can be undone in that time. Moves have been rehearsed on one PC, not yet between real servers.
+
 ## 9. Receipts and settings (1 min)
 
 - A new owner sees **Getting started** at the till: business details, first products, first sale. Each step ticks itself off. A brand-new till with no products says "No products yet" with a link to add the first one, and the "Added …" message links back to the till.

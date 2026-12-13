@@ -1781,6 +1781,22 @@
       ]
     },
     {
+      "path": "/api/v1/move-report",
+      "method": "GET",
+      "permission": "migration.data.export",
+      "allowed": [
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/move-report/file",
+      "method": "GET",
+      "permission": "migration.data.export",
+      "allowed": [
+        "business_owner"
+      ]
+    },
+    {
       "path": "/api/v1/organisation",
       "method": "GET",
       "permission": "organisations.organisation.view",

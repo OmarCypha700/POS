@@ -76,4 +76,15 @@ describe("auth.login with two-step sign-in", () => {
     expect(auth.needsTwoStepSetup()).toBe(false);
     expect(auth.isSignedIn()).toBe(true);
   });
+
+  it("remembers that a first password must be replaced, until it is", async () => {
+    const auth = await serviceWith(async () =>
+      json(200, { access_token: "a", refresh_token: "r", password_change_required: true }),
+    );
+    await auth.login({ identifier: "ama@example.test", password: "pw" });
+    expect(auth.needsNewPassword()).toBe(true);
+    await auth.passwordChanged();
+    expect(auth.needsNewPassword()).toBe(false);
+    expect(auth.isSignedIn()).toBe(true);
+  });
 });

@@ -174,6 +174,71 @@ describe("sync engine", () => {
     expect((await engine.status()).blocked).toBe(code);
   });
 
+  it("does not count a held sale as waiting, and settles it when asked again", async () => {
+    let answer = "held";
+    const { repo, server, engine } = await setup({ decide: () => answer });
+    await engine.syncNow();
+    expect((await outbox(repo))[0].state).toBe("held");
+    expect((await sales(repo))[0].sync_status).toBe("pending");
+    expect(await engine.status()).toMatchObject({ waiting: 0, held: 1 });
+    expect(server.requests[0].accepts_held).toBe(true);
+
+    // Not asked again at once, and it stays held if the server cannot be reached.
+    await engine.syncNow();
+    expect(server.requests).toHaveLength(1);
+    server.failNext = networkDown();
+    await engine.syncNow({ retryNow: true });
+    expect((await outbox(repo))[0].state).toBe("held");
+
+    // The move is over (or called off): the server says what happened.
+    answer = "accept";
+    await engine.syncNow({ retryNow: true });
+    expect((await outbox(repo))[0].state).toBe("acked");
+    expect((await sales(repo))[0].sync_status).toBe("synced");
+    expect(await engine.status()).toMatchObject({ waiting: 0, held: 0 });
+  });
+
+  it("waits without losing sales if told the business has moved", async () => {
+    const { repo, server, engine } = await setup();
+    server.failNext = new ApiError({ status: 410, code: "business_moved" });
+    await engine.syncNow();
+    expect((await outbox(repo))[0].state).toBe("pending");
+    expect((await engine.status()).blocked).toBe("business_moved");
+  });
+
+  it("remembers the new address and goes on handing over", async () => {
+    const { repo, server } = await setup();
+    const send = server.api.post;
+    const api = {
+      ...server.api,
+      post: async (...args) => ({ ...(await send(...args)), moved_to: "https://pos.example.com" }),
+    };
+    const engine = createSyncEngine({ api, repo, locks: null, downloadCatalogue: async () => ({}) });
+    await engine.syncNow();
+    expect((await engine.status()).movedTo).toBe("https://pos.example.com");
+  });
+
+  it("after a switch of server, sends what was waiting and downloads the catalogue again", async () => {
+    let answer = "held";
+    const { repo, server } = await setup({ decide: () => answer });
+    const on = (address) =>
+      createSyncEngine({ api: server.api, repo, locks: null, server: address, downloadCatalogue: async () => ({}) });
+    await on("https://old.example.com").syncNow();
+    await repo.setMeta("pull_cursor", 4200);
+    await repo.setMeta("moved_to", "https://pos.example.com");
+
+    // The same server again changes nothing.
+    await on("https://old.example.com").syncNow();
+    expect(await repo.getMeta("pull_cursor")).toBe(4200);
+
+    answer = "accept";
+    const engine = on("https://pos.example.com");
+    await engine.syncNow(); // no "Sync now": the wait belonged to the old server
+    expect((await outbox(repo))[0].state).toBe("acked");
+    expect(await repo.getMeta("pull_cursor")).toBeUndefined();
+    expect((await engine.status()).movedTo).toBeNull();
+  });
+
   it("keeps a whole batch for review if the server refuses the request itself", async () => {
     const { repo, server, engine } = await setup();
     server.failNext = new ApiError({ status: 400, code: "validation_error" });

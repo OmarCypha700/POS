@@ -3,7 +3,13 @@
 #
 # Next to this file, written by provisioning with mode 600:
 #   runtime.env   settings and the runtime database role (no table ownership, no DDL)
-#   migrate.env   DATABASE_URL for the migration role, used only by the `migrate` job
+#   migrate.env   DATABASE_URL for the migration role, used only by the `migrate` and
+#                 `backup` jobs
+#   backup.env    BACKUP_KEY, which seals this customer's backups; only the `backup` job
+#
+# Backups (step 8.6): /srv/acpos/backups/{{ slug }}/files holds the sealed files, written by
+# the `backup` job and copied off the server by deploy/backup.py, which also writes
+# status/status.json. The backend reads that file (read-only) for its daily check-in.
 #
 # The backend shares a network only with the VPS's Caddy and PostgreSQL, never with another
 # customer's containers (doc 07 §4.2).
@@ -31,6 +37,9 @@ services:
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.production
       GUNICORN_WORKERS: "{{ workers }}"
+      BACKUP_STATUS_FILE: /backup-status/status.json
+    volumes:
+      - /srv/acpos/backups/{{ slug }}/status:/backup-status:ro
     cpus: {{ cpus }}
     mem_limit: {{ mem_limit }}
     pids_limit: {{ pids_limit }}
@@ -50,6 +59,19 @@ services:
     profiles: [jobs]
     env_file: [runtime.env, migrate.env]
     command: ["python", "manage.py", "migrate", "--noinput"]
+    restart: "no"
+
+  # Run by deploy/backup.py: docker compose run --rm -T backup   (never left running)
+  backup:
+    <<: *backend
+    profiles: [jobs]
+    env_file: [runtime.env, migrate.env, backup.env]
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.production
+      BACKUP_WORK_DIR: /backups/work
+    volumes:
+      - /srv/acpos/backups/{{ slug }}/files:/backups
+    command: ["python", "manage.py", "backup_hosted", "--dir", "/backups/new"]
     restart: "no"
 
 networks:

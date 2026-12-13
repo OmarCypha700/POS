@@ -86,6 +86,9 @@ class CheckIn(models.Model):
     licence_state = models.CharField(max_length=16)
     devices = models.PositiveIntegerField()
     businesses = models.PositiveIntegerField()
+    # Step 8.6: the VPS's last restore check of a backup (hosted installations only).
+    drill_age_days = models.FloatField(null=True)
+    drill_ok = models.BooleanField(null=True)
     ip = models.CharField(max_length=45, blank=True)
 
     class Meta:

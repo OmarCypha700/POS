@@ -127,7 +127,7 @@ Deprovisioning: final backup → retention hold → stop → drop DB and roles a
 ### 4.5 Moving a customer to another VPS
 
 1. Provision target stack (same version) without data; verify health.
-2. Schedule window; maintenance mode on source (tenant `write_frozen`; devices queue locally).
+2. Schedule window; maintenance mode on source (`freeze_business`: read-only; what tills send is held and moves with the business, step 9.3).
 3. `pg_dump -Fc` source DB → transfer (encrypted) → `pg_restore` with the migration role; rsync media volume; copy secrets.
 4. Run integrity checks: row counts and reconciliation totals (doc 06 §11.1) against source.
 5. Switch DNS/proxy; lift freeze on target; devices sync queued events (idempotent).
@@ -160,6 +160,11 @@ Local installs get: automated nightly PostgreSQL backup to an attached disk + op
 | Per-tenant restore | From shared DB: restore to scratch instance → export tenant package → import (no overwrite of other tenants) | Restore single DB | Restore single DB |
 | Restore tests | Monthly automated restore + reconciliation of a sample | Monthly sample of customers; every customer at least quarterly | Guided test at install |
 
+**As built in step 8.6 (doc 24 §12):**
+- `deploy/backup.py run|drill|drill-due|purge` runs the dedicated customers' nightly sealed dumps, the off-server copy, the retention and the restore checks.
+- The dump is made and sealed in the customer's own container (`backup_hosted`, `backup_drill`).
+- WAL archiving comes with the staging run.
+
 RPO/RTO targets per plan to be set from the S12 staging measurements (step 8.6; spikes/S12-backups.md) (initial proposal: shared cloud RPO ≤ 15 min, RTO ≤ 4 h; dedicated RPO ≤ 24 h with WAL improving to ≤ 15 min, RTO ≤ 4 h). Backup failures alert immediately.
 
 ## 8. Monitoring and observability
@@ -179,7 +184,8 @@ It **does not** hold or query customer transactional data. Installations report 
 Phase 8 details:
 - ADR-058 covers the control centre: staff sign-in with required codes, the allowed heartbeat fields, and the two-person rule for deletion.
 - ADR-057 covers licences: Ed25519, 45 days' validity, 30 days' grace, after which admin changes pause and sales never stop.
-- ADR-059 covers desktop updates from our own feed.
+- ADR-060 (accepted 9 Dec 2026): the shared cloud runs first, directly on Ubuntu without Docker, set up and released by `deploy/host.py`. Docker returns later. The Docker sections of this document describe that later layout.
+- ADR-059 covers desktop updates from our own feed. As built in step 8.8: `deploy/desktop_feed.py add|promote|check|list` publishes to `/srv/acpos/updates`, which Caddy serves on the updates domain.
 
 ## 10. Release, migration and rollback
 

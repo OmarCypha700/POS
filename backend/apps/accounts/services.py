@@ -41,6 +41,17 @@ def hash_token(raw):
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+# No look-alike characters (no 0/o, 1/l/i), so it can be read out over the phone (as step 8.5).
+_FIRST_PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # noqa: S105  characters, not a password
+
+
+def first_password():
+    """A password to hand to someone once: four groups of five letters and digits."""
+    return "-".join(
+        "".join(secrets.choice(_FIRST_PASSWORD_ALPHABET) for _ in range(5)) for _ in range(4)
+    )
+
+
 def _new_raw_token(kind):
     return f"acp_{kind[0]}_{secrets.token_urlsafe(32)}"
 
@@ -71,6 +82,7 @@ def issue_tokens(*, device, membership, family_id=None, setup_only=False):
         membership_id=membership.id,
         tenant_id=membership.tenant_id,
         two_step_setup_required=setup_only,
+        password_change_required=membership.user.must_change_password,
     )
     return result
 
@@ -315,6 +327,12 @@ def choose_membership(user, organisation_id=None):
 # ---------------------------------------------------------------- devices
 
 
+def _check_device_limit():
+    subscriptions.check_limit(
+        "limits.devices", Device.objects.filter(status=Device.Status.ACTIVE).count()
+    )
+
+
 @transaction.atomic
 def register_device(
     *, membership, installation_id, platform, label="", register_id=None, app_version=""
@@ -333,14 +351,22 @@ def register_device(
         changes = {"last_seen_at": timezone.now(), "app_version": app_version or device.app_version}
         if register is not None:
             changes["register"] = register
+        if device.status == Device.Status.RETIRED:
+            _check_device_limit()
+            changes["status"], changes["revoked_at"] = Device.Status.ACTIVE, None
         for field, value in changes.items():
             setattr(device, field, value)
         device.save()
         return device
 
-    subscriptions.check_limit(
-        "limits.devices", Device.objects.filter(status=Device.Status.ACTIVE).count()
-    )
+    # Step 9.3: a till first seen during a move would not be known at the new server, and
+    # what it sent would be lost. One already registered signs in as usual, so it can still
+    # hand over what it holds. After the move (step 9.4) a new one is sent to the new address.
+    moved = org_services.moved_to(membership.tenant_id)
+    if moved:
+        raise org_services.BusinessMoved(moved)
+    org_services.require_writable(membership.tenant_id)
+    _check_device_limit()
     device = Device.objects.create(
         installation_id=installation_id,
         register=register,
@@ -458,6 +484,17 @@ def revoke_device(device, *, actor):
     return device
 
 
+def retire_browser_devices():
+    """After a move (step 9.4): a browser keeps its identity by address, so at the new one it
+    registers afresh. Its old entry can never be used again, and must not take up one of the
+    plan's devices. The desktop app keeps its identity. Returns how many."""
+    now = timezone.now()
+    return Device.objects.filter(
+        status=Device.Status.ACTIVE,
+        platform__in=[Device.Platform.WEB, Device.Platform.PWA],
+    ).update(status=Device.Status.RETIRED, updated_at=now)
+
+
 # ---------------------------------------------------------------- memberships
 
 
@@ -467,7 +504,8 @@ def set_password(user, password, *, actor, keep_family=None):
     device), except the session `keep_family` that is changing its own password. The
     password is never recorded; the audit says only that it changed."""
     user.set_password(password)
-    user.save(update_fields=["password", "updated_at"])
+    user.must_change_password = False
+    user.save(update_fields=["password", "must_change_password", "updated_at"])
     tokens = DeviceToken.objects.filter(membership__user=user, revoked_at__isnull=True)
     if keep_family is not None:
         tokens = tokens.exclude(family_id=keep_family)
@@ -485,6 +523,8 @@ def change_own_password(*, membership, token, current_password, new_password):
     user = membership.user
     if not user.check_password(current_password):
         raise DomainError("The current password is not right.", code="wrong_password")
+    if user.must_change_password and new_password == current_password:
+        raise DomainError("Choose a new password, not the first one.", code="same_password")
     set_password(user, new_password, actor=membership, keep_family=token.family_id)
 
 
@@ -520,6 +560,10 @@ def create_membership(*, user, organisation, actor=None):
 
 @transaction.atomic
 def set_membership_status(membership, status_value, *, actor):
+    active = Membership.Status.ACTIVE
+    if status_value == active and membership.status != active:
+        # Step 9.5: after a smaller plan, a suspended person must not slip back over it.
+        subscriptions.check_limit("limits.staff", Membership.objects.filter(status=active).count())
     before = {"status": membership.status}
     membership.status = status_value
     membership.save(update_fields=["status", "updated_at"])

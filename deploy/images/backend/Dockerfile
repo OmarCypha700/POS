@@ -12,6 +12,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     DJANGO_SETTINGS_MODULE=config.settings.production
 
+# pg_dump and pg_restore 18 for the nightly backup and its restore check (step 8.6): from
+# PostgreSQL's own Debian repository, since Debian's client is older than the server.
+RUN apt-get update     && apt-get install -y --no-install-recommends ca-certificates postgresql-common     && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y     && apt-get install -y --no-install-recommends postgresql-client-18     && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 acpos \
     && useradd --system --uid 10001 --gid acpos --no-create-home --shell /usr/sbin/nologin acpos
 

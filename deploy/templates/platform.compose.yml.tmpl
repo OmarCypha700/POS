@@ -15,6 +15,7 @@ services:
       - /srv/acpos/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
       - /srv/acpos/proxy/sites:/etc/caddy/sites:ro
       - /srv/acpos/frontend:/srv/frontend:ro
+      - /srv/acpos/updates:/srv/updates:ro  # the desktop app's update feed (step 8.8)
       - caddy-data:/data
       - caddy-config:/config
     cap_drop: [ALL]

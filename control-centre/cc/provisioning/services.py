@@ -1,4 +1,5 @@
-"""Provisioning and removal of dedicated installations (step 8.5, doc 24 §5.4, ADR-058).
+"""Provisioning and removal of dedicated installations (step 8.5, doc 24 §5.4, ADR-058), and
+the spec of the shared cloud installed without Docker (`host_spec`, ADR-060).
 
 The control centre never connects into a customer's stack. It hands staff a *spec*: a JSON
 document with everything the VPS needs (names, the secrets from the vault, the first
@@ -39,7 +40,12 @@ GENERATED = {
     Secret.Name.DB_MIGRATE_PASSWORD: "db_migrate_password",
     Secret.Name.DB_RUNTIME_PASSWORD: "db_runtime_password",
     Secret.Name.OWNER_FIRST_PASSWORD: "owner_first_password",
+    Secret.Name.BACKUP_PASSPHRASE: "backup_key",  # seals its backups (step 8.6)
 }
+
+
+# The shared cloud has no first owner (businesses sign up), so no first password.
+HOST_SECRETS = [name for name in GENERATED if name != Secret.Name.OWNER_FIRST_PASSWORD]
 
 
 class ProvisioningError(ValueError):
@@ -65,11 +71,13 @@ def _new_value(name):
     return random.token_urlsafe(48)
 
 
-def ensure_secrets(installation, *, by):
+def ensure_secrets(installation, *, by, only=None):
     """The installation's secrets, made where missing. Returns {spec name: value}."""
     have = {s.name: s for s in Secret.objects.filter(installation=installation)}
     values, made = {}, []
     for name, key in GENERATED.items():
+        if only is not None and name not in only:
+            continue
         secret = have.get(name)
         if secret is None:
             secret = Secret(installation=installation, name=name)
@@ -148,6 +156,42 @@ def provisioning_spec(installation, *, by, code, request=None):
         },
         "secrets": values,
         "licence": licence.document,
+    }
+
+
+def host_spec(installation, *, by, code, request=None):
+    """Everything deploy/host.py needs to set up (or re-run) the shared cloud on its server
+    (ADR-060). No licence (the shared cloud reads plans from its own database) and no owner
+    (businesses sign up)."""
+    if installation.deployment != Installation.Deployment.SHARED:
+        raise ProvisioningError(
+            f"{installation} is {installation.deployment}: use provisioning_spec for it."
+        )
+    if installation.state not in (Installation.State.PLANNED, Installation.State.ACTIVE):
+        raise ProvisioningError(f"{installation} is {installation.state}.")
+    if installation.vps is None:
+        raise ProvisioningError(f"Choose the server for {installation} first.")
+    if not settings.PUBLIC_URL.startswith("https://") and not settings.DEBUG:
+        raise ProvisioningError("Set PUBLIC_URL (https) so the installation can check in.")
+    _check(by, "provisioning.provision_installation", code)
+    with transaction.atomic():
+        values = ensure_secrets(installation, by=by, only=HOST_SECRETS)
+    record(by, "provisioning.host_spec_issued", obj=installation, request=request)
+    return {
+        "format": SPEC_FORMAT,
+        "kind": "host",
+        "issued_at": _iso(timezone.now()),
+        "issued_by": by.get_username(),
+        "installation": {
+            "id": str(installation.installation_id),
+            "slug": installation.slug,
+            "domain": installation.domain,
+            "deployment": installation.deployment,
+            "plan": installation.plan,
+            "version": installation.version,
+        },
+        "control_centre_url": settings.PUBLIC_URL,
+        "secrets": values,
     }
 
 

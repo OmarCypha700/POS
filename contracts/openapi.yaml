@@ -2288,6 +2288,44 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/move-report:
+    get:
+      operationId: api_v1_move_report_retrieve
+      description: |-
+        The reconciliation report of the business's last move (step 9.6): what was moved, the
+        totals on both servers and whether they match. It holds no records, only how many and how
+        much. Null for a business that was never moved. It can be read while the business is
+        frozen, so the server it left still shows it.
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoveReportResponse'
+          description: ''
+  /api/v1/move-report/file:
+    get:
+      operationId: api_v1_move_report_file_retrieve
+      description: The whole report as a file to keep, with every count, total and
+        checksum.
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/organisation:
     get:
       operationId: api_v1_organisation_retrieve
@@ -6334,10 +6372,12 @@ components:
       enum:
       - active
       - revoked
+      - retired
       type: string
       description: |-
         * `active` - Active
         * `revoked` - Revoked
+        * `retired` - Retired
     DiscountLimit:
       type: object
       properties:
@@ -6482,12 +6522,14 @@ components:
       - accepted_with_conflict
       - duplicate
       - rejected
+      - held
       type: string
       description: |-
         * `accepted` - accepted
         * `accepted_with_conflict` - accepted_with_conflict
         * `duplicate` - duplicate
         * `rejected` - rejected
+        * `held` - held
     Expense:
       type: object
       properties:
@@ -7131,6 +7173,8 @@ components:
         approval_rules:
           type: object
           additionalProperties: {}
+        moved_to:
+          type: string
         offline_approvers:
           type: array
           items:
@@ -7288,6 +7332,15 @@ components:
       description: |-
         * `test` - Test
         * `live` - Live
+    MoveReportResponse:
+      type: object
+      properties:
+        report:
+          type: object
+          additionalProperties: {}
+          nullable: true
+      required:
+      - report
     NeverPrintedLabel:
       type: object
       properties:
@@ -9812,6 +9865,9 @@ components:
         app_version:
           type: string
           maxLength: 50
+        accepts_held:
+          type: boolean
+          default: false
         events:
           type: array
           items: {}
@@ -9833,6 +9889,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/EventResult'
+        moved_to:
+          type: string
       required:
       - batch_id
       - results
@@ -11067,6 +11125,9 @@ components:
         two_step_setup_required:
           type: boolean
           default: false
+        password_change_required:
+          type: boolean
+          default: false
         organisation_id:
           type: string
           format: uuid
@@ -11917,6 +11978,9 @@ components:
           type: string
           format: uuid
         two_step_setup_required:
+          type: boolean
+          default: false
+        password_change_required:
           type: boolean
           default: false
       required:

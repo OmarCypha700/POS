@@ -17,6 +17,8 @@ class PushSerializer(serializers.Serializer):
     batch_id = serializers.UUIDField()
     client_schema_version = serializers.IntegerField(min_value=0)
     app_version = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    # Step 9.3: this till understands the answer "held" (a business being moved).
+    accepts_held = serializers.BooleanField(required=False, default=False)
     events = serializers.ListField(
         child=serializers.JSONField(), allow_empty=True, max_length=settings.SYNC_MAX_BATCH
     )
@@ -26,7 +28,7 @@ class EventResultSerializer(serializers.Serializer):
     event_id = serializers.CharField(allow_null=True)
     idempotency_key = serializers.CharField(allow_null=True)
     status = serializers.ChoiceField(
-        choices=["accepted", "accepted_with_conflict", "duplicate", "rejected"]
+        choices=["accepted", "accepted_with_conflict", "duplicate", "rejected", "held"]
     )
     original_status = serializers.CharField(required=False)
     sale_id = serializers.UUIDField(required=False)
@@ -57,6 +59,8 @@ class PushResponseSerializer(serializers.Serializer):
     batch_id = serializers.UUIDField()
     server_time = serializers.DateTimeField()
     results = EventResultSerializer(many=True)
+    # Step 9.4: present once the business has moved: the address to open instead.
+    moved_to = serializers.CharField(required=False)
 
 
 @method_decorator(transaction.non_atomic_requests, name="dispatch")
@@ -69,6 +73,7 @@ class PushView(APIView):
     """
 
     required_permissions = {"POST": AUTHENTICATED}
+    allowed_while_frozen = True  # held, not applied (step 9.3)
 
     @extend_schema(request=PushSerializer, responses=PushResponseSerializer)
     def post(self, request):

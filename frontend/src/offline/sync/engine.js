@@ -15,6 +15,7 @@ import { SYNC_CLIENT_SCHEMA_VERSION } from "./events";
  *   pending ──send──► sending ──ack──► acked
  *                        │
  *                        ├─ network / server error ─► failed (retried after back-off)
+ *                        ├─ business being moved ───► held (the server has it; asked again)
  *                        └─ rejected by server ─────► requires_review (kept; never deleted)
  *
  * Rules that protect sales:
@@ -24,11 +25,23 @@ import { SYNC_CLIENT_SCHEMA_VERSION } from "./events";
  * - Interrupted sends ("sending" at start-up) go back to pending. Resending is safe because
  *   the server answers repeated idempotency keys with "duplicate".
  * - Events are sent oldest first, at most `maxBatch` per request.
+ * - A "held" event (step 9.3) has reached the server, which applies it once the move is done
+ *   or called off. It no longer counts as waiting, and is asked about again from time to
+ *   time: the answer is then what happened to it, and the local records follow. Until then
+ *   they stay as "not sent yet", so balances go on counting it.
+ * - A business that has moved (step 9.4) says so with the new address (`moved_to`), which is
+ *   remembered for the notice. A desktop till that then switches server keeps its outbox,
+ *   sends it to the new one, and downloads the catalogue again in full.
  */
 
 const BASE_DELAY_MS = 2_000;
 const MAX_DELAY_MS = 5 * 60_000;
-const BLOCKED_RETRY_MS = { tenant_write_frozen: 60_000, client_upgrade_required: 5 * 60_000 };
+const BLOCKED_RETRY_MS = {
+  tenant_write_frozen: 60_000,
+  business_moved: 5 * 60_000,
+  client_upgrade_required: 5 * 60_000,
+};
+const HELD_RETRY_MS = 5 * 60_000;
 const ACKED_RETENTION_MS = 30 * 24 * 60 * 60_000;
 const MAX_BATCHES_PER_SYNC = 20;
 
@@ -58,7 +71,9 @@ function wasAccepted(result) {
 /**
  * @param {{ api: object, repo: import("../repo").LocalRepository, now?: () => number,
  *           random?: () => number, maxBatch?: number, downloadCatalogue?: Function,
- *           locks?: { request: Function } | null }} deps
+ *           locks?: { request: Function } | null, server?: string | null }} deps
+ *   `server` is the desktop app's chosen server; null in a browser, where each address has
+ *   its own database.
  */
 export function createSyncEngine({
   api,
@@ -68,6 +83,7 @@ export function createSyncEngine({
   maxBatch = 200,
   downloadCatalogue = defaultDownload,
   locks = globalThis.navigator?.locks ?? null,
+  server = null,
 }) {
   const listeners = new Set();
   let running = null;
@@ -88,7 +104,16 @@ export function createSyncEngine({
     rows.sort((a, b) => a.device_seq - b.device_seq);
     // `retryNow` (someone pressed Sync now, or the network just came back) skips the wait.
     const due = retryNow ? -1 : rows.findIndex((row) => (row.next_attempt_at ?? 0) > t);
-    return rows.slice(0, due === -1 ? rows.length : due).slice(0, maxBatch);
+    const ready = rows.slice(0, due === -1 ? rows.length : due);
+    // Events the server holds are asked about after the ones it doesn't have yet, and never
+    // hold those up.
+    const held = await repo.query("outbox", { index: "state", equals: "held" });
+    ready.push(
+      ...held
+        .filter((row) => retryNow || (row.next_attempt_at ?? 0) <= t)
+        .sort((a, b) => a.device_seq - b.device_seq),
+    );
+    return ready.slice(0, maxBatch);
   }
 
   async function recoverInterrupted() {
@@ -98,6 +123,26 @@ export function createSyncEngine({
       for (const row of stuck) await repo.put("outbox", { ...row, state: "pending" });
     });
     recovered = true;
+  }
+
+  /** After "Switch server" (step 9.4): the pull cursor counted the old server's changes, and
+   * whatever was waiting out a delay should be tried on the new one at once. */
+  async function noteServer() {
+    if (!server) return;
+    const before = await repo.getMeta("server_origin");
+    if (before === server) return;
+    await repo.transaction(["meta", "outbox"], async () => {
+      if (before) {
+        await repo.setMeta("pull_cursor", undefined);
+        await repo.setMeta("moved_to", null);
+        for (const state of [...READY_STATES, "held"]) {
+          for (const row of await repo.query("outbox", { index: "state", equals: state })) {
+            await repo.put("outbox", { ...row, next_attempt_at: 0 });
+          }
+        }
+      }
+      await repo.setMeta("server_origin", server);
+    });
   }
 
   /** Save each entry's new outbox state, and mirror the outcome onto the local records the
@@ -176,18 +221,23 @@ export function createSyncEngine({
         batch_id: uuidv7(),
         client_schema_version: SYNC_CLIENT_SCHEMA_VERSION,
         app_version: APP_VERSION,
+        accepts_held: true,
         events: entries.map((e) => e.event),
       });
     } catch (error) {
+      // What the server already holds stays held, whatever went wrong this time.
+      const kept = () => ({ outbox: { state: "held", next_attempt_at: now() + HELD_RETRY_MS } });
+      const unlessHeld = (update) =>
+        settle(entries, (e) => (e.state === "held" ? kept() : update(e)));
       const blockedFor = BLOCKED_RETRY_MS[error?.code];
       if (blockedFor) {
         memory.blocked = error.code;
-        await settle(entries, () => ({
+        await unlessHeld(() => ({
           outbox: { state: "pending", next_attempt_at: now() + blockedFor },
         }));
       } else if (isTransient(error)) {
         if (error.status === 401) memory.blocked = "signed_out";
-        await settle(entries, (e) => ({
+        await unlessHeld((e) => ({
           outbox: {
             state: "failed",
             attempts: (e.attempts ?? 0) + 1,
@@ -198,7 +248,7 @@ export function createSyncEngine({
       } else {
         // The server refused the whole request for a reason retrying cannot fix. Keep every
         // sale for review rather than resend forever.
-        await settle(entries, () => ({
+        await unlessHeld(() => ({
           outbox: { state: "requires_review", last_error: error.code || "request_rejected" },
           sale: { sync_status: "needs_attention", error_code: error.code, error_detail: error.message },
         }));
@@ -207,9 +257,20 @@ export function createSyncEngine({
       throw error;
     }
 
+    if (response.moved_to) await repo.setMeta("moved_to", response.moved_to);
     const byId = new Map(response.results.map((r) => [r.event_id, r]));
     await settle(entries, (entry) => {
       const result = byId.get(entry.event_id);
+      if (result?.status === "held" || (!result && entry.state === "held")) {
+        return {
+          outbox: {
+            state: "held",
+            next_attempt_at: now() + HELD_RETRY_MS,
+            result: result ?? entry.result,
+            last_error: null,
+          },
+        };
+      }
       if (!result) {
         return {
           outbox: {
@@ -255,6 +316,7 @@ export function createSyncEngine({
 
   async function runSync({ catalogue = true, retryNow = false } = {}) {
     await recoverInterrupted();
+    await noteServer();
     let pushError = null;
     try {
       for (let i = 0; i < MAX_BATCHES_PER_SYNC; i += 1) {
@@ -306,12 +368,14 @@ export function createSyncEngine({
       );
       return {
         waiting: waiting.length,
+        held: await count("held"),
         failed: await count("failed"),
         needsAttention: await count("requires_review"),
         oldestWaitingAt: oldest,
         lastSuccessAt: memory.lastSuccessAt,
         lastError: memory.lastError,
         blocked: memory.blocked,
+        movedTo: (await repo.getMeta("moved_to")) ?? null,
         catalogueSyncedAt: (await repo.getMeta("catalogue_synced_at")) ?? null,
         syncing: running !== null,
         checkedAt: now(), // reference time for "N min ago" displays

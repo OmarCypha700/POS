@@ -27,6 +27,8 @@ const TILL_REFRESH_MS = 5 * 60_000;
 async function loadTillContext(repo) {
   try {
     const me = await auth.me();
+    // Step 9.4: null again if the move was undone, and on the new server.
+    await repo.setMeta("moved_to", me.moved_to || null);
     const context = {
       device_id: me.device.id,
       register_id: me.device.register_id,
@@ -78,6 +80,11 @@ async function loadTillContext(repo) {
   }
 }
 
+/** The desktop app's chosen server; null in a browser (step 9.4). */
+function desktopServer() {
+  return typeof window === "undefined" ? null : (window.acposDesktop?.serverOrigin ?? null);
+}
+
 function onlineNow() {
   return typeof navigator === "undefined" ? true : navigator.onLine;
 }
@@ -89,7 +96,7 @@ function onlineNow() {
 export function SyncProvider({ children, onSignedOut }) {
   const tenantId = sessionStore.getSession()?.tenant_id;
   const repo = useMemo(() => (tenantId ? tenantRepository(tenantId) : null), [tenantId]);
-  const engine = useMemo(() => (repo ? createSyncEngine({ api, repo }) : null), [repo]);
+  const engine = useMemo(() => (repo ? createSyncEngine({ api, repo, server: desktopServer() }) : null), [repo]);
   const [scheduler, setScheduler] = useState(null);
   const [status, setStatus] = useState(null);
   const [online, setOnline] = useState(onlineNow);
@@ -102,7 +109,11 @@ export function SyncProvider({ children, onSignedOut }) {
     if (!repo) return undefined;
     let cancelled = false;
     loadTillContext(repo).then(
-      (result) => !cancelled && setTill({ loading: false, ...result }),
+      (result) => {
+        if (cancelled) return;
+        setTill({ loading: false, ...result });
+        engine.status().then(setStatus, () => {}); // shows a move at once
+      },
       (error) => {
         if (cancelled) return;
         if (error.status === 401) onSignedOut?.();
@@ -113,7 +124,7 @@ export function SyncProvider({ children, onSignedOut }) {
     return () => {
       cancelled = true;
     };
-  }, [repo, onSignedOut, tillVersion]);
+  }, [repo, engine, onSignedOut, tillVersion]);
 
   useEffect(() => {
     if (!repo) return undefined;

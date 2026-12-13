@@ -360,6 +360,20 @@ def test_the_platform_services_render_without_published_database_ports():
     assert "--data-checksums" in postgres["environment"]["POSTGRES_INITDB_ARGS"]
     with pytest.raises(render.RenderError):
         render.platform_files(acme_email="not-an-email")
+    assert "proxy/sites/updates.caddy" not in files  # only when an updates domain is given
+
+
+def test_the_update_feed_is_served_read_only_as_plain_files():
+    files = render.platform_files(
+        acme_email="ops@example.test", updates_domain="updates.example.test"
+    )
+    site = files["proxy/sites/updates.caddy"]
+    assert site.startswith("# The desktop app's update feed") and "updates.example.test {" in site
+    assert "reverse_proxy" not in site and "hide .*" in site
+    caddy = yaml.safe_load(files["platform/compose.yml"])["services"]["caddy"]
+    assert "/srv/acpos/updates:/srv/updates:ro" in caddy["volumes"]
+    with pytest.raises(render.RenderError, match="updates domain"):
+        render.platform_files(acme_email="ops@example.test", updates_domain="bad domain")
 
 
 CADDY = REPO / "tools" / "caddy" / ("caddy.exe" if sys.platform == "win32" else "caddy")
@@ -370,7 +384,10 @@ def test_the_rendered_caddy_configuration_is_valid(tmp_path):
     caddy = str(CADDY) if CADDY.exists() else shutil.which("caddy")
     sites = tmp_path / "sites"
     sites.mkdir()
-    platform = render.platform_files(acme_email="ops@example.test")
+    platform = render.platform_files(
+        acme_email="ops@example.test", updates_domain="updates.example.test"
+    )
+    (sites / "updates.caddy").write_text(platform["proxy/sites/updates.caddy"], "utf-8")
     caddyfile = platform["proxy/Caddyfile"].replace(
         "import /etc/caddy/sites/*.caddy", f"import {sites.as_posix()}/*.caddy"
     )
@@ -378,6 +395,11 @@ def test_the_rendered_caddy_configuration_is_valid(tmp_path):
     for slug in ("kumasi-mart", "tema-pharmacy"):
         files = render.customer_files(**_customer(slug=slug, domain=f"{slug}.example.test"))
         (sites / f"{slug}.caddy").write_text(files[f"proxy/sites/{slug}.caddy"], "utf-8")
+    # The shared cloud installed without Docker (ADR-060).
+    shared = render.shared_files(
+        slug="cloud", domain="pos.example.test", root="/srv/acpos", acme_email="ops@example.test"
+    )
+    (sites / "cloud.caddy").write_text(shared["caddy/sites/cloud.caddy"], "utf-8")
     result = subprocess.run(  # noqa: S603  our own config, local binary
         [caddy, "validate", "--config", str(tmp_path / "Caddyfile"), "--adapter", "caddyfile"],
         capture_output=True,
@@ -394,3 +416,78 @@ def test_versions_json_is_the_only_place_image_versions_live():
         text = template.read_text(encoding="utf-8")
         for image in (v for k, v in data.items() if k.endswith("_image")):
             assert f"image: {image.split(':')[0]}:" not in text, (template.name, image)
+
+
+# ---------------------------------------------------------------- backups (step 8.6)
+
+
+def test_the_backup_job_has_the_key_and_the_running_backend_does_not():
+    compose = yaml.safe_load(
+        render.customer_files(**_customer())["customers/kumasi-mart/compose.yml"]
+    )
+    job, backend = compose["services"]["backup"], compose["services"]["backend"]
+    assert job["profiles"] == ["jobs"] and job["restart"] == "no"  # never left running
+    assert job["env_file"] == ["runtime.env", "migrate.env", "backup.env"]
+    assert "backup.env" not in backend["env_file"]
+    assert job["volumes"] == ["/srv/acpos/backups/kumasi-mart/files:/backups"]
+    assert backend["volumes"] == ["/srv/acpos/backups/kumasi-mart/status:/backup-status:ro"]
+    assert job["read_only"] and job["user"] == "10001:10001"
+    text = render.customer_backup_env(slug="kumasi-mart", backup_key=secrets.token_urlsafe(48))
+    assert set(_env_file_values(text)) == {"BACKUP_KEY"}
+    with pytest.raises(render.RenderError, match="backup_key"):
+        render.customer_backup_env(slug="kumasi-mart", backup_key="short")
+
+
+def test_the_restore_check_connects_to_the_scratch_database_only():
+    script = "from django.conf import settings; print(settings.DATABASES['default']['NAME'])"
+    plain = _run_production(_runtime_env(), "shell", "-c", script)
+    drill = _run_production(_runtime_env(ACPOS_RESTORE_CHECK="1"), "shell", "-c", script)
+    assert plain.stdout.split()[-1] == "acpos_kumasi_mart", plain.stderr
+    assert drill.stdout.split()[-1] == "acpos_kumasi_mart_drill", drill.stderr
+
+
+# ---------------------------------------------------------------- without Docker (ADR-060)
+
+
+def test_the_shared_clouds_service_is_sandboxed_and_listens_only_locally():
+    files = render.shared_files(
+        slug="cloud", domain="pos.example.test", root="/srv/acpos", acme_email="ops@example.test"
+    )
+    unit = files["systemd/acpos.service"]
+    for line in (
+        "User=acpos",
+        "EnvironmentFile=/srv/acpos/config/runtime.env",
+        "Environment=GUNICORN_BIND=127.0.0.1:8000",
+        "InaccessiblePaths=/srv/acpos/config /srv/acpos/backups/cloud/files",
+        "ProtectSystem=strict",
+        "NoNewPrivileges=yes",
+        "PrivateTmp=yes",
+        "CapabilityBoundingSet=",
+        "MemoryMax=1G",
+    ):
+        assert line in unit.splitlines(), line
+    assert "migrate.env" not in unit and "backup.env" not in unit
+    site = files["caddy/sites/cloud.caddy"]
+    assert "reverse_proxy 127.0.0.1:8000" in site and "root * /srv/acpos/current/frontend" in site
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"root": "srv/acpos"}, "absolute"),
+        ({"root": "/srv/a b"}, "absolute"),
+        ({"workers": "40"}, "workers"),
+        ({"memory_max": "lots"}, "memory_max"),
+        ({"cpu_quota": "2"}, "cpu_quota"),
+        ({"swap": "1G"}, "unknown limit"),
+    ],
+)
+def test_wrong_values_for_the_shared_cloud_are_refused(change, message):
+    values = {"slug": "cloud", "domain": "pos.example.test", "root": "/srv/acpos"}
+    with pytest.raises(render.RenderError, match=message):
+        render.shared_files(**{**values, **change}, acme_email="ops@example.test")
+
+
+def test_gunicorn_listens_where_it_is_told():
+    conf = (DEPLOY / "images" / "backend" / "gunicorn.conf.py").read_text(encoding="utf-8")
+    assert 'bind = os.environ.get("GUNICORN_BIND", "0.0.0.0:8000")' in conf
