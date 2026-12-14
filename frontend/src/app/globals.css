@@ -9,6 +9,13 @@
 /* Dark mode: <html data-theme="dark">, set before paint from the saved choice or the device (lib/theme.js). */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* A screen wide and tall enough for the till to hold still: only its lists scroll. Anything
+   shorter (a phone on its side) scrolls the page as usual. */
+@custom-variant till (@media screen and (min-width: 48rem) and (min-height: 34rem));
+/* A till screen short enough (most laptop browsers) that the sale panel tightens up to leave
+   the item list room. */
+@custom-variant till-short (@media screen and (min-width: 48rem) and (min-height: 34rem) and (max-height: 46rem));
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

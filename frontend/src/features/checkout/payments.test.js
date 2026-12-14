@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   addConfirmedPayment,
   addPayment,
+  canSplit,
   changeMethod,
   hasConfirmedPayment,
   initialPayments,
@@ -118,5 +119,13 @@ describe("a payment the provider confirmed (step 6.3)", () => {
     const summary = paymentSummary("35.00", rows, "GHS");
     expect(summary.canComplete).toBe(true);
     expect(summary.entries[0]).toMatchObject({ method: "momo", payment_attempt_id: "a1" });
+  });
+});
+
+describe("splitting a payment", () => {
+  it("is offered only when there is something to pay for", () => {
+    expect(canSplit(0, "0.00")).toBe(false);
+    expect(canSplit(1, "0.00")).toBe(false); // discounted to nothing
+    expect(canSplit(1, "12.50")).toBe(true);
   });
 });

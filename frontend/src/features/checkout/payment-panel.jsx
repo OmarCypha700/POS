@@ -9,7 +9,7 @@ import { formatMoney } from "@/domain/money";
 import { PAYMENT_LABELS, PAYMENT_METHODS } from "@/domain/sale";
 
 import { suggestedCash } from "./cart";
-import { addPayment, changeMethod, removePayment, updatePayment } from "./payments";
+import { changeMethod, removePayment, updatePayment } from "./payments";
 
 const SHORT_LABELS = { cash: "Cash", momo: "MoMo", card: "Card", bank_transfer: "Bank", credit: "Credit" };
 
@@ -39,7 +39,7 @@ export function PaymentPanel({
   const { allocation, due } = summary;
 
   return (
-    <fieldset className="grid gap-3" disabled={disabled}>
+    <fieldset className="grid gap-3 till-short:gap-1.5" disabled={disabled}>
       <legend className="sr-only">Payment</legend>
       {payments.map((row, index) => {
         const amountId = `pay-amount-${row.key}`;
@@ -60,16 +60,17 @@ export function PaymentPanel({
           );
         }
         return (
-          <div key={row.key} className="grid gap-2 rounded-lg bg-muted/60 p-2.5" data-testid="payment-row">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">{label}</span>
-              {!single && (
+          <div key={row.key} className="grid gap-2 rounded-lg bg-muted/60 p-2.5 till-short:gap-1 till-short:p-2" data-testid="payment-row">
+            {/* One way of paying needs no heading: the method buttons say it. */}
+            {!single && (
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">{label}</span>
                 <Button type="button" size="sm" variant="ghost"
                   onClick={() => onChange(removePayment(payments, row.key))}>
                   Remove
                 </Button>
-              )}
-            </div>
+              </div>
+            )}
             <div
               className="grid gap-1"
               style={{ gridTemplateColumns: `repeat(${methods.length}, minmax(0, 1fr))` }}
@@ -82,6 +83,7 @@ export function PaymentPanel({
                   type="button"
                   size="sm"
                   variant={row.method === method ? "default" : "outline"}
+                  className="till-short:h-7"
                   aria-pressed={row.method === method}
                   aria-label={PAYMENT_LABELS[method]}
                   onClick={() => onChange(changeMethod(payments, row.key, method, total, currency))}
@@ -99,6 +101,7 @@ export function PaymentPanel({
             </Label>
             <Input
               id={amountId}
+              className="till-short:h-8"
               inputMode="decimal"
               autoComplete="off"
               value={row.amount}
@@ -106,12 +109,12 @@ export function PaymentPanel({
             />
             {row.method === "cash" && single && (
               <div className="flex flex-wrap gap-1">
-                <Button type="button" size="sm" variant="secondary" disabled={nothingDue}
+                <Button type="button" size="sm" variant="secondary" className="px-2 text-xs till-short:h-7" disabled={nothingDue}
                   onClick={() => onChange(updatePayment(payments, row.key, { amount: total }))}>
                   Exact
                 </Button>
                 {suggestedCash(total, currency).map((amount) => (
-                  <Button key={amount} type="button" size="sm" variant="secondary"
+                  <Button key={amount} type="button" size="sm" variant="secondary" className="px-2 text-xs till-short:h-7"
                     onClick={() => onChange(updatePayment(payments, row.key, { amount }))}>
                     {formatMoney(amount, currency)}
                   </Button>
@@ -142,12 +145,9 @@ export function PaymentPanel({
           </div>
         );
       })}
-      <Button type="button" variant="outline" size="sm" disabled={nothingDue}
-        onClick={() => onChange(addPayment(payments, total, currency))}>
-        Split payment
-      </Button>
+      {/* Change due stays in view when a full sale panel scrolls this part. */}
       {summary.entries.length > 0 && !summary.problem && (
-        <div className="grid gap-1 text-sm">
+        <div className="grid gap-1 text-sm till:sticky till:bottom-0 till:bg-card">
           {!single && (
             <p className="flex justify-between">
               <span>Paid</span>

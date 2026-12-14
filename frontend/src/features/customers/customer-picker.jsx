@@ -87,7 +87,7 @@ export function CustomerPicker({ customer, onChange, currency, canCreate }) {
 
   if (!open) {
     return (
-      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+      <Button type="button" variant="outline" size="sm" className="till-short:h-7" onClick={() => setOpen(true)}>
         Add customer to sale
       </Button>
     );

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -140,7 +141,7 @@ function FindReceipt({ onFound }) {
  * One sale with its voids and returns, and the Void and Return buttons. `source` is a local
  * sale record or a sale from the server.
  */
-function SaleCorrections({ source, fromServer, onClose, receipt = null }) {
+function SaleCorrections({ source, fromServer, onClose, receipt = null, onList = onClose }) {
   const { repo, status } = useSync();
   const canReverse = useCanReverse();
   const [local, setLocal] = useState(null);
@@ -163,6 +164,7 @@ function SaleCorrections({ source, fromServer, onClose, receipt = null }) {
   }
   return (
     <div className="grid gap-3">
+      {onList && <Breadcrumbs items={[{ label: "Sales", onClick: onList }, { label: sale.receipt_no }]} />}
       {receipt ?? (
         <div className="grid gap-1">
           <h2 className="text-xl font-semibold">
@@ -229,6 +231,7 @@ function DeviceSales() {
       <SaleCorrections
         source={open}
         fromServer={false}
+        onList={() => setOpen(null)}
         receipt={<Receipt sale={open} copy onNewSale={() => setOpen(null)} primaryLabel="Back to sales" />}
       />
     );

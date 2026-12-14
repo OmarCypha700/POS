@@ -22,13 +22,15 @@ Accounts (all share the demo password): `owner@demo.test`, `manager@demo.test`, 
 
 - Sign in as **cashier@demo.test**. The app opens on Checkout and asks which register this device is. Only **Till 1 (R1) · Accra branch** is offered, because that is the only register the cashier may sell at.
 - Point out the menu: no Products or Business admin for a cashier.
+- On a wide screen the menu can be narrowed to icons (the button by the business name), which leaves room for more products, and each group (Sell, Stock, …) folds away with its arrow. Both are remembered on that device.
+- Each product card shows what is left at this branch. It turns red at **5 or fewer**, and solid red when out of stock.
 
 ## 2. Ring up a sale (2 min)
 
 - Tap **Milo 400g** twice and type `6001002` + Enter in the search box (a barcode scanner does the same). Peak Milk is added.
 - Tap **GHS 100.00** (or type it): the change is shown. **Complete sale**.
 - The receipt switches to **"Sent to the server."** within a couple of seconds. **Print** works with any printer the computer has.
-- **Other payment methods (step 3.1):** add **Milo 400g**, press **MoMo** (the amount owed is filled in), change it to `20`, type a reference, press **Split payment** (cash 15.00 is added for the rest), change the cash to `20`. Change shows **GHS 5.00**. The receipt lists both payments and stars the MoMo line: *recorded by the cashier, not verified by this app*. Point out that the app never checks MoMo or card payments; the cashier must look at the confirmation message or the card machine.
+- **Other payment methods (step 3.1):** add **Milo 400g**, press **MoMo** (the amount owed is filled in), change it to `20`, type a reference, press **Split** (cash 15.00 is added for the rest), change the cash to `20`. Change shows **GHS 5.00**. The receipt lists both payments and stars the MoMo line: *recorded by the cashier, not verified by this app*. Point out that the app never checks MoMo or card payments; the cashier must look at the confirmation message or the card machine.
 
 ## 3. Keep selling with no internet (3 min)
 
@@ -40,7 +42,7 @@ Accounts (all share the demo password): `owner@demo.test`, `manager@demo.test`, 
 
 ## 4. Selling more than the shelf says (2 min)
 
-- Sell **3 × Coca-Cola 500ml** (only 2 recorded at Accra). The cart warns **"Only 2 in stock on record"** but lets the sale through. A cashier must never be blocked from selling what is physically in the customer's hand.
+- Sell **3 × Coca-Cola 500ml** (only 2 recorded at Accra: the card shows **2 left** in red). The cart warns **"Only 2 in stock on record"** but lets the sale through. A cashier must never be blocked from selling what is physically in the customer's hand.
 - Sign out, then sign in as **manager@demo.test** and open **Needs attention**.
 - Under **Flags for managers**: *"Coca-Cola 500ml went below zero (-1.000). Count it and adjust the stock."*
 - Go to **Products**, press **Count stock** on Coca-Cola, enter the real count (e.g. 24) and save. Back on **Needs attention**, press **Mark resolved**. Every step is recorded in the audit log.
@@ -54,7 +56,7 @@ Accounts (all share the demo password): `owner@demo.test`, `manager@demo.test`, 
 ## 6. Customers who pay later (3 min)
 
 - At **Checkout**, add two Milo, then **Add customer to sale** → **New customer**: type a name and phone and press **Save customer**. This works offline too.
-- Enter cash 20, press **Split payment** and switch the new row to **Credit**: it fills in what is still owed. Complete the sale. The receipt shows "On credit" and "Now owes".
+- Enter cash 20, press **Split** and switch the new row to **Credit**: it fills in what is still owed. Complete the sale. The receipt shows "On credit" and "Now owes".
 - On **Customers**, the list shows who owes what and the total. Open the customer: **Record a payment** (e.g. MoMo 15 with a reference). The balance drops at once. Unsent entries are marked "Not sent yet" until the device syncs.
 - Online, the statement shows every sale and payment with the running balance. **Edit details** can set a credit limit: going past it only warns; it never stops a sale.
 
@@ -85,7 +87,7 @@ Accounts (all share the demo password): `owner@demo.test`, `manager@demo.test`, 
 ## 8a2. Discounts and held sales (2 min)
 
 - Sign in as the cashier (cashier@demo.test). Add Frytol Oil and Bread. Press **%** on the oil, type 5 and Apply: GHS 1.90 off, and the till shows "your limit 5%".
-- Press **Hold sale**: the cart empties and **Held sales (1)** appears. Use it while a customer fetches money; it survives closing the browser. Open **Held sales → Continue** to bring it back (prices are refreshed).
+- Press **Hold**: the cart empties and **Held sales (1)** appears. Use it while a customer fetches money; it survives closing the browser. Open **Held sales → Continue** to bring it back (prices are refreshed).
 - Press **Discount on the whole sale**, type 10: the till says the biggest discount on an item is now 14.50%, above the cashier's 5%, and the button becomes **Ask a manager and complete**. Press it: the manager types their PIN on this till (or approves on their phone, on the Approvals page). The receipt shows each discount and "You saved".
 - As the general manager, **Approvals → When approval is needed**: each role's limit (cashier 5%, supervisor 10%, branch manager 20%, general manager no limit).
 - Points: a supervisor can approve only up to their own limit; the server checks every discount again and flags one above the limit that has no valid approval, but never refuses the sale; held sales stay on that till and go when the shift closes.
@@ -148,9 +150,9 @@ Accounts (all share the demo password): `owner@demo.test`, `manager@demo.test`, 
 
 ## 8i. Staff (2 min)
 
-- As the general manager (manager@demo.test), open **Staff**: everyone who can sign in, with each role and where it applies (the cashier only at Till 1, the branch manager only at Kumasi).
+- As the general manager (manager@demo.test), open **Staff**: a table of everyone who can sign in, with each role and where it applies (the cashier only at Till 1, the branch manager only at Kumasi), their status, and quick actions on a wide screen.
 - **Add a person**: a name, a phone number, a password twice, role **Cashier**, **Some tills** → Till 1. They can sign in at once with that phone and password, and see only Till 1.
-- **Change** on that person: **Forgot their password?** sets a new one and signs them out everywhere; **Turn off access** stops them signing in at once (their sales keep their name). The owner's card has no Change button for a manager, and only an owner can make someone an owner.
+- Click that person's row (or **Open**) for their page: **Forgot their password?** sets a new one and signs them out everywhere; **Turn off access** stops them signing in at once (their sales keep their name). **Staff** at the top goes back to the table. A manager opening the owner sees no changes to make, and only an owner can make someone an owner.
 - **Settings → My password**: anyone changes their own password; their other devices are signed out.
 - Do not change the demo accounts' passwords during a demo: the next demo uses them.
 
@@ -180,7 +182,7 @@ Accounts (all share the demo password): `owner@demo.test`, `manager@demo.test`, 
 
 - Sign in as the general manager: the Audit log (**Sign-in, devices and data**) shows "Kofi Asante signed in." with the device. No IP addresses are kept.
 - In the second tab, type a wrong password for cashier@demo.test a few times: each is recorded ("Someone typed a wrong password for Yaw Owusu's account (3 in a row)."). After 10 in a row the account is paused for 15 minutes; even the right password is refused, and the screen says until when and who can help. A till that is already signed in keeps selling.
-- As the owner or general manager, **Staff** shows "Paused until HH:MM (too many wrong passwords)". **Change → Let them sign in now**, and the cashier signs in. Every step is in the Audit log.
+- As the owner or general manager, **Staff** shows "Paused until HH:MM (too many wrong passwords)". Open their row and press **Let them sign in now** (also a button in the table on a wide screen), and the cashier signs in. Every step is in the Audit log.
 - Points: guessing gets nowhere, because nothing is even checked while paused. An owner's pause can be lifted only by an owner.
 - After sections 8j–8m the demo has a Senior cashier role and Kojo Senior in it; reset before the next demo, or copy to a different name.
 
@@ -270,7 +272,7 @@ Needs two installations and the commands of [26-MOVE-RUNBOOK](26-MOVE-RUNBOOK.md
 
 - A new owner sees **Getting started** at the till: business details, first products, first sale. Each step ticks itself off. A brand-new till with no products says "No products yet" with a link to add the first one, and the "Added …" message links back to the till.
 - **Settings → Business details on receipts**: the demo already has an address, phone and message. Change the message (for example "Thank you for buying!") or add a TIN (optional, shown as given). The next receipt shows the change, offline too.
-- **Settings → This device** (every role, works offline): whether this phone or computer can sell offline: secure address, app saved for offline use, storage kept by the browser, space, installed as an app, share sheet. Use it at a shop to see at a glance whether the phone is ready. On a phone the menu is one row that scrolls sideways.
+- **Settings → This device** (every role, works offline): whether this phone or computer can sell offline: secure address, app saved for offline use, storage kept by the browser, space, installed as an app, share sheet. Use it at a shop to see at a glance whether the phone is ready. On a phone the menu opens from the button at the top left.
 - On a receipt, **Share** opens the phone's share sheet so the customer gets it on WhatsApp. On a laptop it copies the text instead.
 - **Settings → Your plan** shows usage against the plan, for example "Products 13 of 20000". Limits are plan data, and the server enforces them.
 

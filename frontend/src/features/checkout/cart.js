@@ -147,3 +147,16 @@ export function formatQuantity(quantity) {
 export function isOutOfStock(onHand) {
   return onHand !== null && new Big(onHand).lte(0);
 }
+
+/**
+ * The till's "running low" line. Products carry no reorder level of their own yet, so one
+ * figure serves them all: this many or fewer, of whatever unit the product is sold in.
+ */
+export const LOW_STOCK_AT = 5;
+
+/** "out", "low" or "ok" for the stock on record; null when it is not known. */
+export function stockLevel(onHand) {
+  if (onHand === null) return null;
+  if (isOutOfStock(onHand)) return "out";
+  return new Big(onHand).lte(LOW_STOCK_AT) ? "low" : "ok";
+}

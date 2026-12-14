@@ -107,3 +107,8 @@ export function changeMethod(payments, key, method, total, currency) {
   const reference = method === "cash" || method === "credit" ? "" : row.reference;
   return updatePayment(payments, key, { method, amount, reference });
 }
+
+/** "Split" adds another way to pay: there must be something on the sale to pay for. */
+export function canSplit(lineCount, total) {
+  return lineCount > 0 && new Big(total).gt(0);
+}

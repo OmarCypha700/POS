@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,7 +16,16 @@ import { sessionStore } from "@/services/api/session-store";
 import { staffApi } from "@/services/api/staff";
 import { twoStepApi } from "@/services/api/two-step";
 
-import { isOwner, newMemberBody, passwordProblem, scopeText, sortMembers, sortRoles, STATUS_TEXT } from "./staff-logic";
+import {
+  isOwner,
+  memberAbilities,
+  newMemberBody,
+  passwordProblem,
+  scopeText,
+  sortMembers,
+  sortRoles,
+  STATUS_TEXT,
+} from "./staff-logic";
 
 const selectClass = "h-10 rounded-lg border bg-card pl-3 text-sm shadow-xs";
 
@@ -48,9 +58,7 @@ export function Staff() {
   const { till, online } = useSync();
   const permissions = till.context?.permissions ?? [];
   const canAdd = permissions.includes("access_control.member.create");
-  const canEdit = permissions.includes("access_control.member.edit");
-  const canResetTwoStep = permissions.includes("access_control.member.two_step_reset");
-  const canUnpause = permissions.includes("access_control.member.unpause");
+  const [openId, setOpenId] = useState(null);
   const [data, setData] = useState({ loading: true });
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
@@ -84,10 +92,28 @@ export function Staff() {
   if (data.error) return <FormError>{data.error}</FormError>;
   if (data.loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
 
-  const me = sessionStore.getSession()?.membership_id;
-  const meOwner = data.members.some((m) => m.id === me && isOwner(m, data.roles));
+  const myId = sessionStore.getSession()?.membership_id;
+  const me = data.members.find((m) => m.id === myId) ?? { id: myId, assignments: [] };
+  const meOwner = isOwner(me, data.roles);
   // Only an owner may make someone an owner; others are not offered it.
   const ctx = meOwner ? data : { ...data, roles: data.roles.filter((r) => r.template_code !== "business_owner") };
+  // `data.roles`, not `ctx.roles`: who is an owner must be known to everyone.
+  const abilities = (member) => memberAbilities(member, { me, roles: data.roles, permissions });
+  const open = data.members.find((m) => m.id === openId);
+
+  if (open) {
+    return (
+      <MemberDetail
+        member={open}
+        ctx={ctx}
+        isMe={open.id === myId}
+        ownerOnly={!meOwner && isOwner(open, data.roles)}
+        can={abilities(open)}
+        onBack={() => setOpenId(null)}
+        onDone={reload}
+      />
+    );
+  }
   return (
     <section className="grid gap-4">
       <div>
@@ -106,20 +132,7 @@ export function Staff() {
         </p>
       </div>
       {canAdd && <AddStaff ctx={ctx} onDone={reload} />}
-      <ul className="grid gap-3" aria-label="Staff">
-        {data.members.map((member) => (
-          <MemberCard
-            key={member.id}
-            member={member}
-            ctx={ctx}
-            isMe={member.id === me}
-            canEdit={canEdit && (meOwner || !isOwner(member, data.roles))}
-            canResetTwoStep={canResetTwoStep && (meOwner || !isOwner(member, data.roles))}
-            canUnpause={canUnpause && (meOwner || !isOwner(member, data.roles))}
-            onDone={reload}
-          />
-        ))}
-      </ul>
+      <StaffTable members={data.members} ctx={ctx} myId={myId} abilities={abilities} onOpen={setOpenId} onDone={reload} />
     </section>
   );
 }
@@ -131,65 +144,204 @@ function rolesText(member, ctx) {
     .join("; ");
 }
 
-function MemberCard({ member, ctx, isMe, canEdit, canResetTwoStep, canUnpause, onDone }) {
-  const [open, setOpen] = useState(false);
-  const { user } = member;
-  const active = member.status === "active";
-  const resetTwoStep = canResetTwoStep && !isMe && member.two_step;
-  const unpause = canUnpause && !isMe && Boolean(member.paused_until);
+const pausedText = (member) =>
+  `Paused until ${new Date(member.paused_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} (too many wrong passwords)`;
+
+const pill = "w-fit rounded-full px-2 py-0.5 text-xs font-medium";
+const warnPill = `${pill} bg-highlight/20 text-highlight-foreground dark:text-highlight`;
+
+function StatusPills({ member }) {
   return (
-    <li className="rounded-xl border bg-card shadow-card p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="grid gap-0.5">
-          <span className="font-medium">
-            {user.display_name || "Unnamed"} {isMe && <span className="text-sm text-muted-foreground">(you)</span>}
-          </span>
-          <span className="text-sm text-muted-foreground">{[user.phone, user.email].filter(Boolean).join(", ")}</span>
-          <span className="text-sm">{rolesText(member, ctx)}</span>
-          {!active && (
-            <span className="w-fit rounded-full bg-highlight/20 px-2 py-0.5 text-xs font-medium text-highlight-foreground dark:text-highlight">
-              {STATUS_TEXT[member.status] ?? member.status}
-            </span>
-          )}
-          {member.two_step && <span className="text-xs text-muted-foreground">Two-step sign-in on</span>}
-          {member.paused_until && (
-            <span className="w-fit rounded-full bg-highlight/20 px-2 py-0.5 text-xs font-medium text-highlight-foreground dark:text-highlight">
-              Paused until {new Date(member.paused_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{" "}
-              (too many wrong passwords)
-            </span>
-          )}
-        </div>
-        {(canEdit || resetTwoStep || unpause) && !isMe && (
-          <Button variant="outline" size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-            {open ? "Close" : "Change"}
-          </Button>
-        )}
+    <span className="flex flex-wrap items-center gap-1">
+      <span className={member.status === "active" ? `${pill} bg-success/12 text-success` : warnPill}>
+        {STATUS_TEXT[member.status] ?? member.status}
+      </span>
+      {member.paused_until && <span className={warnPill}>{pausedText(member)}</span>}
+    </span>
+  );
+}
+
+/** Turn a person's access off or on. Off signs them out at once, so it asks first. */
+function setAccess(member) {
+  const off = member.status === "active";
+  const name = member.user.display_name || "this person";
+  if (off && !window.confirm(`Turn off access for ${name}? They are signed out on every device at once.`)) return null;
+  return () => staffApi.setStatus(member.id, off ? "suspended" : "active");
+}
+
+/** One row a person. The row opens their page; the last column holds the quick actions. */
+function StaffTable({ members, ctx, myId, abilities, onOpen, onDone }) {
+  const action = useAction(onDone);
+  return (
+    <div className="grid gap-2">
+      <FormError>{action.error}</FormError>
+      <div className="overflow-x-auto rounded-xl border bg-card shadow-card">
+        <table className="w-full text-left text-sm" aria-label="Staff">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col" className="hidden md:table-cell">Role and where</th>
+              <th scope="col" className="hidden sm:table-cell">Status</th>
+              <th scope="col" className="text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {members.map((member) => {
+              const can = abilities(member);
+              const name = member.user.display_name || "Unnamed";
+              const contact = [member.user.phone, member.user.email].filter(Boolean).join(", ");
+              return (
+                <tr
+                  key={member.id}
+                  className="cursor-pointer align-top"
+                  // The name is the keyboard way in; the rest of the row is a bigger target.
+                  onClick={(e) => !e.target.closest("a, button") && onOpen(member.id)}
+                >
+                  <td className="max-w-0 min-w-40 sm:max-w-none">
+                    <button
+                      type="button"
+                      onClick={() => onOpen(member.id)}
+                      className="cursor-pointer text-left font-medium underline-offset-4 hover:underline"
+                    >
+                      {name}
+                    </button>{" "}
+                    {member.id === myId && <span className="text-muted-foreground">(you)</span>}
+                    <span className="block text-muted-foreground [overflow-wrap:anywhere]">{contact}</span>
+                    <span className="mt-1 block md:hidden">{rolesText(member, ctx)}</span>
+                    <span className="mt-1 block sm:hidden">
+                      <StatusPills member={member} />
+                    </span>
+                  </td>
+                  <td className="hidden md:table-cell">{rolesText(member, ctx)}</td>
+                  <td className="hidden sm:table-cell">
+                    <StatusPills member={member} />
+                    {member.two_step && (
+                      <span className="mt-1 block text-xs text-muted-foreground">Two-step sign-in on</span>
+                    )}
+                  </td>
+                  <td>
+                    <span className="flex flex-wrap items-center justify-end gap-1">
+                      <Button variant="outline" size="sm" aria-label={`Open ${name}`} onClick={() => onOpen(member.id)}>
+                        Open
+                      </Button>
+                      {can.unpause && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="hidden lg:inline-flex"
+                          disabled={action.busy}
+                          onClick={() => action.run(() => staffApi.unpause(member.id))}
+                        >
+                          Let them sign in now
+                        </Button>
+                      )}
+                      {can.edit && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="hidden lg:inline-flex"
+                          disabled={action.busy}
+                          onClick={() => {
+                            const change = setAccess(member);
+                            if (change) action.run(change);
+                          }}
+                        >
+                          {member.status === "active" ? "Turn off access" : "Turn access back on"}
+                        </Button>
+                      )}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
-      {isMe && <p className="mt-1 text-xs text-muted-foreground">Change your own password in Settings.</p>}
-      <p className="mt-1 flex flex-wrap gap-3">
-        <AuditTrailLink actor={member.id} label={`What ${user.display_name || "this person"} did`}>
-          What they did
-        </AuditTrailLink>
-        <AuditTrailLink
-          targetType={["membership", "user"]}
-          targetId={[member.id, user.id]}
-          label={`Changes to ${user.display_name || "this person"}'s access`}
-        >
-          Changes to their access
-        </AuditTrailLink>
-      </p>
-      {open && (
-        <div className="mt-3 grid gap-4 border-t pt-3">
-          {canEdit && <Roles member={member} ctx={ctx} onDone={onDone} />}
-          {canEdit && <AddRole member={member} ctx={ctx} onDone={onDone} />}
-          {canEdit && active && <NewPassword member={member} />}
-          {unpause && <LiftPause member={member} onDone={onDone} />}
-          {resetTwoStep && <ResetTwoStep member={member} onDone={onDone} />}
-          {canEdit && <Access member={member} onDone={onDone} />}
+    </div>
+  );
+}
+
+/** One person: their access, their history and everything that can be done for them. */
+function MemberDetail({ member, ctx, isMe, ownerOnly, can, onBack, onDone }) {
+  const { user } = member;
+  const name = user.display_name || "Unnamed";
+  const active = member.status === "active";
+  return (
+    <section className="grid gap-4" aria-labelledby="member-heading">
+      <Breadcrumbs items={[{ label: "Staff", onClick: onBack }, { label: name }]} />
+      <div className="grid gap-1">
+        <h1 id="member-heading" className="text-2xl font-semibold sm:text-[1.75rem]">
+          {name} {isMe && <span className="text-base font-normal text-muted-foreground">(you)</span>}
+        </h1>
+        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {[user.phone, user.email].filter(Boolean).join(", ")}
+        </p>
+      </div>
+      <div className="grid gap-2 rounded-xl border bg-card p-4 text-sm shadow-card">
+        <p>{rolesText(member, ctx)}</p>
+        <StatusPills member={member} />
+        {member.two_step && <p className="text-muted-foreground">Two-step sign-in on</p>}
+        <p className="flex flex-wrap gap-3">
+          <AuditTrailLink actor={member.id} label={`What ${user.display_name || "this person"} did`}>
+            What they did
+          </AuditTrailLink>
+          <AuditTrailLink
+            targetType={["membership", "user"]}
+            targetId={[member.id, user.id]}
+            label={`Changes to ${user.display_name || "this person"}'s access`}
+          >
+            Changes to their access
+          </AuditTrailLink>
+        </p>
+      </div>
+      {isMe && (
+        <p className="text-sm text-muted-foreground">
+          Change your own password in{" "}
+          <Link href="/settings/" className="underline underline-offset-4">
+            Settings
+          </Link>
+          .
+        </p>
+      )}
+      {ownerOnly && !isMe && <p className="text-sm text-muted-foreground">Only an owner can change an owner.</p>}
+      {can.any && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {can.edit && (
+            <Panel>
+              <Roles member={member} ctx={ctx} onDone={onDone} />
+              <AddRole member={member} ctx={ctx} onDone={onDone} />
+            </Panel>
+          )}
+          <div className="grid content-start gap-4">
+            {can.unpause && (
+              <Panel>
+                <LiftPause member={member} onDone={onDone} />
+              </Panel>
+            )}
+            {can.edit && active && (
+              <Panel>
+                <NewPassword member={member} />
+              </Panel>
+            )}
+            {can.resetTwoStep && (
+              <Panel>
+                <ResetTwoStep member={member} onDone={onDone} />
+              </Panel>
+            )}
+            {can.edit && (
+              <Panel>
+                <Access member={member} onDone={onDone} />
+              </Panel>
+            )}
+          </div>
         </div>
       )}
-    </li>
+    </section>
   );
+}
+
+function Panel({ children }) {
+  return <div className="grid content-start gap-4 rounded-xl border bg-card p-4 shadow-card">{children}</div>;
 }
 
 function Roles({ member, ctx, onDone }) {

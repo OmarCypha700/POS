@@ -3,6 +3,7 @@
 import Big from "big.js";
 import { useCallback, useEffect, useState } from "react";
 
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -232,9 +233,7 @@ function CustomerDetail({ id, onBack, permissions }) {
 
   return (
     <section className="grid gap-4">
-      <div>
-        <Button variant="ghost" size="sm" onClick={onBack}>← Customers</Button>
-      </div>
+      <Breadcrumbs items={[{ label: "Customers", onClick: onBack }, { label: customer.name }]} />
       <Card>
         <CardHeader>
           <CardTitle data-testid="customer-name">{customer.name}</CardTitle>

@@ -5,7 +5,7 @@ export const metadata = { title: "Checkout · Alfa Calix POS" };
 
 export default function CheckoutPage() {
   return (
-    <SignedInShell wide>
+    <SignedInShell wide fill>
       <Checkout />
     </SignedInShell>
   );

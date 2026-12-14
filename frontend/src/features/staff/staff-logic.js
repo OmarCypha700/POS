@@ -80,3 +80,17 @@ export function newMemberBody({ name, identifier, password, repeat, role, scopeT
     body: { display_name: name.trim(), ...who, password, role, scope_type: scopeType, scope_ids: ids },
   };
 }
+
+/**
+ * What may be done for one person from the Staff screen. Never to yourself (your password is
+ * changed in Settings), and only an owner may change an owner. The server enforces all of it.
+ */
+export function memberAbilities(member, { me, roles, permissions }) {
+  const meOwner = me ? isOwner(me, roles) : false;
+  const may = member.id !== me?.id && (meOwner || !isOwner(member, roles));
+  const has = (code) => may && permissions.includes(`access_control.member.${code}`);
+  const edit = has("edit");
+  const resetTwoStep = has("two_step_reset") && Boolean(member.two_step);
+  const unpause = has("unpause") && Boolean(member.paused_until);
+  return { edit, resetTwoStep, unpause, any: edit || resetTwoStep || unpause };
+}

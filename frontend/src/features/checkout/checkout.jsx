@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronUp, Minus, Plus, Search, ShoppingBag, Trash2 } from "lucide-react";
+import { ChevronUp, Minus, Plus, Search, ShoppingBag, Split, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -29,11 +29,11 @@ import {
   discountLabel,
   discountOverLimit,
   formatQuantity,
-  isOutOfStock,
   isValidQuantity,
   removeLine,
   setLineDiscount,
   setQuantity,
+  stockLevel,
   stockWarning,
 } from "./cart";
 import { ChooseRegister } from "./choose-register";
@@ -42,31 +42,31 @@ import { HeldSales, useHeldCount } from "./held-sales";
 import { PaymentPanel } from "./payment-panel";
 import { ProviderPayment } from "./provider-payment";
 import { gatewayAvailable } from "./provider-payment-logic";
-import { addConfirmedPayment, hasConfirmedPayment, initialPayments, paymentSummary } from "./payments";
+import {
+  addConfirmedPayment,
+  addPayment,
+  canSplit,
+  hasConfirmedPayment,
+  initialPayments,
+  paymentSummary,
+} from "./payments";
 import { Receipt } from "./receipt";
 import { useBarcodeScanner } from "./scanner";
 
-/** Soft tints for product tiles, picked by name so a product keeps its colour. */
-const TILE_TINTS = [
-  "bg-primary/12 text-primary",
-  "bg-highlight/22 text-highlight-foreground dark:text-highlight",
-  "bg-chart-3/12 text-chart-3",
-  "bg-chart-4/14 text-chart-4",
-  "bg-chart-5/12 text-chart-5",
-];
+const STOCK_PILL = {
+  ok: "bg-muted text-muted-foreground",
+  low: "bg-destructive/12 font-semibold text-destructive ring-1 ring-destructive/30 ring-inset",
+  out: "bg-destructive font-semibold text-status-foreground",
+};
 
-function tileTint(name = "") {
-  let hash = 0;
-  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return TILE_TINTS[hash % TILE_TINTS.length];
-}
-
-function initials(name = "") {
-  const words = name
-    .replace(/[^\p{L}\p{N}\s]/gu, "")
-    .split(/\s+/)
-    .filter(Boolean);
-  return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase() || "?";
+/** What is left of a product, red when it is running low or gone. */
+function StockLeft({ onHand }) {
+  const level = stockLevel(onHand);
+  return (
+    <span data-level={level} className={`rounded-full px-2 py-0.5 text-xs whitespace-nowrap tabular-nums ${STOCK_PILL[level]}`}>
+      {level === "out" ? "Out of stock" : `${formatQuantity(onHand)} left`}
+    </span>
+  );
 }
 
 /** The till. Works fully offline from the local catalogue (doc 11 §5). */
@@ -88,17 +88,21 @@ export function Checkout() {
   if (till.error) return <FormError>Could not load this device&apos;s details.</FormError>;
   if (!sells) return null;
   if (!till.context.register_id) return <ChooseRegister />;
+  // Passed into the till's left column, so nothing above the sale panel can push it down.
   return (
-    <div className="grid gap-4">
-      <GettingStarted />
-      <ShiftBar />
-      <OpenDrawer />
-      <Till />
-    </div>
+    <Till
+      above={
+        <>
+          <GettingStarted />
+          <ShiftBar />
+          <OpenDrawer />
+        </>
+      }
+    />
   );
 }
 
-function Till() {
+function Till({ above }) {
   const { repo, till, sell, status, online } = useSync();
   const { currency, branch_id: branchId } = till.context;
   const canAddProducts = till.context.permissions?.includes("catalogue.product.create");
@@ -133,6 +137,7 @@ function Till() {
   const formRef = useRef(null);
   const [panelInView, setPanelInView] = useState(true);
   const [touched, setTouched] = useState(null);
+  const paymentRef = useRef(null);
   const permissions = till.context.permissions ?? [];
   const seesCustomers = permissions.includes("customers.customer.view");
   const givesCredit = permissions.includes("sales.credit.give");
@@ -194,6 +199,14 @@ function Till() {
       list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
     }
   }, [touched]);
+
+  // A payment added by "Split" is brought into view when the sale panel is full.
+  const paymentCount = useRef(1);
+  useEffect(() => {
+    const area = paymentRef.current;
+    if (area && payments.length > paymentCount.current) area.scrollTop = area.scrollHeight;
+    paymentCount.current = payments.length;
+  }, [payments.length]);
 
   // A scanner works wherever the focus is on the till (step 4.8), not only in the search box.
   useBarcodeScanner(
@@ -331,7 +344,6 @@ function Till() {
     formRef.current?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
   }
 
-  if (receipt) return <Receipt sale={receipt} onNewSale={newSale} />;
   const approval = approvalAsk && (
     <ApprovalPrompt
       ask={approvalAsk.ask}
@@ -345,9 +357,21 @@ function Till() {
     />
   );
 
+  const columns = receipt
+    ? ""
+    : `md:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem] till:grid-rows-[minmax(0,1fr)] ${
+        lines.length > 0 ? "pb-24 md:pb-0" : ""
+      }`;
+
   return (
-    <div className={`grid gap-5 md:grid-cols-[1fr_22rem] xl:grid-cols-[1fr_24rem] ${lines.length > 0 ? "pb-24 md:pb-0" : ""}`}>
+    <div className={`grid gap-5 till:min-h-0 till:flex-1 ${columns}`}>
       {approval}
+      {/* On wider screens this column scrolls and the sale panel beside it holds still. */}
+      <div className="grid min-w-0 content-start gap-4 till:min-h-0 till:overflow-y-auto till:px-1 till:pb-1 till:[scrollbar-width:thin]">
+      {above}
+      {receipt ? (
+        <Receipt sale={receipt} onNewSale={newSale} />
+      ) : (
       <section aria-labelledby="products-heading" className="grid content-start gap-3">
         <h1 id="products-heading" className="sr-only">
           Products
@@ -387,25 +411,19 @@ function Till() {
         {query && shownCategory && (
           <p className="text-xs text-muted-foreground">Searching all categories.</p>
         )}
-        <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4" aria-label="Products">
+        {/* As many tiles a row as fit, so folding the sidebar away shows more of them. */}
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5" aria-label="Products">
           {items.map((item) => (
             <li key={item.variant_id}>
               <button
                 type="button"
                 onClick={() => add(item)}
-                className="group flex h-full w-full flex-col items-start gap-3 rounded-2xl border bg-card p-3 text-left text-sm shadow-card transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-primary/35 hover:shadow-lift active:translate-y-0 active:scale-[0.98]"
+                className="group flex h-full min-h-24 w-full flex-col items-start gap-3 rounded-2xl border bg-card p-3 text-left text-sm shadow-card transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-primary/35 hover:shadow-lift active:translate-y-0 active:scale-[0.98]"
               >
-                <span aria-hidden="true" className={`grid size-10 place-items-center rounded-xl font-heading text-base font-semibold ${tileTint(item.name)}`}>
-                  {initials(item.name)}
-                </span>
                 <span className="line-clamp-2 leading-snug font-medium">{item.name}</span>
-                <span className="mt-auto flex w-full items-end justify-between gap-2">
+                <span className="mt-auto flex w-full flex-wrap items-end justify-between gap-x-2 gap-y-1">
                   <span className="text-base font-semibold tabular-nums">{formatMoney(item.price, currency)}</span>
-                  {item.track_stock && item.on_hand !== null && (
-                    <span className={`text-xs ${isOutOfStock(item.on_hand) ? "font-medium text-destructive" : "text-muted-foreground"}`}>
-                      {isOutOfStock(item.on_hand) ? "Out of stock" : `${formatQuantity(item.on_hand)} left`}
-                    </span>
-                  )}
+                  {item.track_stock && item.on_hand !== null && <StockLeft onHand={item.on_hand} />}
                 </span>
               </button>
             </li>
@@ -431,9 +449,12 @@ function Till() {
           </p>
         )}
       </section>
+      )}
+      </div>
 
-      <form ref={formRef} onSubmit={complete} aria-labelledby="cart-heading" className="flex scroll-mt-20 flex-col gap-3 self-start rounded-2xl border bg-card p-4 shadow-card max-md:overflow-clip md:sticky md:top-20">
-        <div className="flex items-center justify-between gap-2">
+      {!receipt && (
+      <form ref={formRef} onSubmit={complete} aria-labelledby="cart-heading" className="flex scroll-mt-20 flex-col gap-3 self-start rounded-2xl border bg-card p-4 shadow-card max-md:overflow-clip md:sticky md:top-20 till:static till:h-full till:min-h-0 till:self-stretch till:gap-2.5 till:overflow-y-auto till:p-3.5 till-short:gap-1.5 till-short:p-3">
+        <div className="flex shrink-0 items-center justify-between gap-2">
           <h2 id="cart-heading" className="flex items-baseline gap-2 text-lg font-semibold">
             Current sale{" "}
             {lines.length > 0 && (
@@ -448,12 +469,14 @@ function Till() {
           </Button>
         </div>
         {showHeld && (
-          <HeldSales version={heldVersion} cartEmpty={lines.length === 0} excludeId={resumedId}
-            onContinue={continueHeld} onClose={() => setShowHeld(false)} />
+          <div className="shrink-0 till:max-h-48 till:overflow-y-auto">
+            <HeldSales version={heldVersion} cartEmpty={lines.length === 0} excludeId={resumedId}
+              onContinue={continueHeld} onClose={() => setShowHeld(false)} />
+          </div>
         )}
         {notice && <p role="status" className="text-sm text-warning">{notice}</p>}
         {lines.length === 0 && (
-          <div className="grid place-items-center gap-2 rounded-xl bg-muted/60 px-4 py-8 text-center text-sm text-muted-foreground">
+          <div className="grid shrink-0 place-items-center gap-2 rounded-xl bg-muted/60 px-4 py-8 text-center text-sm text-muted-foreground till:flex-1">
             <ShoppingBag aria-hidden="true" className="size-7 text-primary/60" />
             Tap a product to add it.
           </div>
@@ -462,13 +485,15 @@ function Till() {
           ref={linesRef}
           aria-label="Items in this sale"
           tabIndex={lines.length > 4 ? 0 : undefined}
-          className="relative -mx-1 grid max-h-[18.5rem] shrink-0 content-start gap-2 overflow-y-auto overscroll-contain px-1 [scrollbar-width:thin]"
+          className={`relative -mx-1 grid max-h-[18.5rem] shrink-0 content-start gap-2 overflow-y-auto overscroll-contain px-1 [scrollbar-width:thin] ${
+            lines.length > 0 ? "till:max-h-none till:min-h-[5.5rem] till:flex-1 till:basis-0" : "till:hidden"
+          }`}
         >
           {lines.map((line, i) => {
             const warning = stockWarning(line);
             const id = `qty-${line.item.variant_id}`;
             return (
-              <li key={line.item.variant_id} data-line={line.item.variant_id} className="grid gap-1.5 border-b pb-3 text-sm last:border-b-0 last:pb-1">
+              <li key={line.item.variant_id} data-line={line.item.variant_id} className="grid gap-1.5 border-b pb-3 text-sm last:border-b-0 last:pb-1 till-short:gap-1 till-short:pb-1.5">
                 <div className="flex justify-between gap-2">
                   <span className="font-medium">{line.item.name}</span>
                   <span>{formatMoney(totals.line_totals[i], currency)}</span>
@@ -534,7 +559,7 @@ function Till() {
         </ul>
 
         {lines.length > 0 && (
-          <div className="grid gap-1 text-sm">
+          <div className="grid shrink-0 gap-1 text-sm till-short:gap-0">
             {totals.discount_total !== totals.subtotal && Number(totals.discount_total) > 0 && (
               <p className="flex justify-between text-muted-foreground">
                 <span>Before discounts</span>
@@ -542,7 +567,7 @@ function Till() {
               </p>
             )}
             <div className="flex items-center justify-between gap-2">
-              <Button type="button" size="sm" variant="ghost" className="-ml-2"
+              <Button type="button" size="sm" variant="ghost" className="-ml-2 till-short:h-7"
                 onClick={() => setEditing(editing === "sale" ? null : "sale")}>
                 {saleDiscount ? `Sale discount ${discountLabel(saleDiscount, currency)}` : "Discount on the whole sale"}
               </Button>
@@ -573,13 +598,16 @@ function Till() {
         )}
 
         {/* Wider screens: the total sits under the items, as before. */}
-        <p className="hidden md:flex items-baseline justify-between gap-3 rounded-xl bg-highlight/15 px-4 py-3 ring-1 ring-highlight/40 ring-inset">
+        <p className="hidden md:flex shrink-0 items-baseline justify-between gap-3 rounded-xl bg-highlight/15 px-4 py-3 ring-1 ring-highlight/40 ring-inset till:py-2 till-short:py-1">
           <span className="font-medium">Total</span>
-          <span data-testid="cart-total" className="text-3xl font-semibold tracking-tight tabular-nums">
+          <span data-testid="cart-total" className="text-3xl font-semibold tracking-tight tabular-nums till-short:text-2xl">
             {formatMoney(totals.total, currency)}
           </span>
         </p>
 
+        {/* How it is paid. When the panel is full (a split payment, say) this part scrolls,
+            and the total and the buttons stay in view. */}
+        <div ref={paymentRef} className="grid content-start gap-3 till:min-h-0 till:gap-2.5 till:pb-px till:overflow-y-auto till-short:gap-1.5 till:[scrollbar-width:thin]">
         {seesCustomers && (
           <CustomerPicker
             customer={customer}
@@ -613,9 +641,10 @@ function Till() {
             onPaid={(row) => setPayments((current) => addConfirmedPayment(current, row))}
           />
         )}
+        </div>
         {/* Phones: the total and the buttons that finish the sale stay pinned at the bottom of the
             panel while it is on screen. Wider screens show them in the normal flow, stacked. */}
-        <div className="grid gap-3 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:-mb-4 max-md:border-t max-md:bg-[inherit] max-md:px-4 max-md:pt-3 max-md:pb-4">
+        <div className="grid shrink-0 gap-3 till:sticky till:bottom-0 till:gap-2 till:bg-card max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:-mb-4 max-md:border-t max-md:bg-[inherit] max-md:px-4 max-md:pt-3 max-md:pb-4">
           <p className="flex items-baseline justify-between gap-3 rounded-xl bg-highlight/15 px-4 py-3 ring-1 ring-highlight/40 ring-inset md:hidden">
             <span className="font-medium">Total</span>
             <span className="text-3xl font-semibold tracking-tight tabular-nums">
@@ -630,26 +659,42 @@ function Till() {
             </p>
           )}
           <FormError>{error}</FormError>
-          <div className="flex gap-2 md:grid md:gap-3">
-            <Button type="submit" size="lg" className="flex-1" disabled={!canComplete}>
+          {/* Split, finish and hold on one line. */}
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              className="gap-1.5 px-3 text-sm till-short:h-10"
+              aria-label="Split payment"
+              title="Split payment: add another way to pay"
+              disabled={!canSplit(lines.length, totals.total)}
+              onClick={() => setPayments(addPayment(payments, totals.total, currency))}
+            >
+              <Split aria-hidden="true" />
+              Split
+            </Button>
+            <Button type="submit" size="lg" className="min-w-0 flex-1 px-3 leading-tight whitespace-normal till-short:h-10 till-short:text-sm" disabled={!canComplete}>
               {busy ? "Saving…" : discountOver ? "Ask a manager and complete" : "Complete sale"}
             </Button>
             <Button
               type="button"
               size="lg"
               variant="outline"
-              className="md:h-10 md:rounded-lg md:text-sm"
+              className="px-3 text-sm till-short:h-10"
+              aria-label="Hold sale"
               disabled={lines.length === 0 || busy || hasConfirmedPayment(payments)}
-              title={hasConfirmedPayment(payments) ? "A payment confirmed by the provider is on this sale: complete it." : undefined}
+              title={hasConfirmedPayment(payments) ? "A payment confirmed by the provider is on this sale: complete it." : "Hold sale"}
               onClick={hold}
             >
-              Hold sale
+              Hold
             </Button>
           </div>
         </div>
       </form>
+      )}
 
-      {lines.length > 0 && !panelInView && (
+      {!receipt && lines.length > 0 && !panelInView && (
         <div
           role="region"
           aria-label="Sale total"

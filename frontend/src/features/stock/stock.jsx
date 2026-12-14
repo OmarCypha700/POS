@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -500,8 +501,8 @@ function StocktakeSheet({ id, can, currency, onClose }) {
 
   return (
     <div className="grid gap-4">
+      <Breadcrumbs items={[{ label: "Stocktakes", onClick: onClose }, { label: take.number }]} />
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" variant="outline" onClick={onClose}>Back</Button>
         <h2 className="text-lg font-semibold">Stocktake {take.number}, {take.branch_name}</h2>
         <span className="rounded bg-muted px-1.5 text-xs">{STOCKTAKE_STATUS[take.status] ?? take.status}</span>
       </div>

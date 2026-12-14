@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  LOW_STOCK_AT,
   addItem,
   amountDue,
   cartTotals,
@@ -14,6 +15,7 @@ import {
   removeLine,
   setLineDiscount,
   setQuantity,
+  stockLevel,
   stockWarning,
   suggestedCash,
 } from "./cart";
@@ -110,5 +112,21 @@ describe("cart", () => {
     expect(discountOverLimit({ max_discount_percent: "5.00" }, "5")).toBe(false);
     expect(discountOverLimit({ max_discount_percent: "5.01" }, "5")).toBe(true);
     expect(discountOverLimit({ max_discount_percent: "90.00" }, null)).toBe(false);
+  });
+});
+
+describe("stock left on a product card", () => {
+  it("is low at the line and below, out at nothing or less", () => {
+    expect(LOW_STOCK_AT).toBe(5);
+    expect(stockLevel("24.000")).toBe("ok");
+    expect(stockLevel("5.001")).toBe("ok");
+    expect(stockLevel("5.000")).toBe("low");
+    expect(stockLevel("0.250")).toBe("low");
+    expect(stockLevel("0.000")).toBe("out");
+    expect(stockLevel("-1.000")).toBe("out");
+  });
+
+  it("says nothing when the stock is not known", () => {
+    expect(stockLevel(null)).toBeNull();
   });
 });

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -196,8 +197,8 @@ function SupplierDetail({ supplier, ctx, onBack }) {
   const archive = useAction(ctx.reload);
   return (
     <div className="grid gap-4">
+      <Breadcrumbs items={[{ label: "Suppliers", onClick: onBack }, { label: supplier.name }]} />
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" variant="outline" onClick={onBack}>Back</Button>
         <h2 className="text-lg font-semibold">{supplier.name}</h2>
         <span className="text-sm">{balanceText(supplier.balance, ctx.currency)}</span>
         {ctx.can("purchasing.supplier.manage") && (
