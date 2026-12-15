@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/lib/errors";
 import { auth } from "@/services/api/auth";
 
@@ -15,6 +16,15 @@ export function SignupForm() {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [types, setTypes] = useState([]);
+
+  useEffect(() => {
+    let live = true;
+    auth.businessTypes().then((found) => live && setTypes(found));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   async function onSubmit(event) {
     event.preventDefault();
@@ -29,6 +39,7 @@ export function SignupForm() {
         email: contact.includes("@") ? contact : null,
         phone: contact.includes("@") ? null : contact,
         password: form.get("password"),
+        businessType: form.get("businessType"),
       });
       router.replace("/checkout/");
     } catch (err) {
@@ -52,6 +63,28 @@ export function SignupForm() {
     >
       <form onSubmit={onSubmit} className="grid gap-4">
         <FormField id="businessName" label="Business name" required autoComplete="organization" />
+        {types.length > 0 && (
+          <div className="grid gap-2">
+            <Label htmlFor="businessType">Type of business (optional)</Label>
+            <select
+              id="businessType"
+              name="businessType"
+              defaultValue=""
+              aria-describedby="businessType-hint"
+              className="h-10 rounded-lg border bg-card pl-3 text-sm shadow-xs"
+            >
+              <option value="">Choose later</option>
+              {types.map((type) => (
+                <option key={type.value} value={type.value}>
+                  {type.label}
+                </option>
+              ))}
+            </select>
+            <p id="businessType-hint" className="text-xs text-muted-foreground">
+              Sets which features start switched on. You can change them in Settings.
+            </p>
+          </div>
+        )}
         <FormField id="ownerName" label="Your name" required autoComplete="name" />
         <FormField
           id="contact"

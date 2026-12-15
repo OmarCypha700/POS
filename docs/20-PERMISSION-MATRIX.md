@@ -51,6 +51,7 @@ A role given for some branches or tills has the same ticks, but only for records
 | `organisations.branch.create` Add branches |  |  |  |  |  | ✓ |  |  | ✓ |
 | `organisations.branch.edit` Edit or deactivate branches |  |  |  |  | ✓ | ✓ |  |  | ✓ |
 | `organisations.branch.view` View branches | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `organisations.display.manage` Set the customer screen's logo and promotions |  |  |  |  |  | ✓ |  |  | ✓ |
 | `organisations.organisation.edit` Edit business details |  |  |  |  |  | ✓ |  |  | ✓ |
 | `organisations.organisation.view` View business details | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `organisations.register.create` Add tills (registers) |  |  |  |  | ✓ | ✓ |  |  | ✓ |
@@ -141,6 +142,11 @@ Each endpoint and the permission it needs; who holds it is in §1. `GET /api/v1/
 | POST | `/api/v1/devices/current/register` | `(any signed-in person)` |
 | GET | `/api/v1/devices/{pk}` | `accounts.device.view` |
 | POST | `/api/v1/devices/{pk}/revoke` | `accounts.device.revoke` |
+| GET | `/api/v1/display` | `(any signed-in person)` |
+| GET | `/api/v1/display-slides` | `organisations.display.manage` |
+| POST | `/api/v1/display-slides` | `organisations.display.manage` |
+| PATCH | `/api/v1/display-slides/{pk}` | `organisations.display.manage` |
+| DELETE | `/api/v1/display-slides/{pk}` | `organisations.display.manage` |
 | GET | `/api/v1/expense-categories` | `expenses.expense.view` |
 | POST | `/api/v1/expense-categories` | `expenses.category.manage` |
 | GET | `/api/v1/expense-categories/{pk}` | `expenses.expense.view` |
@@ -181,6 +187,10 @@ Each endpoint and the permission it needs; who holds it is in §1. `GET /api/v1/
 | GET | `/api/v1/move-report/file` | `migration.data.export` |
 | GET | `/api/v1/organisation` | `organisations.organisation.view` |
 | PATCH | `/api/v1/organisation` | `organisations.organisation.edit` |
+| GET | `/api/v1/organisation/display` | `organisations.display.manage` |
+| PATCH | `/api/v1/organisation/display` | `organisations.display.manage` |
+| GET | `/api/v1/organisation/features` | `organisations.organisation.edit` |
+| PATCH | `/api/v1/organisation/features` | `organisations.organisation.edit` |
 | GET | `/api/v1/payment-accounts` | `payments.account.manage` |
 | POST | `/api/v1/payment-accounts` | `payments.account.manage` |
 | GET | `/api/v1/payment-accounts/providers` | `payments.account.manage` |

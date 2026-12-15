@@ -20,7 +20,7 @@ const MODES = ["dialog", "driver", "network"];
 
 const DEFAULTS = Object.freeze({
   version: 1,
-  receipt: { mode: "dialog", printer: "", host: "", port: 9100, auto_print: false },
+  receipt: { mode: "dialog", printer: "", host: "", port: 9100, auto_print: false, print_logo: true },
   drawer: { enabled: false, on_cash_sale: true, pin: 0 },
 });
 
@@ -49,7 +49,8 @@ function cleanSettings(input) {
   const d = input.drawer ?? {};
   const mode = r.mode ?? "dialog";
   if (!MODES.includes(mode)) return { problem: "Choose how receipts print." };
-  const receipt = { ...DEFAULTS.receipt, mode, auto_print: r.auto_print === true };
+  // print_logo (step 29.6b): on unless turned off, for a printer that cannot take images.
+  const receipt = { ...DEFAULTS.receipt, mode, auto_print: r.auto_print === true, print_logo: r.print_logo !== false };
   if (mode === "driver") {
     if (typeof r.printer !== "string" || !r.printer.trim() || r.printer.length > 200) {
       return { problem: "Choose the receipt printer." };

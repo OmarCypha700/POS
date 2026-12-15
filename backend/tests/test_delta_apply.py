@@ -412,3 +412,28 @@ def test_the_apply_command(shop, tmp_path, capsys):  # noqa: F811
         call_command("apply_delta", str(path), "--database", TARGET, *extra)
         assert expected in capsys.readouterr().out
     assert Permission.objects.using(TARGET).exists()
+
+
+@BOTH
+def test_a_switch_changed_after_the_rehearsal_arrives_with_the_delta(shop):  # noqa: F811
+    """Doc 27: the switches move with the business, also when changed during the move."""
+    from apps.organisations.models import Organisation
+
+    rehearsal = _rehearse(shop.tenant_id)
+    changed = shop.client.patch(
+        "/api/v1/organisation/features",
+        {"changes": {"transfers": False, "shifts": True}},
+        format="json",
+    )
+    assert changed.status_code == 200, changed.json()
+    typed = shop.client.patch("/api/v1/organisation", {"business_type": "pharmacy"}, format="json")
+    assert typed.status_code == 200, typed.json()
+
+    assert _apply(_delta_after(shop.tenant_id, rehearsal))["ok"]
+    with tenant_context(shop.tenant_id):
+        org = Organisation.objects.using(TARGET).get(pk=shop.organisation_id)
+    assert (org.business_type, org.modules, org.use_shifts) == (
+        "pharmacy",
+        {"transfers": False},
+        True,
+    )

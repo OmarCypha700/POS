@@ -35,6 +35,15 @@ class Organisation(TenantOwnedModel):
         HALF_UP = "HALF_UP"
         HALF_EVEN = "HALF_EVEN"
 
+    class BusinessType(models.TextChoices):
+        SHOP = "shop", "Shop or mini-mart"
+        SUPERMARKET = "supermarket", "Supermarket"
+        WHOLESALE = "wholesale", "Wholesale"
+        PHARMACY = "pharmacy", "Pharmacy or chemical shop"
+        TAKEAWAY = "takeaway", "Food takeaway"
+        SERVICES = "services", "Salon or services"
+        OTHER = "other", "Other"
+
     legal_name = models.CharField(max_length=200)
     trading_name = models.CharField(max_length=200, blank=True)
     tin = models.CharField("Taxpayer identification number", max_length=50, blank=True)
@@ -45,6 +54,12 @@ class Organisation(TenantOwnedModel):
     # Till shifts with a counted float and cash-up (step 4.1, doc 16 D3). None = the plan's
     # default (entitlement "defaults.shifts_on"); True/False = the owner's choice.
     use_shifts = models.BooleanField(null=True, blank=True)
+    # Does a cash sale need an open shift? On by default: a cash sale outside any shift is in
+    # no drawer count, so a shortage cannot be caught. Only matters while shifts are on.
+    require_shift_for_cash = models.BooleanField(default=True, db_default=True)
+    # Step 29.3 (doc 29, ADR-064): the shop's logo as a small image data address, drawn on the
+    # customer screen and receipts. Validated in display.py; empty = no logo.
+    display_logo = models.TextField(blank=True, default="", db_default="")
     currency = models.CharField(max_length=3, default="GHS")
     locale = models.CharField(max_length=20, default="en-GH")
     timezone = models.CharField(max_length=50, default="Africa/Accra")
@@ -54,6 +69,15 @@ class Organisation(TenantOwnedModel):
     # Step 5.5 (D-P7): permission codes that make someone "must use two-step sign-in".
     # Empty = nobody is required to (the default).
     two_step_for = models.JSONField(default=list, blank=True)
+
+    # Step M.0 (doc 27, ADR-062): what kind of business this is, and which modules the owner
+    # turned on or off, as {module key: bool}. A missing key is the module's default
+    # (organisations/modules.py). Both have database defaults, so an older release can still
+    # add a business after a rollback.
+    business_type = models.CharField(
+        max_length=20, choices=BusinessType.choices, blank=True, default="", db_default=""
+    )
+    modules = models.JSONField(blank=True, default=dict, db_default={})
 
     def __str__(self):
         return self.trading_name or self.legal_name
@@ -78,6 +102,30 @@ class Branch(TenantOwnedModel):
 
     def __str__(self):
         return self.name
+
+
+class DisplaySlide(TenantOwnedModel):
+    """A promotion on the customer screen's idle screen (doc 29 §4.5): a picture, or a
+    headline with a line of text, shown between optional dates. A poster, never a discount."""
+
+    class Kind(models.TextChoices):
+        IMAGE = "image", "Picture"
+        TEXT = "text", "Headline and text"
+
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    headline = models.CharField(max_length=120, blank=True, default="")
+    body = models.CharField(max_length=200, blank=True, default="")
+    image = models.TextField(blank=True, default="")  # an image data address (display.py)
+    starts_on = models.DateField(null=True, blank=True)
+    ends_on = models.DateField(null=True, blank=True)
+    position = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["position", "created_at"]
+
+    def __str__(self):
+        return self.headline or f"{self.kind} slide"
 
 
 class Outlet(TenantOwnedModel):

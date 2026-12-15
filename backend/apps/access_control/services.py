@@ -379,7 +379,7 @@ def lift_member_pause(*, actor, membership):
 
 def reset_member_two_step(*, actor, membership):
     """Turn off a staff member's two-step sign-in (they lost their phone); they set it up
-    again. Like a new password: not your own (use Settings), an owner's only by an owner,
+    again. Like a new password: not your own (use your profile), an owner's only by an owner,
     and not for an account also used for another business."""
     _require_can_manage(actor, membership)
     if account_selectors.belongs_to_other_business(membership.user, membership.tenant_id):
@@ -451,6 +451,11 @@ def _role_snapshot(role):
     }
 
 
+# Permissions that only the owner role holds. They cannot be added to any other role, so a
+# manager cannot be given them by mistake, or by a stolen session (ADR-063).
+OWNER_ONLY = frozenset({"payments.account.manage"})
+
+
 def _validate_codes(codes):
     codes = set(codes)
     unknown = codes - set(Permission.objects.filter(code__in=codes).values_list("code", flat=True))
@@ -459,6 +464,13 @@ def _validate_codes(codes):
             "Unknown permissions.",
             code="unknown_permission",
             extra={"permissions": sorted(unknown)},
+        )
+    owner_only = codes & OWNER_ONLY
+    if owner_only:
+        raise PermissionDeniedError(
+            "Only the owner can hold this permission; it cannot be added to a role.",
+            code="owner_only_permission",
+            extra={"permissions": sorted(owner_only)},
         )
     return codes
 

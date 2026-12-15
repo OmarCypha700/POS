@@ -127,6 +127,7 @@ ROLE_TEMPLATES = {
             "organisations.branch.edit",
             "organisations.register.create",
             "organisations.register.edit",
+            "organisations.display.manage",  # doc 29: the customer screen's logo and promotions
             "accounts.device.revoke",
             "access_control.member.create",
             "access_control.member.edit",

@@ -3,7 +3,7 @@
 import { ChevronUp, Minus, Plus, Search, ShoppingBag, Split, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { v7 as uuidv7 } from "uuid";
 
 import { FormError } from "@/components/form-field";
@@ -15,7 +15,12 @@ import { PAYMENT_METHODS, TENDER_METHODS } from "@/domain/sale";
 import { ApprovalPrompt } from "@/features/approvals/approval-prompt";
 import { CustomerPicker } from "@/features/customers/customer-picker";
 import { GettingStarted } from "@/features/setup/getting-started";
-import { OpenDrawer, ShiftBar } from "@/features/shifts/shift-bar";
+import { IDLE_SNAPSHOT, buildSnapshot, thanksSnapshot } from "@/features/customer-display/display-snapshot";
+import { CustomerScreenButton, useDisplayEnabled } from "@/features/customer-display/till-display";
+import { useDisplaySender } from "@/features/customer-display/use-display-sender";
+import { useNotify } from "@/features/notifications/notifications";
+import { cashNeedsShift } from "@/features/shifts/shift-rule";
+import { OpenDrawer, ShiftBar, ShiftUiProvider, useOpenShift, useShiftUi } from "@/features/shifts/shift-bar";
 import { useSync } from "@/features/sync/sync-provider";
 import { activeCategories, findByBarcode, sellableItems } from "@/offline/catalogue";
 import { creditLimitWarning, getCustomer } from "@/offline/customers/customers";
@@ -90,15 +95,18 @@ export function Checkout() {
   if (!till.context.register_id) return <ChooseRegister />;
   // Passed into the till's left column, so nothing above the sale panel can push it down.
   return (
-    <Till
-      above={
-        <>
-          <GettingStarted />
-          <ShiftBar />
-          <OpenDrawer />
-        </>
-      }
-    />
+    <ShiftUiProvider>
+      <Till
+        above={
+          <>
+            <GettingStarted />
+            <CustomerScreenButton />
+            <ShiftBar />
+            <OpenDrawer />
+          </>
+        }
+      />
+    </ShiftUiProvider>
   );
 }
 
@@ -183,6 +191,29 @@ function Till({ above }) {
   const allValid = lines.every((line) => isValidQuantity(line.quantity));
   const canComplete =
     lines.length > 0 && allValid && payment.canComplete && !totals.discount_error && !busy;
+  // Owner's rule: a cash sale needs an open shift, or no drawer count would include it.
+  const { loading: shiftLoading, shift: openShift } = useOpenShift();
+  const { show: showShiftDialog } = useShiftUi();
+  const notify = useNotify();
+  // Online payment goes straight to the provider when the business has a payment account and
+  // this till is online and allowed to use it; otherwise it is recorded by hand.
+  const [providerOpen, setProviderOpen] = useState(false);
+  const [providerBusy, setProviderBusy] = useState(false);
+  const providerAvailable = gatewayAvailable(till.context, online) && lines.length > 0 && Number(payment.due) > 0;
+  const closeProvider = useCallback(() => setProviderOpen(false), []);
+  // The customer screen (doc 29): told what the sale looks like, never able to change it.
+  const [qrUrl, setQrUrl] = useState(null);
+  const [thanksTotal, setThanksTotal] = useState(null);
+  const displayOn = useDisplayEnabled();
+  useDisplaySender(
+    displayOn,
+    lines.length
+      ? buildSnapshot({ cart: lines, totals, payment, currency, qrUrl })
+      : thanksTotal !== null
+        ? thanksSnapshot({ total: thanksTotal, currency })
+        : IDLE_SNAPSHOT,
+  );
+  const needsShift = !shiftLoading && cashNeedsShift(till.context, Boolean(openShift), payment.entries);
 
   function add(item) {
     setCart((current) => addItem(current, item));
@@ -239,6 +270,8 @@ function Till({ above }) {
     setCustomer(null);
     setSaleDiscount(null);
     setEditing(null);
+    setProviderOpen(false);
+    setThanksTotal(null);
   }
 
   async function finish(approvals, saleId) {
@@ -248,6 +281,7 @@ function Till({ above }) {
       const sale = await sell(lines, payments, customer?.id ?? null, { saleDiscount, approvals, saleId });
       setReceipt(sale);
       resetSale();
+      setThanksTotal(totals.total);
       await dropResumed();
       setNotice("");
       setSalesMade((n) => n + 1);
@@ -261,6 +295,11 @@ function Till({ above }) {
   function complete(event) {
     event.preventDefault();
     if (!canComplete) return;
+    if (needsShift) {
+      setError("Open a shift before taking cash, so the drawer count includes this sale.");
+      showShiftDialog("open");
+      return;
+    }
     if (!discountOver) {
       finish([]);
       return;
@@ -328,6 +367,7 @@ function Till({ above }) {
 
   function newSale() {
     setReceipt(null);
+    setThanksTotal(null);
     setTimeout(() => searchRef.current?.focus(), 0);
   }
 
@@ -628,19 +668,42 @@ function Till({ above }) {
           summary={payment}
           disabled={lines.length === 0}
           confirmedBy={till.context.payment_gateway?.name}
+          provider={
+            providerAvailable
+              ? {
+                  available: true,
+                  name: till.context.payment_gateway.name,
+                  open: providerOpen,
+                  locked: providerBusy,
+                  onOpen: () => setProviderOpen(true),
+                  onClose: closeProvider,
+                }
+              : null
+          }
+          providerSlot={
+            providerAvailable && providerOpen ? (
+              <ProviderPayment
+                key={salesMade}
+                gateway={till.context.payment_gateway}
+                currency={currency}
+                registerId={till.context.register_id}
+                due={payment.due}
+                online={online}
+                onActive={setProviderBusy}
+                onQr={setQrUrl}
+                onClose={closeProvider}
+                onPaid={(row) => {
+                  setPayments((current) => addConfirmedPayment(current, row));
+                  notify({
+                    title: "Payment confirmed",
+                    body: `${formatMoney(row.amount, currency)} by ${till.context.payment_gateway?.name ?? "the provider"}`,
+                    tone: "success",
+                  });
+                }}
+              />
+            ) : null
+          }
         />
-        {gatewayAvailable(till.context, online) && lines.length > 0 && Number(payment.due) > 0 && (
-          <ProviderPayment
-            key={salesMade}
-            gateway={till.context.payment_gateway}
-            currency={currency}
-            registerId={till.context.register_id}
-            due={payment.due}
-            online={online}
-            disabled={busy}
-            onPaid={(row) => setPayments((current) => addConfirmedPayment(current, row))}
-          />
-        )}
         </div>
         {/* Phones: the total and the buttons that finish the sale stay pinned at the bottom of the
             panel while it is on screen. Wider screens show them in the normal flow, stacked. */}
@@ -652,6 +715,14 @@ function Till({ above }) {
             </span>
           </p>
           {lines.length > 0 && payment.problem && <FormError>{payment.problem}</FormError>}
+          {canComplete && needsShift && (
+            <p className="text-sm text-warning" data-testid="shift-needed">
+              Cash needs an open shift.{" "}
+              <button type="button" className="font-medium underline underline-offset-2" onClick={() => showShiftDialog("open")}>
+                Open shift
+              </button>
+            </p>
+          )}
           {overLimit && !payment.problem && (
             <p className="text-sm text-warning" data-testid="credit-limit-warning">
               This takes {customer.name} to {formatMoney(overLimit.after, currency)}, over their credit

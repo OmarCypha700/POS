@@ -1,8 +1,10 @@
 "use client";
 
+import { Ban, CheckCheck, Eye, PackageCheck, Send } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { DataTable } from "@/components/data-table";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -131,22 +133,45 @@ function SupplierList({ ctx }) {
       {ctx.suppliers.length > 0 && (
         <p className="text-sm">Owed to suppliers in total: {formatMoney(String(owed), ctx.currency)}</p>
       )}
-      {ctx.suppliers.length === 0 && <p className="text-sm text-muted-foreground">No suppliers yet.</p>}
-      <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-card" aria-label="Suppliers">
-        {ctx.suppliers.map((s) => (
-          <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
-            <span className="font-medium">{s.name}</span>
-            {!s.is_active && <span className="text-xs text-muted-foreground">(archived)</span>}
-            {s.phone && <span className="text-muted-foreground">{s.phone}</span>}
-            <span className={Number(s.balance) > 0 ? "font-medium" : "text-muted-foreground"}>
-              {balanceText(s.balance, ctx.currency)}
-            </span>
-            <Button size="sm" variant="outline" className="ml-auto" onClick={() => setOpenId(s.id)}>
-              Open
-            </Button>
-          </li>
-        ))}
-      </ul>
+      <DataTable
+        label="Suppliers"
+        pageSize={25}
+        empty="No suppliers yet."
+        onRowClick={(s) => setOpenId(s.id)}
+        columns={[
+          {
+            id: "name",
+            header: "Name",
+            className: "w-full min-w-32 [overflow-wrap:anywhere]",
+            sortValue: (s) => s.name,
+            cell: (s) => (
+              <>
+                <button type="button" onClick={() => setOpenId(s.id)}
+                  className="cursor-pointer text-left font-medium underline-offset-4 hover:underline">
+                  {s.name}
+                </button>
+                {!s.is_active && <span className="ml-2 text-xs text-muted-foreground">Archived</span>}
+                {s.phone && <span className="block text-muted-foreground sm:hidden">{s.phone}</span>}
+              </>
+            ),
+          },
+          { id: "phone", header: "Phone", hideBelow: "sm", className: "whitespace-nowrap", cell: (s) => s.phone },
+          {
+            id: "balance",
+            header: "Balance",
+            numeric: true,
+            sortValue: (s) => Number(s.balance),
+            cell: (s) => (
+              <span className={Number(s.balance) > 0 ? "font-medium" : "text-muted-foreground"}>
+                {balanceText(s.balance, ctx.currency)}
+              </span>
+            ),
+          },
+        ]}
+        rows={ctx.suppliers}
+        rowKey={(s) => s.id}
+        actions={(s) => [{ label: "Open", name: `Open ${s.name}`, icon: Eye, onClick: () => setOpenId(s.id) }]}
+      />
     </div>
   );
 }
@@ -219,33 +244,48 @@ function SupplierDetail({ supplier, ctx, onBack }) {
       )}
       <h3 className="font-medium">History</h3>
       {ledger.error && <FormError>{ledger.error}</FormError>}
-      {ledger.rows?.length === 0 && <p className="text-sm text-muted-foreground">Nothing recorded yet.</p>}
-      {ledger.rows?.length > 0 && (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-xs text-muted-foreground">
-              <th className="py-1 pr-2 font-normal">Date</th>
-              <th className="py-1 pr-2 font-normal">What</th>
-              <th className="py-1 pr-2 text-right font-normal">Amount</th>
-              <th className="py-1 text-right font-normal">Owed after</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ledger.rows.map((e) => (
-              <tr key={e.id} className="border-b align-top">
-                <td className="py-1.5 pr-2">{day(e.occurred_on)}</td>
-                <td className="py-1.5 pr-2">
+      {ledger.rows && (
+        <DataTable
+          label={`History with ${supplier.name}`}
+          pageSize={25}
+          empty="Nothing recorded yet."
+          columns={[
+            { id: "date", header: "Date", hideBelow: "sm", sortValue: (e) => e.occurred_on, cell: (e) => day(e.occurred_on) },
+            {
+              id: "what",
+              header: "What",
+              cell: (e) => (
+                <>
                   {LEDGER_KIND[e.kind] ?? e.kind}
                   {e.method && `, ${PAYMENT_METHODS.find((m) => m.value === e.method)?.label ?? e.method}`}
                   {e.reference && <span className="text-muted-foreground">, {e.reference}</span>}
-                  <div className="text-xs text-muted-foreground">by {e.recorded_by}{e.note ? `, ${e.note}` : ""}</div>
-                </td>
-                <td className="py-1.5 pr-2 text-right">{formatMoney(e.amount, e.currency)}</td>
-                <td className="py-1.5 text-right">{formatMoney(e.balance_after, e.currency)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  <span className="block text-xs text-muted-foreground">
+                    <span className="sm:hidden">{day(e.occurred_on)}, </span>
+                    by {e.recorded_by}
+                    {e.note ? `, ${e.note}` : ""}
+                  </span>
+                </>
+              ),
+            },
+            {
+              id: "amount",
+              header: "Amount",
+              numeric: true,
+              sortValue: (e) => Number(e.amount),
+              cell: (e) => (
+                <>
+                  {formatMoney(e.amount, e.currency)}
+                  <span className="block text-xs text-muted-foreground sm:hidden">
+                    owed {formatMoney(e.balance_after, e.currency)}
+                  </span>
+                </>
+              ),
+            },
+            { id: "after", header: "Owed after", numeric: true, hideBelow: "sm", cell: (e) => formatMoney(e.balance_after, e.currency) },
+          ]}
+          rows={ledger.rows}
+          rowKey={(e) => e.id}
+        />
       )}
     </div>
   );
@@ -356,14 +396,7 @@ function Orders({ ctx }) {
     <div className="grid gap-4">
       {ctx.can("purchasing.order.manage") && <NewOrder ctx={ctx} />}
       {list.error && <FormError>{list.error}</FormError>}
-      {list.rows?.length === 0 && <p className="text-sm text-muted-foreground">No purchase orders yet.</p>}
-      {list.rows?.length > 0 && (
-        <ul className="grid gap-2" aria-label="Purchase orders">
-          {list.rows.map((o) => (
-            <OrderRow key={o.id} order={o} ctx={ctx} />
-          ))}
-        </ul>
-      )}
+      {list.rows && <OrderTable orders={list.rows} ctx={ctx} />}
     </div>
   );
 }
@@ -415,65 +448,131 @@ function NewOrder({ ctx }) {
   );
 }
 
-function OrderRow({ order, ctx }) {
-  const [mode, setMode] = useState(null); // null | "receive" | "close" | "cancel"
-  const act = useAction(ctx.reload);
-  const o = order;
+const pill = "inline-block whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs font-medium";
+const summary = (lines, quantity) => lines.map((l) => `${lineName(l)} × ${formatQuantity(l[quantity])}`).join(", ");
+
+function OrderTable({ orders, ctx }) {
+  const [at, setAt] = useState(null); // { id, mode: "receive" | "close" | "cancel" }
+  const act = useAction(() => {
+    setAt(null);
+    ctx.reload();
+  });
   const manage = ctx.can("purchasing.order.manage");
-  const open = o.status === "ordered" || o.status === "partly_received";
-  const post = (verb, body) => act.run(() => api.post(`/api/v1/purchase-orders/${o.id}/${verb}`, body));
+  const toggle = (id, mode) => setAt((c) => (c?.id === id && c.mode === mode ? null : { id, mode }));
+  const post = (o, verb, body) => act.run(() => api.post(`/api/v1/purchase-orders/${o.id}/${verb}`, body));
   return (
-    <li className="grid gap-2 rounded-xl border bg-card shadow-card p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-medium">{o.number}</span>
-        <span>{o.supplier_name} → {o.branch_name}</span>
-        <span className="rounded bg-muted px-1.5 text-xs">{ORDER_STATUS[o.status] ?? o.status}</span>
-        {Number(o.estimated_total) > 0 && (
-          <span className="text-xs text-muted-foreground">about {formatMoney(o.estimated_total, ctx.currency)}</span>
-        )}
-        <span className="text-xs text-muted-foreground">created {when(o.created_at)} by {o.created_by_name}</span>
-        <span className="ml-auto flex flex-wrap gap-1">
-          {manage && o.status === "draft" && (
-            <Button size="sm" disabled={act.busy} onClick={() => post("place")}>Mark sent to supplier</Button>
-          )}
-          {open && ctx.can("purchasing.goods.receive") && (
-            <Button size="sm" onClick={() => setMode(mode === "receive" ? null : "receive")}>Receive goods</Button>
-          )}
-          {manage && o.status === "partly_received" && (
-            <Button size="sm" variant="outline" onClick={() => setMode(mode === "close" ? null : "close")}>Close</Button>
-          )}
-          {manage && (o.status === "draft" || o.status === "ordered") && (
-            <Button size="sm" variant="outline" onClick={() => setMode(mode === "cancel" ? null : "cancel")}>Cancel</Button>
-          )}
-        </span>
-      </div>
-      <ul className="grid gap-0.5 text-muted-foreground">
-        {o.lines.map((l) => (
-          <li key={l.id}>
-            {lineName(l)}: {formatQuantity(l.quantity_ordered)} ordered
-            {Number(l.quantity_received) > 0 && `, ${formatQuantity(l.quantity_received)} received`}
-            {l.unit_cost && ` at ${formatMoney(l.unit_cost, ctx.currency)}`}
-          </li>
-        ))}
-      </ul>
-      {o.note && <p className="text-xs">Note: {o.note}</p>}
+    <div className="grid gap-2">
       <FormError>{act.error}</FormError>
-      {mode === "receive" && <ReceiveGoods ctx={ctx} order={o} onDone={() => setMode(null)} />}
-      {(mode === "close" || mode === "cancel") && (
-        <form className="flex flex-wrap items-end gap-2 rounded-md bg-muted/40 p-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            post(mode, { reason: new FormData(e.currentTarget).get("reason") });
-          }}>
-          <FormField id={`po-reason-${o.id}`} name="reason"
-            label={mode === "close" ? "Why is the rest no longer expected?" : "Why cancel? (optional)"}
-            required={mode === "close"} />
-          <Button type="submit" size="sm" variant="outline" disabled={act.busy}>
-            {mode === "close" ? "Close the order" : "Cancel the order"}
-          </Button>
-        </form>
-      )}
-    </li>
+      <DataTable
+        label="Purchase orders"
+        pageSize={25}
+        empty="No purchase orders yet."
+        columns={[
+          {
+            id: "number",
+            header: "Order",
+            className: "min-w-32",
+            sortValue: (o) => o.number,
+            cell: (o) => (
+              <>
+                <span className="font-medium whitespace-nowrap">{o.number}</span>
+                <span className="block text-muted-foreground md:hidden">{o.supplier_name} → {o.branch_name}</span>
+                <span className="mt-1 block sm:hidden">
+                  <span className={pill}>{ORDER_STATUS[o.status] ?? o.status}</span>
+                </span>
+              </>
+            ),
+          },
+          {
+            id: "supplier",
+            header: "Supplier and branch",
+            hideBelow: "md",
+            sortValue: (o) => o.supplier_name,
+            cell: (o) => (
+              <>
+                {o.supplier_name} → {o.branch_name}
+                <span className="line-clamp-2 text-xs text-muted-foreground">{summary(o.lines, "quantity_ordered")}</span>
+              </>
+            ),
+          },
+          {
+            id: "status",
+            header: "Status",
+            hideBelow: "sm",
+            sortValue: (o) => o.status,
+            cell: (o) => <span className={pill}>{ORDER_STATUS[o.status] ?? o.status}</span>,
+          },
+          {
+            id: "total",
+            header: "About",
+            numeric: true,
+            hideBelow: "sm",
+            sortValue: (o) => Number(o.estimated_total),
+            cell: (o) => (Number(o.estimated_total) > 0 ? formatMoney(o.estimated_total, ctx.currency) : ""),
+          },
+        ]}
+        rows={orders}
+        rowKey={(o) => o.id}
+        detailsLabel={(o) => `Items on ${o.number}`}
+        details={(o) => (
+          <div className="grid gap-1 text-sm">
+            <ul className="grid gap-0.5">
+              {o.lines.map((l) => (
+                <li key={l.id}>
+                  {lineName(l)}: {formatQuantity(l.quantity_ordered)} ordered
+                  {Number(l.quantity_received) > 0 && `, ${formatQuantity(l.quantity_received)} received`}
+                  {l.unit_cost && ` at ${formatMoney(l.unit_cost, ctx.currency)}`}
+                </li>
+              ))}
+            </ul>
+            {o.note && <p>Note: {o.note}</p>}
+            <p className="text-xs text-muted-foreground">
+              Created {when(o.created_at)} by {o.created_by_name}
+            </p>
+          </div>
+        )}
+        actions={(o) => {
+          const open = o.status === "ordered" || o.status === "partly_received";
+          const is = (mode) => at?.id === o.id && at.mode === mode;
+          return [
+            manage && o.status === "draft" && {
+              label: "Mark sent to supplier", name: `Mark ${o.number} sent to supplier`, icon: Send, primary: true,
+              disabled: act.busy, onClick: () => post(o, "place"),
+            },
+            open && ctx.can("purchasing.goods.receive") && {
+              label: "Receive goods", name: `Receive goods for ${o.number}`, icon: PackageCheck, primary: true,
+              active: is("receive"), onClick: () => toggle(o.id, "receive"),
+            },
+            manage && o.status === "partly_received" && {
+              label: "Close", name: `Close ${o.number}`, icon: CheckCheck, active: is("close"),
+              onClick: () => toggle(o.id, "close"),
+            },
+            manage && (o.status === "draft" || o.status === "ordered") && {
+              label: "Cancel", name: `Cancel ${o.number}`, icon: Ban, active: is("cancel"),
+              onClick: () => toggle(o.id, "cancel"),
+            },
+          ].filter(Boolean);
+        }}
+        panel={(o) => {
+          if (at?.id !== o.id) return null;
+          if (at.mode === "receive") return <ReceiveGoods ctx={ctx} order={o} onDone={() => setAt(null)} />;
+          return (
+            <form key={at.mode} className="flex flex-wrap items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                post(o, at.mode, { reason: new FormData(e.currentTarget).get("reason") });
+              }}>
+              <FormField id={`po-reason-${o.id}`} name="reason"
+                label={at.mode === "close" ? "Why is the rest no longer expected?" : "Why cancel? (optional)"}
+                required={at.mode === "close"} />
+              <Button type="submit" size="sm" variant="outline" disabled={act.busy}>
+                {at.mode === "close" ? "Close the order" : "Cancel the order"}
+              </Button>
+            </form>
+          );
+        }}
+      />
+    </div>
   );
 }
 
@@ -493,29 +592,71 @@ function Receipts({ ctx }) {
           </Button>
         ))}
       {list.error && <FormError>{list.error}</FormError>}
-      {list.rows?.length === 0 && <p className="text-sm text-muted-foreground">No goods received yet.</p>}
-      {list.rows?.length > 0 && (
-        <ul className="grid gap-2" aria-label="Goods received">
-          {list.rows.map((r) => (
-            <li key={r.id} className="grid gap-1 rounded-xl border bg-card shadow-card p-3 text-sm">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-medium">{r.number}</span>
-                <span>{r.supplier_name} → {r.branch_name}</span>
-                <span className="font-medium">{formatMoney(r.total, r.currency)}</span>
-                {r.purchase_order_number && <span className="text-xs text-muted-foreground">for {r.purchase_order_number}</span>}
-                {r.supplier_invoice_no && <span className="text-xs text-muted-foreground">invoice {r.supplier_invoice_no}</span>}
-                <span className="text-xs text-muted-foreground">{when(r.received_at)} by {r.received_by_name}</span>
-              </div>
-              <ul className="text-muted-foreground">
+      {list.rows && (
+        <DataTable
+          label="Goods received"
+          pageSize={25}
+          empty="No goods received yet."
+          columns={[
+            {
+              id: "number",
+              header: "Delivery",
+              className: "min-w-32",
+              sortValue: (r) => r.number,
+              cell: (r) => (
+                <>
+                  <span className="font-medium whitespace-nowrap">{r.number}</span>
+                  <span className="block text-muted-foreground md:hidden">{r.supplier_name} → {r.branch_name}</span>
+                </>
+              ),
+            },
+            {
+              id: "supplier",
+              header: "Supplier and branch",
+              hideBelow: "md",
+              sortValue: (r) => r.supplier_name,
+              cell: (r) => (
+                <>
+                  {r.supplier_name} → {r.branch_name}
+                  <span className="line-clamp-2 text-xs text-muted-foreground">{summary(r.lines, "quantity")}</span>
+                </>
+              ),
+            },
+            {
+              id: "when",
+              header: "Received",
+              hideBelow: "sm",
+              sortValue: (r) => r.received_at,
+              cell: (r) => day(r.received_at),
+            },
+            {
+              id: "total",
+              header: "Total",
+              numeric: true,
+              sortValue: (r) => Number(r.total),
+              cell: (r) => <span className="font-medium">{formatMoney(r.total, r.currency)}</span>,
+            },
+          ]}
+          rows={list.rows}
+          rowKey={(r) => r.id}
+          detailsLabel={(r) => `Items on ${r.number}`}
+          details={(r) => (
+            <div className="grid gap-1 text-sm">
+              <ul className="grid gap-0.5">
                 {r.lines.map((l) => (
                   <li key={l.id}>
                     {lineName(l)}: {formatQuantity(l.quantity)} at {formatMoney(l.unit_cost, r.currency)}
                   </li>
                 ))}
               </ul>
-            </li>
-          ))}
-        </ul>
+              <p className="text-xs text-muted-foreground">
+                {r.purchase_order_number && `For ${r.purchase_order_number}. `}
+                {r.supplier_invoice_no && `Invoice ${r.supplier_invoice_no}. `}
+                Received {when(r.received_at)} by {r.received_by_name}
+              </p>
+            </div>
+          )}
+        />
       )}
     </div>
   );

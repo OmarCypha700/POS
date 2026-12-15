@@ -1,15 +1,17 @@
 "use client";
 
+import { Eye, History, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { DataTable } from "@/components/data-table";
 import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/domain/money";
 import { methodsLabel, PAYMENT_LABELS } from "@/domain/sale";
-import { AuditTrailLink } from "@/features/audit/audit-log";
+import { trailHref } from "@/features/audit/audit-logic";
 import { formatQuantity } from "@/features/checkout/cart";
 import { Receipt, saleTenders } from "@/features/checkout/receipt";
 import { useSync } from "@/features/sync/sync-provider";
@@ -237,36 +239,66 @@ function DeviceSales() {
     );
   }
   if (sales === null) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (sales.length === 0) {
-    return <p className="rounded-xl border border-dashed border-input bg-card/60 px-4 py-10 text-center text-sm text-muted-foreground">No sales on this device yet.</p>;
-  }
+  const flags = (sale) => (
+    <span className="flex flex-wrap items-center gap-1">
+      <SyncBadge status={sale.sync_status} />
+      <ReversedBadge reversals={reversed.get(sale.id)} />
+      {sale.conflicts?.length > 0 && <span className="text-xs text-muted-foreground">flagged for manager</span>}
+    </span>
+  );
   return (
-    <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-card" aria-label="Sales on this device">
-      {sales.map((sale) => (
-        <li key={sale.id}>
-          <button
-            type="button"
-            onClick={() => setOpen(sale)}
-            className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left text-sm hover:bg-accent"
-          >
-            <span className="font-mono">{sale.receipt_no}</span>
-            <span className="text-muted-foreground">{new Date(sale.created_at).toLocaleString()}</span>
-            <SyncBadge status={sale.sync_status} />
-            <ReversedBadge reversals={reversed.get(sale.id)} />
-            <span className="text-muted-foreground">{methodsLabel(saleTenders(sale))}</span>
-            {sale.conflicts?.length > 0 && (
-              <span className="text-xs text-muted-foreground">flagged for manager</span>
-            )}
-            <span className="ml-auto font-medium">{formatMoney(sale.total, sale.currency)}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <DataTable
+      label="Sales on this device"
+      pageSize={25}
+      empty="No sales on this device yet."
+      onRowClick={setOpen}
+      columns={[
+        {
+          id: "receipt",
+          header: "Receipt",
+          className: "min-w-32 [overflow-wrap:anywhere]",
+          sortValue: (sale) => sale.receipt_no,
+          cell: (sale) => (
+            <>
+              <button type="button" onClick={() => setOpen(sale)}
+                className="cursor-pointer text-left font-mono underline-offset-4 hover:underline">
+                {sale.receipt_no}
+              </button>
+              <span className="block text-xs text-muted-foreground md:hidden">
+                {new Date(sale.created_at).toLocaleString()}
+              </span>
+              <span className="mt-1 block sm:hidden">{flags(sale)}</span>
+            </>
+          ),
+        },
+        {
+          id: "when",
+          header: "When",
+          hideBelow: "md",
+          sortValue: (sale) => sale.created_at,
+          cell: (sale) => new Date(sale.created_at).toLocaleString(),
+        },
+        { id: "status", header: "Status", hideBelow: "sm", sortValue: (sale) => sale.sync_status, cell: flags },
+        { id: "paid", header: "Paid by", hideBelow: "lg", cell: (sale) => methodsLabel(saleTenders(sale)) },
+        {
+          id: "total",
+          header: "Total",
+          numeric: true,
+          sortValue: (sale) => Number(sale.total),
+          cell: (sale) => <span className="font-medium">{formatMoney(sale.total, sale.currency)}</span>,
+        },
+      ]}
+      rows={sales}
+      rowKey={(sale) => sale.id}
+      actions={(sale) => [{ label: "Open", name: `Open ${sale.receipt_no}`, icon: Eye, onClick: () => setOpen(sale) }]}
+    />
   );
 }
 
 function ServerSales({ onOpen }) {
   const { online } = useSync();
+  const { till: current } = useSync();
+  const canHistory = Boolean(current.context?.permissions?.includes("audit.event.view"));
   const canReverse = useCanReverse();
   const [state, setState] = useState({ loading: true });
 
@@ -287,77 +319,111 @@ function ServerSales({ onOpen }) {
 
   if (state.loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (state.error) return <FormError>{state.error}</FormError>;
-  if (state.sales.length === 0) {
-    return <p className="rounded-xl border border-dashed border-input bg-card/60 px-4 py-10 text-center text-sm text-muted-foreground">No sales recorded yet.</p>;
-  }
+  const till = (sale) => state.names.get(sale.register) ?? "Register";
   return (
-    <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-card" aria-label="All sales">
-      {state.sales.map((sale) => (
-        <li key={sale.id} className="px-3 py-2 text-sm">
-          <details>
-            <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
+    <DataTable
+      label="All sales"
+      pageSize={25}
+      empty="No sales recorded yet."
+      columns={[
+        {
+          id: "receipt",
+          header: "Receipt",
+          className: "min-w-32 [overflow-wrap:anywhere]",
+          sortValue: (sale) => sale.receipt_no,
+          cell: (sale) => (
+            <>
               <span className="font-mono">{sale.receipt_no}</span>
-              <span className="text-muted-foreground">{new Date(sale.device_created_at).toLocaleString()}</span>
-              <span>{state.names.get(sale.register) ?? "Register"}</span>
-              <span className="text-muted-foreground">{methodsLabel(sale.tenders)}</span>
+              <span className="block text-xs text-muted-foreground md:hidden">
+                {new Date(sale.device_created_at).toLocaleString()}
+              </span>
               <ReversedBadge reversals={sale.reversals} />
-              <span className="ml-auto font-medium">{formatMoney(sale.total, sale.currency)}</span>
-            </summary>
-            <ul className="mt-2 grid gap-1 pl-4 text-muted-foreground">
-              {sale.lines.map((line) => (
-                <li key={line.id} className="flex justify-between">
-                  <span>
-                    {line.product_name} × {formatQuantity(line.quantity)}
-                    {Number(line.returned_quantity ?? 0) > 0 && ` (${formatQuantity(line.returned_quantity)} returned)`}
-                  </span>
-                  <span>{formatMoney(line.line_total, sale.currency)}</span>
-                </li>
-              ))}
-              {Number(sale.discount_total ?? 0) > 0 && (
-                <li className="flex justify-between text-success">
-                  <span>Discounts</span>
-                  <span>−{formatMoney(sale.discount_total, sale.currency)}</span>
-                </li>
-              )}
-            </ul>
-            <ul className="mt-2 grid gap-1 border-t pt-2 pl-4 text-muted-foreground" aria-label="Payments">
-              {sale.tenders.map((tender) => (
-                <li key={tender.id} className="flex flex-wrap justify-between gap-x-2">
-                  <span>
-                    {PAYMENT_LABELS[tender.method] ?? tender.method}
-                    {tender.reference && `, ref ${tender.reference}`}
-                    {tender.verification === "recorded" && (
-                      <span className="text-warning">, recorded, not verified</span>
-                    )}
-                  </span>
-                  <span>{formatMoney(tender.amount, sale.currency)}</span>
-                </li>
-              ))}
-            </ul>
-            {(sale.reversals ?? []).length > 0 && (
-              <ul className="mt-2 grid gap-1 border-t pt-2 pl-4" aria-label="Voids and returns">
-                {sale.reversals.map((r) => (
-                  <li key={r.id} className="flex flex-wrap justify-between gap-x-2">
-                    <span>
-                      {r.kind === "void" ? "Voided" : "Returned"}, <span className="font-mono">{r.receipt_no}</span>
-                      {", "}{r.reason}
-                    </span>
-                    <span>−{formatMoney(r.refund_total, sale.currency)}</span>
-                  </li>
-                ))}
-              </ul>
+            </>
+          ),
+        },
+        {
+          id: "when",
+          header: "When",
+          hideBelow: "md",
+          sortValue: (sale) => sale.device_created_at,
+          cell: (sale) => new Date(sale.device_created_at).toLocaleString(),
+        },
+        { id: "till", header: "Till", hideBelow: "lg", sortValue: till, cell: till },
+        { id: "paid", header: "Paid by", hideBelow: "lg", cell: (sale) => methodsLabel(sale.tenders) },
+        {
+          id: "total",
+          header: "Total",
+          numeric: true,
+          sortValue: (sale) => Number(sale.total),
+          cell: (sale) => <span className="font-medium">{formatMoney(sale.total, sale.currency)}</span>,
+        },
+      ]}
+      rows={state.sales}
+      rowKey={(sale) => sale.id}
+      detailsLabel={(sale) => `Items and payments of ${sale.receipt_no}`}
+      details={(sale) => (
+        <div className="grid gap-2 text-sm">
+          <ul className="grid max-w-md gap-1 text-muted-foreground">
+            {sale.lines.map((line) => (
+              <li key={line.id} className="flex justify-between">
+                <span>
+                  {line.product_name} × {formatQuantity(line.quantity)}
+                  {Number(line.returned_quantity ?? 0) > 0 && ` (${formatQuantity(line.returned_quantity)} returned)`}
+                </span>
+                <span>{formatMoney(line.line_total, sale.currency)}</span>
+              </li>
+            ))}
+            {Number(sale.discount_total ?? 0) > 0 && (
+              <li className="flex justify-between text-success">
+                <span>Discounts</span>
+                <span>−{formatMoney(sale.discount_total, sale.currency)}</span>
+              </li>
             )}
-            <div className="mt-2 flex flex-wrap items-center gap-3 pl-4">
-              {canReverse && (
-                <Button size="sm" variant="outline" onClick={() => onOpen({ sale, fromServer: true })}>
-                  Void or return…
-                </Button>
-              )}
-              <AuditTrailLink targetType="sale" targetId={sale.id} label={`Sale ${sale.receipt_no}`} />
-            </div>
-          </details>
-        </li>
-      ))}
-    </ul>
+          </ul>
+          <ul className="grid max-w-md gap-1 border-t pt-2 text-muted-foreground" aria-label="Payments">
+            {sale.tenders.map((tender) => (
+              <li key={tender.id} className="flex flex-wrap justify-between gap-x-2">
+                <span>
+                  {PAYMENT_LABELS[tender.method] ?? tender.method}
+                  {tender.reference && `, ref ${tender.reference}`}
+                  {tender.verification === "recorded" && (
+                    <span className="text-warning">, recorded, not verified</span>
+                  )}
+                </span>
+                <span>{formatMoney(tender.amount, sale.currency)}</span>
+              </li>
+            ))}
+          </ul>
+          {(sale.reversals ?? []).length > 0 && (
+            <ul className="grid max-w-md gap-1 border-t pt-2" aria-label="Voids and returns">
+              {sale.reversals.map((r) => (
+                <li key={r.id} className="flex flex-wrap justify-between gap-x-2">
+                  <span>
+                    {r.kind === "void" ? "Voided" : "Returned"}, <span className="font-mono">{r.receipt_no}</span>
+                    {", "}{r.reason}
+                  </span>
+                  <span>−{formatMoney(r.refund_total, sale.currency)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      actions={
+        canReverse || canHistory
+          ? (sale) =>
+              [
+                canReverse && {
+                  label: "Void or return", name: `Void or return ${sale.receipt_no}`, icon: Undo2, primary: true,
+                  onClick: () => onOpen({ sale, fromServer: true }),
+                },
+                canHistory && {
+                  label: "History", name: `History of sale ${sale.receipt_no}`, icon: History,
+                  href: trailHref({ targetType: "sale", targetId: sale.id, label: `Sale ${sale.receipt_no}` }),
+                },
+              ].filter(Boolean)
+          : undefined
+      }
+    />
   );
 }

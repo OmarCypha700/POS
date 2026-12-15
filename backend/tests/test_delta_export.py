@@ -99,7 +99,7 @@ def test_a_delta_holds_only_what_changed_and_the_totals_of_the_whole_business(sh
 
     data = _export(shop.tenant_id, since=since)
     manifest, counts = _counts(data)
-    assert manifest["kind"] == "delta" and manifest["format_version"] == "1.6"
+    assert manifest["kind"] == "delta" and manifest["format_version"] == "1.7"
     assert manifest["base"]["migration_id"] == base["migration_id"]
     assert manifest["change_seq_from"] == base["change_seq_to"] < manifest["change_seq_to"]
     # Only the new sale, its lines and what it moved. Nothing that did not change.

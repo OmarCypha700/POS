@@ -54,6 +54,21 @@ export function choicesLeft(providers, accounts) {
     .filter((p) => p.modes.length > 0);
 }
 
+/** The owner's notice about a recent change to the payment account, or null. */
+export function accountNoticeText(notice) {
+  if (!notice) return null;
+  const when = new Date(notice.at).toLocaleString();
+  const who = notice.by_me ? "You" : notice.by || "Someone";
+  const did = {
+    connected: "connected a payment account",
+    keys_replaced: "replaced the payment account's keys",
+  }[notice.what] ?? "changed the payment account";
+  const tail = notice.by_me
+    ? ""
+    : " If this was not expected, open Payment account, turn it off, and change your password.";
+  return `${who} ${did} on ${when}.${tail}`;
+}
+
 /** One line on the last key check. */
 export function checkLine(account) {
   if (account.last_check_ok == null) return "Not checked yet.";

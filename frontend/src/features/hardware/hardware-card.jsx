@@ -24,6 +24,7 @@ function formOf(settings) {
     host: settings?.receipt?.host ?? "",
     port: String(settings?.receipt?.port ?? 9100),
     auto_print: settings?.receipt?.auto_print === true,
+    print_logo: settings?.receipt?.print_logo !== false,
     drawer_enabled: settings?.drawer?.enabled === true,
     on_cash_sale: settings?.drawer?.on_cash_sale !== false,
     pin: settings?.drawer?.pin === 1 ? 1 : 0,
@@ -39,6 +40,7 @@ function settingsOf(form) {
       host: form.host.trim(),
       port: form.port.trim() === "" ? 9100 : Number(form.port),
       auto_print: form.mode !== "dialog" && form.auto_print,
+      print_logo: form.print_logo,
     },
     drawer: { enabled: form.mode === "network" && form.drawer_enabled, on_cash_sale: form.on_cash_sale, pin: form.pin },
   };
@@ -182,6 +184,13 @@ export function HardwareCard() {
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={form.auto_print} onChange={set("auto_print")} disabled={disabled} />
               Print the receipt by itself after each sale
+            </label>
+          )}
+
+          {form.mode === "network" && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={form.print_logo} onChange={set("print_logo")} disabled={disabled} />
+              Print the shop logo at the top (turn off if this printer cannot print pictures)
             </label>
           )}
 

@@ -20,6 +20,7 @@ from apps.payments import crypto
 from apps.payments.models import PaymentAttempt, ProviderAccount, ProviderEvent
 from apps.payments.providers.fake import sign
 from apps.platform_core.context import tenant_context
+from conftest import PASSWORD
 
 pytestmark = pytest.mark.django_db
 
@@ -37,6 +38,7 @@ def connect(biz, **overrides):
         "mode": "test",
         "display_name": "Fake test account",
         "credentials": {"secret_key": SECRET, "webhook_secret": WEBHOOK_SECRET},
+        "password": PASSWORD,
         **overrides,
     }
     return biz.client.post("/api/v1/payment-accounts", body, format="json")
@@ -134,7 +136,10 @@ def test_new_keys_replace_the_old_and_the_change_is_audited_without_them(shop):
     account = shop.extra["account"]
     resp = shop.client.patch(
         f"/api/v1/payment-accounts/{account['id']}",
-        {"credentials": {"secret_key": "sk_fake_NEWKEY_9999", "webhook_secret": "whsec_new_000"}},
+        {
+            "credentials": {"secret_key": "sk_fake_NEWKEY_9999", "webhook_secret": "whsec_new_000"},
+            "password": PASSWORD,
+        },
         format="json",
     )
     assert resp.status_code == 200, resp.json()

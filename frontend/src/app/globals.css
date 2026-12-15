@@ -354,6 +354,16 @@
   border-top: 1px dashed var(--print-ink);
   margin: 1.5mm 0;
 }
+/* The shop logo (step 29.6b): black and white for a thermal printer, never wider than the paper. */
+.receipt-print .receipt-logo {
+  display: block;
+  margin: 0 auto 1.5mm;
+  max-width: 60%;
+  max-height: 16mm;
+  filter: grayscale(1) contrast(1.6);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
 .receipt-print .receipt-copy {
   border: 1px solid var(--print-ink);
   text-align: center;

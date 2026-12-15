@@ -100,3 +100,54 @@ describe("what the page may send", () => {
     assert.ok(!bytes.includes("1b 70"), bytes);
   });
 });
+
+describe("the shop logo (step 29.6b)", () => {
+  // 16 dots wide (2 bytes a row), 2 rows.
+  const image = { width: 16, height: 2, data: Buffer.from([0xff, 0x00, 0x0f, 0xf0]).toString("base64") };
+
+  it("prints as a raster image, centred, with exactly these bytes", () => {
+    const bytes = receipt({ paper: "80mm", lines: [{ image, align: "center" }, { text: "Shop" }] });
+    assert.equal(
+      bytes,
+      [
+        "1b 40",
+        "1b 61 01", // centre
+        "1d 76 30 00 02 00 02 00", // raster, normal, 2 bytes a row, 2 rows
+        "ff 00 0f f0", // the bits
+        "1b 61 00", // back to the left
+        ascii("Shop") + " 0a",
+        "1d 56 42 03",
+      ].join(" "),
+    );
+  });
+
+  it("is centred unless asked otherwise", () => {
+    assert.match(receipt({ paper: "58mm", lines: [{ image }] }), /1b 61 01 1d 76 30 00/);
+  });
+
+  it("is refused unless it is one valid image", () => {
+    const text = { text: "x" };
+    for (const bad of [
+      { ...image, width: 12 }, // not a whole number of bytes
+      { ...image, width: 584 }, // wider than 80 mm paper
+      { ...image, height: 241 },
+      { ...image, height: 3 }, // fewer bytes than the size says
+      { ...image, data: "not base64!" },
+      { ...image, data: Buffer.alloc(5000).toString("base64") }, // far too much
+      { ...image, data: 5 },
+      null,
+      "x",
+    ]) {
+      assert.ok(checkDocument({ paper: "80mm", lines: [{ image: bad }, text] }).problem, JSON.stringify(bad)?.slice(0, 50));
+    }
+    assert.ok(checkDocument({ paper: "80mm", lines: [{ image }, { image }] }).problem, "two logos");
+    assert.ok(checkDocument({ paper: "80mm", lines: [{ image, align: "justify" }] }).problem);
+  });
+
+  it("cannot carry printer commands outside the image", () => {
+    const { doc } = checkDocument({ paper: "80mm", lines: [{ image }, { text: "x" }] });
+    const bytes = buildReceipt(doc);
+    // The only GS v 0 in the output is ours, and it is followed by exactly its own bits.
+    assert.equal(hex(bytes).split("1d 76 30").length, 2);
+  });
+});

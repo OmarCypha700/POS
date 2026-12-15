@@ -44,6 +44,13 @@ SECRET_KEY = _required("SECRET_KEY")
 if len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5:
     raise ImproperlyConfigured("SECRET_KEY is too short or too simple for a hosted installation")
 INSTALLATION_ID = _required("INSTALLATION_ID")
+# The key that encrypts each business's payment-provider keys: its own, never derived from
+# SECRET_KEY, so a leak of one does not open the other (ADR-063).
+PAYMENTS_KEY = _required("PAYMENTS_KEY")
+if len(PAYMENTS_KEY) < 32 or PAYMENTS_KEY in (SECRET_KEY, env("MFA_KEY", "")):
+    raise ImproperlyConfigured(
+        "PAYMENTS_KEY must be at least 32 characters and differ from SECRET_KEY and MFA_KEY"
+    )
 
 DEBUG = False
 ALLOWED_HOSTS = [h.strip() for h in _required("ALLOWED_HOSTS").split(",") if h.strip()]

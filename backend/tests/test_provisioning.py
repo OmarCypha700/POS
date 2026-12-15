@@ -19,7 +19,7 @@ from django.core.management.base import CommandError
 from django.test import override_settings
 from rest_framework.test import APIClient
 
-from apps.organisations.models import Tenant
+from apps.organisations.models import Organisation, Tenant
 from apps.platform_core.context import tenant_context
 from apps.subscriptions.models import TenantSubscription
 
@@ -332,6 +332,7 @@ def test_setup_dedicated_makes_the_one_business_and_its_owner_once():
         (owner_details(password=""), "password is missing"),
         ({**owner_details(), "extra": 1}, "only"),
         (owner_details(plan="gold"), "Unknown plan"),
+        (owner_details(business_type="bar"), "Unknown business type"),
     ],
 )
 @override_settings(DEPLOYMENT_MODE="dedicated")
@@ -339,6 +340,16 @@ def test_setup_dedicated_refuses_incomplete_details(data, message):
     with pytest.raises(CommandError, match=message):
         setup_dedicated(data)
     assert not Tenant.objects.exists()
+
+
+@pytest.mark.django_db
+@override_settings(DEPLOYMENT_MODE="dedicated", SIGNUP_OPEN=False, SIGNUP_FIRST_BUSINESS=False)
+def test_setup_dedicated_takes_a_business_type():
+    setup_dedicated(owner_details(business_type="pharmacy"))
+    with tenant_context(Tenant.objects.get().id):
+        organisation = Organisation.objects.get()
+        assert organisation.business_type == "pharmacy"
+        assert organisation.modules == {"credit": False, "pricing": False}
 
 
 @pytest.mark.django_db

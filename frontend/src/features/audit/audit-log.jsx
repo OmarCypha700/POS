@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { DataTable } from "@/components/data-table";
 import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -133,11 +134,7 @@ export function AuditLog() {
       {days.map(({ day, events }) => (
         <div key={day} className="grid gap-1">
           <h2 className="text-sm font-semibold text-muted-foreground">{day}</h2>
-          <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-card" aria-label={`Audit log, ${day}`}>
-            {events.map((event) => (
-              <EventRow key={event.id} event={event} />
-            ))}
-          </ul>
+          <EventTable day={day} events={events} />
         </div>
       ))}
       {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
@@ -206,35 +203,52 @@ function Filters({ filters, offered, set, onClear }) {
   );
 }
 
-function EventRow({ event }) {
-  const where = [event.branch_name, event.device_name && `on ${event.device_name}`].filter(Boolean).join(" ");
-  const hasDetails = event.changes.length > 0 || event.reason;
-  const head = (
-    <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-      <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">{time(event.occurred_at)}</span>
-      <span className="flex-1">{event.sentence}</span>
-      {where && <span className="text-xs text-muted-foreground">{where}</span>}
-    </span>
-  );
+/** One day's entries, newest first as the server sends them. */
+function EventTable({ day, events }) {
+  const where = (event) => [event.branch_name, event.device_name && `on ${event.device_name}`].filter(Boolean).join(" ");
   return (
-    <li className="px-3 py-2 text-sm">
-      {hasDetails ? (
-        <details>
-          <summary className="cursor-pointer list-none" title="Show what changed">
-            {head}
-          </summary>
-          <ul className="mt-1 grid gap-0.5 pl-15 text-muted-foreground" aria-label="What changed">
+    <DataTable
+      label={`Audit log, ${day}`}
+      columns={[
+        {
+          id: "time",
+          header: "Time",
+          className: "w-px whitespace-nowrap",
+          cell: (event) => <span className="font-mono text-xs text-muted-foreground">{time(event.occurred_at)}</span>,
+        },
+        {
+          id: "what",
+          header: "What happened",
+          cell: (event) => (
+            <>
+              {event.sentence}
+              {where(event) && <span className="block text-xs text-muted-foreground md:hidden">{where(event)}</span>}
+            </>
+          ),
+        },
+        {
+          id: "where",
+          header: "Where",
+          hideBelow: "md",
+          className: "w-48",
+          cell: (event) => <span className="text-xs text-muted-foreground">{where(event)}</span>,
+        },
+      ]}
+      rows={events}
+      rowKey={(event) => event.id}
+      detailsLabel={() => "Show what changed"}
+      details={(event) =>
+        event.changes.length > 0 || event.reason ? (
+          <ul className="grid gap-0.5 text-sm text-muted-foreground" aria-label="What changed">
             {event.changes.map((change, i) => (
               <li key={`${change.field}-${i}`}>{changeLine(change)}</li>
             ))}
             {event.reason && <li>Reason given: {event.reason}</li>}
             <li className="text-xs">Entry {event.seq}</li>
           </ul>
-        </details>
-      ) : (
-        head
-      )}
-    </li>
+        ) : null
+      }
+    />
   );
 }
 

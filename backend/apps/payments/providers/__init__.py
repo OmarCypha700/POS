@@ -105,6 +105,12 @@ class PaymentProvider:
         """(credentials to store, a hint safe to show). Raise BadCredentials."""
         raise NotImplementedError
 
+    def server_credentials(self):
+        """(credentials, mode) from this server's environment, or None. Only dedicated and
+        local servers may use it (one business, one provider account); a shared server never
+        does, because its businesses must each take payments into their own account."""
+        return None
+
     def check_account(self, credentials, mode):
         """(ok, message): whether the keys work. Raise ProviderUnavailable."""
         raise NotImplementedError

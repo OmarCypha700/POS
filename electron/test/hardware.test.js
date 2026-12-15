@@ -63,7 +63,7 @@ describe("printer settings", () => {
     const hw = createHardware(options);
     assert.equal(hw.save({ ...NETWORK, receipt: { ...NETWORK.receipt, auto_print: true } }).ok, true);
     const again = createHardware(options);
-    assert.deepEqual(again.settings().receipt, { mode: "network", printer: "", host: "192.168.1.50", port: 9100, auto_print: true });
+    assert.deepEqual(again.settings().receipt, { mode: "network", printer: "", host: "192.168.1.50", port: 9100, auto_print: true, print_logo: true });
     fs.writeFileSync(path.join(dir, "hardware.json"), '{"receipt":{"mode":"network","host":"8.8.8.8"}}');
     assert.equal(createHardware(options).settings().receipt.mode, "dialog", "a bad file means the defaults");
   });
@@ -140,5 +140,27 @@ describe("the network connection", () => {
     const silent = { connect: () => new net.Socket() }; // never connects
     await assert.rejects(send({ host: "127.0.0.1", port, bytes: Buffer.from([0x0a]), timeoutMs: 100, ...silent }), /in time/);
     server.close();
+  });
+});
+
+describe("the logo setting (step 29.6b)", () => {
+  const image = { width: 8, height: 1, data: Buffer.from([0xaa]).toString("base64") };
+  const doc = { paper: "80mm", lines: [{ image }, { text: "Shop" }] };
+  const run = async (printLogo) => {
+    const { hw, sent } = fakeHardware();
+    assert.equal(hw.save({ ...NETWORK, receipt: { ...NETWORK.receipt, print_logo: printLogo } }).ok, true);
+    assert.equal((await hw.printReceipt(doc)).ok, true);
+    return sent[0].hex;
+  };
+
+  it("is on unless turned off, and a settings file from before has it on", () => {
+    assert.equal(cleanSettings({ receipt: { mode: "dialog" } }).settings.receipt.print_logo, true);
+    assert.equal(cleanSettings({ receipt: { mode: "dialog", print_logo: false } }).settings.receipt.print_logo, false);
+  });
+
+  it("prints the image when on, and leaves it out when off", async () => {
+    assert.match(await run(true), /1d763000/);
+    assert.doesNotMatch(await run(false), /1d763000/);
+    assert.match(await run(false), /53686f70/, "the text still prints");
   });
 });

@@ -18,11 +18,14 @@ ORGANISATION_FIELDS = [
     "phone",
     "receipt_footer",
     "use_shifts",
+    "require_shift_for_cash",
     "vat_registered",
     "currency",
     "locale",
     "timezone",
     "rounding_rule",
+    "business_type",
+    "modules",
 ]
 BRANCH_FIELDS = ["code", "name", "address", "timezone", "is_active"]
 REGISTER_FIELDS = ["branch_id", "outlet_id", "code", "name", "is_active", "receipt_paper"]
@@ -123,10 +126,9 @@ def primary_organisation():
 def shifts_on(org=None):
     """Do tills open and close shifts (step 4.1, doc 16 D3)? The owner's choice, else the
     plan's default."""
-    org = org or primary_organisation()
-    if org.use_shifts is not None:
-        return org.use_shifts
-    return subscriptions.feature("defaults.shifts_on")
+    from . import modules  # it reads this module
+
+    return modules.is_on("shifts", org)
 
 
 @transaction.atomic

@@ -44,7 +44,10 @@ Set these as environment variables (or in `backend/.env`, which is never committ
    cd D:\POS\backend
    .\.venv\Scripts\python localserver.py setup --business "Kofi Stores" --owner "Kofi Owusu" --email kofi@example.com
    ```
+
    It asks for the owner's password twice (or reads `LOCAL_OWNER_PASSWORD`) and never shows it. Other options: `--phone`, `--branch`, `--register`, `--currency`, `--timezone`.
+
+   Add `--business-type` (`shop`, `supermarket`, `wholesale`, `pharmacy`, `takeaway`, `services` or `other`) to start with only that type's features switched on. Without it, all of them start on. The owner changes them later in Settings → Features.
 
    **The plan.** Once the app ships the control centre's licence key (step 8.5), the plan comes from a **licence file** from Alfa Calix: `--licence D:\kofi.licence`. Until then, licences are off, and the plan is **Business** unless `--plan` says otherwise (decision D-B3), as before. See §13.
 4. Nobody can create a business from the app's sign-up screen on a local server, not even the first one: someone else on the network could otherwise get there first. A second `setup` is refused.

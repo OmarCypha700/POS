@@ -48,28 +48,55 @@ function KeyInputs({ fields, values, onChange, prefix }) {
   ));
 }
 
+/** The owner's own password, asked again before any key is accepted. */
+function PasswordInput({ id, value, onChange }) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>Your password</Label>
+      <Input
+        id={id}
+        type="password"
+        autoComplete="current-password"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-describedby={`${id}-hint`}
+      />
+      <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        Asked again because these keys decide where your customers&apos; money goes.
+      </p>
+    </div>
+  );
+}
+
 function Connect({ choices, onDone }) {
   const [provider, setProvider] = useState(choices[0]?.code ?? "");
   const chosen = choices.find((p) => p.code === provider) ?? choices[0];
   const [mode, setMode] = useState(chosen?.modes[0] ?? "test");
   const [values, setValues] = useState({});
+  const [password, setPassword] = useState("");
+  const [useServer, setUseServer] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const modes = chosen?.modes ?? [];
+  const serverKey = chosen?.server_key_mode ?? null;
   const pickedMode = modes.includes(mode) ? mode : modes[0];
 
   async function submit(event) {
     event.preventDefault();
-    const { problem, credentials } = keysBody(chosen.key_fields, values);
+    const viaServer = useServer && serverKey;
+    const { problem, credentials } = viaServer ? {} : keysBody(chosen.key_fields, values);
     if (problem) return setError(problem);
+    if (!password) return setError("Enter your password.");
     setBusy(true);
     try {
-      const account = await api.post("/api/v1/payment-accounts", {
-        provider: chosen.code,
-        mode: pickedMode,
-        credentials,
-      });
+      const account = await api.post(
+        "/api/v1/payment-accounts",
+        viaServer
+          ? { provider: chosen.code, use_server_key: true, password }
+          : { provider: chosen.code, mode: pickedMode, credentials, password },
+      );
       setValues({});
+      setPassword("");
       setError("");
       // Check the keys at once, so the owner sees whether they work.
       await api.post(`/api/v1/payment-accounts/${account.id}/check`).catch(() => null);
@@ -87,8 +114,8 @@ function Connect({ choices, onDone }) {
       <CardHeader>
         <CardTitle>Connect a payment account</CardTitle>
         <CardDescription>
-          Your own account with the provider: payments go straight to you. The keys are saved encrypted and never
-          shown again.
+          Your own account with the provider: payments go straight to you. Only the owner can do this. The keys are
+          saved encrypted and never shown again.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -102,6 +129,7 @@ function Connect({ choices, onDone }) {
               onChange={(e) => {
                 setProvider(e.target.value);
                 setValues({});
+                setUseServer(false);
               }}
             >
               {choices.map((p) => (
@@ -124,7 +152,30 @@ function Connect({ choices, onDone }) {
               <p className="text-xs text-muted-foreground">Live mode is not available on this server yet.</p>
             )}
           </div>
-          <KeyInputs fields={chosen.key_fields} values={values} onChange={setValues} prefix="pa-new" />
+          {serverKey && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={useServer}
+                onChange={(e) => setUseServer(e.target.checked)}
+              />
+              <span>
+                Use this server&apos;s own {serverKey} key. It is set by whoever runs the server, so there is nothing to
+                type.
+              </span>
+            </label>
+          )}
+          {!(useServer && serverKey) && (
+            <>
+              <KeyInputs fields={chosen.key_fields} values={values} onChange={setValues} prefix="pa-new" />
+              <p className="text-xs text-muted-foreground">
+                Where the provider offers one, use a restricted key that can take payments but not move money out, and
+                never share it by message or screenshot.
+              </p>
+            </>
+          )}
+          <PasswordInput id="pa-new-password" value={password} onChange={setPassword} />
           <FormError>{error}</FormError>
           <div>
             <Button type="submit" disabled={busy}>
@@ -142,6 +193,7 @@ function AccountCard({ account, fields, onChanged }) {
   const [error, setError] = useState("");
   const [replacing, setReplacing] = useState(false);
   const [values, setValues] = useState({});
+  const [password, setPassword] = useState("");
   const [copied, setCopied] = useState(false);
   // In the desktop app the page is app://acpos; the server is the one it was connected to.
   const pageOrigin =
@@ -168,12 +220,14 @@ function AccountCard({ account, fields, onChanged }) {
     event.preventDefault();
     const { problem, credentials } = keysBody(fields, values);
     if (problem) return setError(problem);
+    if (!password) return setError("Enter your password.");
     const ok = await run("keys", async () => {
-      await api.patch(`/api/v1/payment-accounts/${account.id}`, { credentials });
+      await api.patch(`/api/v1/payment-accounts/${account.id}`, { credentials, password });
       await api.post(`/api/v1/payment-accounts/${account.id}/check`).catch(() => null);
     });
     if (ok) {
       setValues({});
+      setPassword("");
       setReplacing(false);
     }
   }
@@ -195,7 +249,8 @@ function AccountCard({ account, fields, onChanged }) {
           {account.provider_name}, {MODE_LABELS[account.mode] ?? account.mode}
         </CardTitle>
         <CardDescription>
-          {STATUS_LABELS[account.status] ?? account.status}, key {account.credentials_hint}
+          {STATUS_LABELS[account.status] ?? account.status},{" "}
+          {account.key_source === "server" ? "using this server's own key" : `key ${account.credentials_hint}`}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
@@ -236,9 +291,11 @@ function AccountCard({ account, fields, onChanged }) {
           >
             {active ? "Turn off" : "Turn on"}
           </Button>
-          <Button type="button" variant="ghost" disabled={!!busy} onClick={() => setReplacing((r) => !r)}>
-            Replace the keys
-          </Button>
+          {account.key_source !== "server" && (
+            <Button type="button" variant="ghost" disabled={!!busy} onClick={() => setReplacing((r) => !r)}>
+              Replace the keys
+            </Button>
+          )}
         </div>
         {active ? null : (
           <p className="text-xs text-muted-foreground">
@@ -248,6 +305,7 @@ function AccountCard({ account, fields, onChanged }) {
         {replacing && (
           <form className="grid max-w-md gap-3 border-t pt-3" onSubmit={replace} aria-label="Replace the keys">
             <KeyInputs fields={fields} values={values} onChange={setValues} prefix={`pa-${account.id}`} />
+            <PasswordInput id={`pa-${account.id}-password`} value={password} onChange={setPassword} />
             <div>
               <Button type="submit" disabled={!!busy}>
                 {busy === "keys" ? "Saving…" : "Save the new keys"}

@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 
 from apps.accounts import two_step as account_two_step
 from apps.accounts.models import Membership
+from apps.organisations import modules
 from apps.organisations import services as org_services
 from apps.platform_core.fields import ScopedPrimaryKeyRelatedField
 from apps.platform_core.policy import effective_permissions, get_actor
@@ -23,9 +24,23 @@ from ..templates import DISCOUNT_GIVE, DISCOUNT_LIMIT
 
 
 class PermissionSerializer(serializers.ModelSerializer):
+    switched_off = serializers.SerializerMethodField(
+        help_text="The module this belongs to, if the business has turned it off (doc 27)."
+    )
+    held_while_off = serializers.SerializerMethodField(
+        help_text="Switched off, but yours when it is on, so you may still give it to a role."
+    )
+
     class Meta:
         model = Permission
-        fields = ["code", "module", "description"]
+        fields = ["code", "module", "description", "switched_off", "held_while_off"]
+
+    def get_switched_off(self, permission) -> str | None:
+        return self.context.get("switched_off", {}).get(permission.code)
+
+    def get_held_while_off(self, permission) -> bool:
+        off = permission.code in self.context.get("switched_off", {})
+        return off and permission.code in self.context.get("held", set())
 
 
 class PermissionViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -33,6 +48,19 @@ class PermissionViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     pagination_class = None
     queryset = Permission.objects.order_by("code")  # platform catalogue, not tenant data
     required_permissions = {"list": "access_control.permission.view"}
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if getattr(self, "swagger_fake_view", False):
+            return context
+        context["switched_off"] = {
+            code: state.module.name
+            for state in modules.states().values()
+            if state.turned_off
+            for code in state.module.permissions
+        }
+        context["held"] = effective_permissions(get_actor(self.request))
+        return context
 
 
 # ---------------------------------------------------------------- roles
@@ -338,7 +366,7 @@ class MemberViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.G
         @action(detail=True, methods=["post"], url_path="two-step-reset")
         def two_step_reset(self, request, pk=None):
             """Turn off a staff member's two-step sign-in (a lost phone); they set it up
-            again at their next sign-in if the business requires it, or in Settings."""
+            again at their next sign-in if the business requires it, or from their profile."""
             services.reset_member_two_step(actor=get_actor(request), membership=self.get_object())
             return Response(status=status.HTTP_204_NO_CONTENT)
 

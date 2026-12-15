@@ -21,11 +21,25 @@ PUBLIC = "__public__"  # no authentication (health, sign-up, login)
 AUTHENTICATED = "__authenticated__"  # any signed-in member, about themselves (me, logout)
 
 _evaluator = None
+_module_gate = None
 
 
 def register_evaluator(evaluator):
     global _evaluator
     _evaluator = evaluator
+
+
+def register_module_gate(gate):
+    """`gate(permission_code)` names the module that code belongs to if the business has
+    turned it off, else None (doc 27, ADR-062). Registered by organisations at start-up."""
+    global _module_gate
+    _module_gate = gate
+
+
+def module_turned_off(permission_code):
+    """The name of the turned-off module `permission_code` belongs to, else None. For API
+    answers only; check() does not ask."""
+    return _module_gate(permission_code) if _module_gate else None
 
 
 def _require_evaluator():
@@ -126,7 +140,16 @@ class HasPolicy(BasePermission):
                 gate()
         if code == AUTHENTICATED:
             return True
-        return check(actor, code)
+        if not check(actor, code):
+            return False
+        # Asked only here, not in check(): what tills recorded offline is checked with
+        # check(), and turning a module off must not refuse or flag it.
+        module = module_turned_off(code)
+        if module:
+            raise PermissionDeniedError(
+                f"\u201c{module}\u201d is turned off for this business.", code="module_off"
+            )
+        return True
 
     def has_object_permission(self, request, view, obj):
         code = required_permission(view, request)

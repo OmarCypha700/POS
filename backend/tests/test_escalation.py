@@ -325,18 +325,24 @@ PHASE_6_PERMISSIONS = [
 
 @pytest.mark.parametrize("permission", PHASE_6_PERMISSIONS)
 def test_payment_and_pricing_permissions_cannot_be_given_by_someone_without_them(shop, permission):
+    # The payment account permission goes further: no role but the owner's may hold it.
+    why = (
+        "owner_only_permission"
+        if permission == "payments.account.manage"
+        else ("privilege_escalation")
+    )
     resp = shop.admin.post(
         "/api/v1/roles",
         {"name": "Sneaky", "permissions": ["access_control.role.view", permission]},
         format="json",
     )
-    refused(resp, "privilege_escalation")
+    refused(resp, why)
     resp = shop.admin.patch(
         f"/api/v1/roles/{shop.admin_role}",
         {"permissions": [*ROLE_ADMIN, permission]},
         format="json",
     )
-    refused(resp, "privilege_escalation")
+    refused(resp, why)
     assert held(shop, shop.admin_role) == set(ROLE_ADMIN)
 
 

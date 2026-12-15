@@ -438,6 +438,14 @@
       ]
     },
     {
+      "code": "organisations.display.manage",
+      "description": "Set the customer screen's logo and promotions",
+      "held_by": [
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
       "code": "organisations.organisation.edit",
       "description": "Edit business details",
       "held_by": [
@@ -1385,6 +1393,58 @@
       ]
     },
     {
+      "path": "/api/v1/display",
+      "method": "GET",
+      "permission": "(any signed-in person)",
+      "allowed": [
+        "cashier",
+        "supervisor",
+        "stock_clerk",
+        "inventory_manager",
+        "branch_manager",
+        "general_manager",
+        "accountant",
+        "auditor",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/display-slides",
+      "method": "GET",
+      "permission": "organisations.display.manage",
+      "allowed": [
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/display-slides",
+      "method": "POST",
+      "permission": "organisations.display.manage",
+      "allowed": [
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/display-slides/{pk}",
+      "method": "PATCH",
+      "permission": "organisations.display.manage",
+      "allowed": [
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/display-slides/{pk}",
+      "method": "DELETE",
+      "permission": "organisations.display.manage",
+      "allowed": [
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
       "path": "/api/v1/expense-categories",
       "method": "GET",
       "permission": "expenses.expense.view",
@@ -1814,6 +1874,42 @@
     },
     {
       "path": "/api/v1/organisation",
+      "method": "PATCH",
+      "permission": "organisations.organisation.edit",
+      "allowed": [
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/organisation/display",
+      "method": "GET",
+      "permission": "organisations.display.manage",
+      "allowed": [
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/organisation/display",
+      "method": "PATCH",
+      "permission": "organisations.display.manage",
+      "allowed": [
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/organisation/features",
+      "method": "GET",
+      "permission": "organisations.organisation.edit",
+      "allowed": [
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/organisation/features",
       "method": "PATCH",
       "permission": "organisations.organisation.edit",
       "allowed": [

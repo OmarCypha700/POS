@@ -1265,6 +1265,125 @@ paths:
               schema:
                 $ref: '#/components/schemas/Device'
           description: ''
+  /api/v1/display:
+    get:
+      operationId: api_v1_display_retrieve
+      description: |-
+        What a till draws on the customer screen and receipts (doc 29): the name, the logo and
+        the promotions that are switched on. Any signed-in member's till may read it.
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TillDisplay'
+          description: ''
+  /api/v1/display-slides:
+    get:
+      operationId: api_v1_display_slides_list
+      description: 'Promotions on the customer screen''s idle screen: a picture, or
+        a headline and text.'
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedDisplaySlideList'
+          description: ''
+    post:
+      operationId: api_v1_display_slides_create
+      description: 'Promotions on the customer screen''s idle screen: a picture, or
+        a headline and text.'
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisplaySlideRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisplaySlide'
+          description: ''
+  /api/v1/display-slides/{id}:
+    patch:
+      operationId: api_v1_display_slides_partial_update
+      description: 'Promotions on the customer screen''s idle screen: a picture, or
+        a headline and text.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this display slide.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedDisplaySlideRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisplaySlide'
+          description: ''
+    delete:
+      operationId: api_v1_display_slides_destroy
+      description: 'Promotions on the customer screen''s idle screen: a picture, or
+        a headline and text.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this display slide.
+        required: true
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/expense-categories:
     get:
       operationId: api_v1_expense_categories_list
@@ -2362,12 +2481,92 @@ paths:
               schema:
                 $ref: '#/components/schemas/Organisation'
           description: ''
+  /api/v1/organisation/display:
+    get:
+      operationId: api_v1_organisation_display_retrieve
+      description: 'The owner''s side: the logo (the promotions are `display-slides`).'
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisplayLogo'
+          description: ''
+    patch:
+      operationId: api_v1_organisation_display_partial_update
+      description: 'The owner''s side: the logo (the promotions are `display-slides`).'
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedDisplayLogoRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisplayLogo'
+          description: ''
+  /api/v1/organisation/features:
+    get:
+      operationId: api_v1_organisation_features_list
+      description: 'The modules of the business (doc 27): which are on, and turning
+        them on and off.'
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Feature'
+          description: ''
+    patch:
+      operationId: api_v1_organisation_features_partial_update
+      description: 'The modules of the business (doc 27): which are on, and turning
+        them on and off.'
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedFeatureChangesRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Feature'
+          description: ''
   /api/v1/payment-accounts:
     get:
       operationId: api_v1_payment_accounts_list
       description: |-
-        The business's own payment-provider accounts (step 6.1, D6-5: the owner only). Keys
-        are written, never read back: the API shows only a hint such as "…a1b2".
+        The business's own payment-provider accounts (step 6.1, D6-5: the owner only, and no
+        other role can be given this permission). Keys are written, never read back: the API shows
+        only a hint such as "…a1b2". Entering or replacing keys asks for the owner's password
+        again and is rate limited.
       tags:
       - api
       security:
@@ -2385,8 +2584,10 @@ paths:
     post:
       operationId: api_v1_payment_accounts_create
       description: |-
-        The business's own payment-provider accounts (step 6.1, D6-5: the owner only). Keys
-        are written, never read back: the API shows only a hint such as "…a1b2".
+        The business's own payment-provider accounts (step 6.1, D6-5: the owner only, and no
+        other role can be given this permission). Keys are written, never read back: the API shows
+        only a hint such as "…a1b2". Entering or replacing keys asks for the owner's password
+        again and is rate limited.
       tags:
       - api
       requestBody:
@@ -2409,8 +2610,10 @@ paths:
     get:
       operationId: api_v1_payment_accounts_retrieve
       description: |-
-        The business's own payment-provider accounts (step 6.1, D6-5: the owner only). Keys
-        are written, never read back: the API shows only a hint such as "…a1b2".
+        The business's own payment-provider accounts (step 6.1, D6-5: the owner only, and no
+        other role can be given this permission). Keys are written, never read back: the API shows
+        only a hint such as "…a1b2". Entering or replacing keys asks for the owner's password
+        again and is rate limited.
       parameters:
       - in: path
         name: id
@@ -2434,8 +2637,10 @@ paths:
     patch:
       operationId: api_v1_payment_accounts_partial_update
       description: |-
-        The business's own payment-provider accounts (step 6.1, D6-5: the owner only). Keys
-        are written, never read back: the API shows only a hint such as "…a1b2".
+        The business's own payment-provider accounts (step 6.1, D6-5: the owner only, and no
+        other role can be given this permission). Keys are written, never read back: the API shows
+        only a hint such as "…a1b2". Entering or replacing keys asks for the owner's password
+        again and is rate limited.
       parameters:
       - in: path
         name: id
@@ -5581,6 +5786,9 @@ components:
       - areas
       - branches
       - people
+    BlankEnum:
+      enum:
+      - ''
     Branch:
       type: object
       properties:
@@ -5631,6 +5839,40 @@ components:
       required:
       - code
       - name
+    BusinessType:
+      type: object
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+        starts_off:
+          type: array
+          items:
+            type: string
+          description: Module keys.
+      required:
+      - label
+      - starts_off
+      - value
+    BusinessTypeEnum:
+      enum:
+      - shop
+      - supermarket
+      - wholesale
+      - pharmacy
+      - takeaway
+      - services
+      - other
+      type: string
+      description: |-
+        * `shop` - Shop or mini-mart
+        * `supermarket` - Supermarket
+        * `wholesale` - Wholesale
+        * `pharmacy` - Pharmacy or chemical shop
+        * `takeaway` - Food takeaway
+        * `services` - Salon or services
+        * `other` - Other
     CashMovement:
       type: object
       properties:
@@ -6397,6 +6639,84 @@ components:
       - max_percent
       - role_id
       - role_name
+    DisplayLogo:
+      type: object
+      properties:
+        logo:
+          type: string
+          description: An image data address, or empty to remove the logo.
+      required:
+      - logo
+    DisplaySlide:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        kind:
+          $ref: '#/components/schemas/DisplaySlideKindEnum'
+        headline:
+          type: string
+          maxLength: 120
+        body:
+          type: string
+          maxLength: 200
+        image:
+          type: string
+        starts_on:
+          type: string
+          format: date
+          nullable: true
+        ends_on:
+          type: string
+          format: date
+          nullable: true
+        position:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+        is_active:
+          type: boolean
+      required:
+      - id
+    DisplaySlideKindEnum:
+      enum:
+      - image
+      - text
+      type: string
+      description: |-
+        * `image` - Picture
+        * `text` - Headline and text
+    DisplaySlideRequest:
+      type: object
+      properties:
+        kind:
+          $ref: '#/components/schemas/DisplaySlideKindEnum'
+        headline:
+          type: string
+          maxLength: 120
+        body:
+          type: string
+          maxLength: 200
+        image:
+          type: string
+        starts_on:
+          type: string
+          format: date
+          nullable: true
+        ends_on:
+          type: string
+          format: date
+          nullable: true
+        position:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+        is_active:
+          type: boolean
     DrawerOpening:
       type: object
       properties:
@@ -6670,6 +6990,50 @@ components:
       description: |-
         * `not_required` - Not Required
         * `recorded` - Recorded
+    Feature:
+      type: object
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        'on':
+          type: boolean
+          description: In force now.
+        allowed:
+          type: boolean
+          description: The plan or licence includes it.
+        choice:
+          type: boolean
+          nullable: true
+          description: The owner's; null = default.
+        default_on:
+          type: boolean
+        plan_needed:
+          type: string
+          nullable: true
+        turn_on_first:
+          type: array
+          items:
+            type: string
+        blockers:
+          type: array
+          items:
+            type: string
+          description: Why it cannot be turned off now.
+      required:
+      - allowed
+      - blockers
+      - choice
+      - default_on
+      - description
+      - key
+      - name
+      - 'on'
+      - plan_needed
+      - turn_on_first
     FeeEstimate:
       type: object
       properties:
@@ -6879,7 +7243,12 @@ components:
           type: string
         signup_open:
           type: boolean
+        business_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/BusinessType'
       required:
+      - business_types
       - deployment_mode
       - signup_open
     KeyField:
@@ -6898,6 +7267,14 @@ components:
       - label
       - name
       - required
+    KeySourceEnum:
+      enum:
+      - entered
+      - server
+      type: string
+      description: |-
+        * `entered` - Entered
+        * `server` - Server
     LabelStatus:
       type: object
       properties:
@@ -7184,6 +7561,12 @@ components:
           type: object
           additionalProperties: {}
           nullable: true
+        payment_account_notice:
+          type: object
+          additionalProperties: {}
+          nullable: true
+        display_version:
+          type: string
         licence:
           type: object
           additionalProperties: {}
@@ -7571,6 +7954,10 @@ components:
         trading_name:
           type: string
           maxLength: 200
+        business_type:
+          oneOf:
+          - $ref: '#/components/schemas/BusinessTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         tin:
           type: string
           title: Taxpayer identification number
@@ -7591,6 +7978,8 @@ components:
           readOnly: true
           description: 'Whether tills use shifts now: `use_shifts`, or the plan''s
             default when null.'
+        require_shift_for_cash:
+          type: boolean
         currency:
           type: string
           maxLength: 3
@@ -7810,6 +8199,25 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Device'
+    PaginatedDisplaySlideList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/DisplaySlide'
     PaginatedExpenseCategoryList:
       type: object
       required:
@@ -8303,6 +8711,40 @@ components:
           format: decimal
           pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
           nullable: true
+    PatchedDisplayLogoRequest:
+      type: object
+      properties:
+        logo:
+          type: string
+          description: An image data address, or empty to remove the logo.
+    PatchedDisplaySlideRequest:
+      type: object
+      properties:
+        kind:
+          $ref: '#/components/schemas/DisplaySlideKindEnum'
+        headline:
+          type: string
+          maxLength: 120
+        body:
+          type: string
+          maxLength: 200
+        image:
+          type: string
+        starts_on:
+          type: string
+          format: date
+          nullable: true
+        ends_on:
+          type: string
+          format: date
+          nullable: true
+        position:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+        is_active:
+          type: boolean
     PatchedExpenseCategoryRequest:
       type: object
       properties:
@@ -8317,6 +8759,13 @@ components:
           format: int64
         is_active:
           type: boolean
+    PatchedFeatureChangesRequest:
+      type: object
+      properties:
+        changes:
+          type: object
+          additionalProperties: {}
+          description: '{module key: true, false or null (default)}'
     PatchedMemberStatusRequest:
       type: object
       properties:
@@ -8332,6 +8781,10 @@ components:
         trading_name:
           type: string
           maxLength: 200
+        business_type:
+          oneOf:
+          - $ref: '#/components/schemas/BusinessTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         tin:
           type: string
           title: Taxpayer identification number
@@ -8347,6 +8800,8 @@ components:
         use_shifts:
           type: boolean
           nullable: true
+        require_shift_for_cash:
+          type: boolean
         currency:
           type: string
           minLength: 1
@@ -8449,7 +8904,12 @@ components:
             minLength: 1
             maxLength: 500
           writeOnly: true
-          description: New keys, replacing the old ones.
+          description: New keys, replacing the old ones. Needs `password`.
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          description: The owner's own password; required when `credentials` is sent.
     PatchedRegisterRequest:
       type: object
       properties:
@@ -8879,10 +9339,23 @@ components:
         description:
           type: string
           maxLength: 200
+        switched_off:
+          type: string
+          nullable: true
+          readOnly: true
+          description: The module this belongs to, if the business has turned it off
+            (doc 27).
+        held_while_off:
+          type: boolean
+          readOnly: true
+          description: Switched off, but yours when it is on, so you may still give
+            it to a role.
       required:
       - code
       - description
+      - held_while_off
       - module
+      - switched_off
     PinApprovalRequest:
       type: object
       properties:
@@ -9521,6 +9994,10 @@ components:
         credentials_hint:
           type: string
           readOnly: true
+        key_source:
+          allOf:
+          - $ref: '#/components/schemas/KeySourceEnum'
+          readOnly: true
         status:
           allOf:
           - $ref: '#/components/schemas/ProviderAccountStatusEnum'
@@ -9551,6 +10028,7 @@ components:
       - credentials_hint
       - display_name
       - id
+      - key_source
       - last_check_message
       - last_check_ok
       - last_checked_at
@@ -9579,9 +10057,18 @@ components:
             maxLength: 500
           writeOnly: true
           description: The provider's keys. Saved encrypted and never shown again.
+        use_server_key:
+          type: boolean
+          default: false
+          description: Use the key set in this server's environment instead of typing
+            one. Only on a dedicated or local server.
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          description: The owner's own password, asked again before any key is accepted.
       required:
-      - credentials
-      - mode
+      - password
       - provider
     ProviderAccountStatusEnum:
       enum:
@@ -9604,6 +10091,11 @@ components:
             type: string
         needs_email:
           type: boolean
+        server_key_mode:
+          type: string
+          nullable: true
+          description: test or live when this dedicated or local server has its own
+            key for the provider; null otherwise (always null on a shared server).
         key_fields:
           type: array
           items:
@@ -9614,6 +10106,7 @@ components:
       - modes
       - name
       - needs_email
+      - server_key_mode
     ProviderRefund:
       type: object
       properties:
@@ -11093,6 +11586,21 @@ components:
           minLength: 1
           default: Till 1
           maxLength: 200
+        business_type:
+          default: ''
+          description: |-
+            Sets which modules start on; blank starts with all of them.
+
+            * `shop` - Shop or mini-mart
+            * `supermarket` - Supermarket
+            * `wholesale` - Wholesale
+            * `pharmacy` - Pharmacy or chemical shop
+            * `takeaway` - Food takeaway
+            * `services` - Salon or services
+            * `other` - Other
+          oneOf:
+          - $ref: '#/components/schemas/BusinessTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         device:
           $ref: '#/components/schemas/DeviceInfoRequest'
       required:
@@ -11955,6 +12463,24 @@ components:
         * `recorded` - Recorded
         * `verified` - Verified
         * `not_applicable` - Not Applicable
+    TillDisplay:
+      type: object
+      properties:
+        version:
+          type: string
+        name:
+          type: string
+        logo:
+          type: string
+        slides:
+          type: array
+          items:
+            $ref: '#/components/schemas/DisplaySlide'
+      required:
+      - logo
+      - name
+      - slides
+      - version
     TokenPair:
       type: object
       properties:

@@ -16,6 +16,7 @@ import { formatQuantity } from "@/features/checkout/cart";
 import { copyLine } from "@/features/checkout/receipt-paper";
 import { PaperProblems } from "@/features/checkout/receipt";
 import { useReceiptOutput } from "@/features/checkout/receipt-output";
+import { ReceiptLogo, useReceiptContext } from "@/features/checkout/receipt-logo";
 import { PaperReceipt, useReceiptPrinter } from "@/features/checkout/receipt-printer";
 import { receiptDate, receiptHeader } from "@/features/checkout/receipt-text";
 import { refundDocument } from "@/features/hardware/receipt-document";
@@ -361,7 +362,7 @@ export function ReverseSale({ sale, kind, onDone, onCancel }) {
 export function RefundReceipt({ reversal: initial, onDone, primaryLabel = "Done", copy = false }) {
   const { repo, status, till } = useSync();
   const [reversal, setReversal] = useState(initial);
-  const context = useMemo(() => till.context ?? {}, [till.context]);
+  const context = useReceiptContext();
   const printer = useReceiptPrinter(context.receipt_paper);
   const customerOwes = initial.customer_owes ?? null;
   const build = useCallback(
@@ -414,6 +415,7 @@ function RefundReceiptBody({ reversal, context, customerOwes = null, titleId, sc
   const [businessName, ...details] = receiptHeader(context);
   return (
     <>
+      <ReceiptLogo logo={context.receipt_logo} />
       <h2 id={titleId} className="text-center text-base font-semibold">{businessName}</h2>
       {details.map((line) => (
         <p key={line} className="text-center text-xs">{line}</p>

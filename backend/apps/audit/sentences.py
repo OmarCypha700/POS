@@ -274,6 +274,10 @@ ACTIONS = {
     "tenant.created": ("business", "The business {a.name} was created"),
     "organisation.created": ("business", "{actor} set up the business details"),
     "organisation.updated": ("business", "{actor} changed the business details"),
+    "display.logo_changed": ("business", "{actor} changed the shop logo"),
+    "display.slide_added": ("business", "{actor} added a promotion to the customer screen"),
+    "display.slide_changed": ("business", "{actor} changed a promotion on the customer screen"),
+    "display.slide_removed": ("business", "{actor} removed a promotion from the customer screen"),
     "branch.created": ("business", "{actor} added the branch {a.name}"),
     "branch.updated": ("business", "{actor} changed the branch {target}"),
     "register.created": ("business", "{actor} added the till {a.name}"),
@@ -659,6 +663,28 @@ def sentence(event, names):
 
 # ---------------------------------------------------------------- before and after
 
+# The names of organisations/modules.py, which this module is too low to import (a test keeps
+# the two the same).
+BUSINESS_TYPE_NAMES = {
+    "shop": "Shop or mini-mart",
+    "supermarket": "Supermarket",
+    "wholesale": "Wholesale",
+    "pharmacy": "Pharmacy or chemical shop",
+    "takeaway": "Food takeaway",
+    "services": "Salon or services",
+    "other": "Other",
+}
+MODULE_NAMES = {
+    "shifts": "Till shifts",
+    "customers": "Customers",
+    "credit": "Credit sales",
+    "expenses": "Expenses",
+    "purchasing": "Suppliers and purchasing",
+    "transfers": "Stock transfers",
+    "labels": "Price labels",
+    "pricing": "Pricing assistant",
+    "customer_display": "Customer screen",
+}
 FIELD_LABELS = {
     "name": "Name",
     "enabled": "Two-step sign-in on",
@@ -684,11 +710,15 @@ FIELD_LABELS = {
     "vat_registered": "VAT registered",
     "receipt_footer": "Receipt footer",
     "use_shifts": "Use shifts",
+    "require_shift_for_cash": "Cash sales need an open shift",
+    "business_type": "Business type",
+    "modules": "Features",
     "credit_limit": "Credit limit",
     "on_hand": "On hand",
     "role_name": "Role",
     "copied_from": "Copied from",
     "track_stock": "Track stock",
+    "unit": "Unit",
     "sort_order": "Order",
     "code": "Code",
     "outlet_id": "Outlet",
@@ -758,7 +788,11 @@ HIDDEN = {
     "minutes",
     "paused_until",
 }
-NULL_TEXT = {"pending_minutes": "the usual time", "approved_minutes": "the usual time"}
+NULL_TEXT = {
+    "pending_minutes": "the usual time",
+    "approved_minutes": "the usual time",
+    "business_type": "not set",
+}
 
 
 def _show(field, value, names):
@@ -770,6 +804,8 @@ def _show(field, value, names):
         return names.get(FIELD_KINDS[field], value) or "a removed record"
     if field in MONEY_FIELDS and not isinstance(value, (list, dict)):
         return _money(value, names)
+    if field == "business_type":
+        return BUSINESS_TYPE_NAMES.get(value, value)
     if field == "refunds" and isinstance(value, dict):
         return ", ".join(f"{METHODS.get(k, k)} {_money(v, names)}" for k, v in value.items())
     if field in WORD_FIELDS and isinstance(value, str):
@@ -780,6 +816,9 @@ def _show(field, value, names):
         if any(isinstance(v, dict) for v in value):
             return f"{len(value)} lines"
         return ", ".join(str(v) for v in value) or "none"
+    if field == "modules" and isinstance(value, dict):
+        chosen = [f"{MODULE_NAMES.get(k, k)} {'on' if v else 'off'}" for k, v in value.items()]
+        return ", ".join(chosen) or "the defaults"
     if isinstance(value, dict):
         return ", ".join(f"{k}: {v}" for k, v in value.items())
     return str(value)
@@ -809,7 +848,7 @@ def changes(event, names):
             continue
         if (
             before is None
-            and new in (None, "", [], False)
+            and (new in (None, "", [], False) or (field == "modules" and not new))
             or after is None
             and old in (None, "", [])
         ):

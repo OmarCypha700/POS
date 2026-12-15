@@ -1,8 +1,10 @@
 "use client";
 
+import { Eye, PackageCheck, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { DataTable } from "@/components/data-table";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -72,7 +74,8 @@ export function Stock() {
   const permissions = till.context?.permissions ?? [];
   const can = (code) => permissions.includes(code);
   const [chosen, setTab] = useState(null);
-  const tab = chosen ?? "transfers";
+  const transfers = !till.context?.modules_off?.includes("transfers");
+  const tab = transfers ? (chosen ?? "transfers") : "stocktakes";
   const branches = useBranches();
 
   if (!online) {
@@ -87,7 +90,7 @@ export function Stock() {
       <h1 className="text-2xl font-semibold sm:text-[1.75rem]">Stock</h1>
       <div role="tablist" aria-label="Stock work" className="flex gap-2">
         {[
-          ["transfers", "Transfers"],
+          ...(transfers ? [["transfers", "Transfers"]] : []),
           ["stocktakes", "Stocktakes"],
         ].map(([key, label]) => (
           <Button key={key} role="tab" size="sm" aria-selected={tab === key}
@@ -278,61 +281,106 @@ function NewTransfer({ branches, homeBranch, onSent }) {
   );
 }
 
-function TransferList({ rows, can, onChanged, empty }) {
-  if (!rows.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
-  return (
-    <ul className="grid gap-2" aria-label="Transfers">
-      {rows.map((t) => (
-        <TransferRow key={t.id} transfer={t} can={can} onChanged={onChanged} />
-      ))}
-    </ul>
-  );
-}
+const pill = "inline-block whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs font-medium";
 
-function TransferRow({ transfer, can, onChanged }) {
-  const [mode, setMode] = useState(null); // null | "receive" | "cancel"
-  const t = transfer;
+function TransferList({ rows, can, onChanged, empty }) {
+  const [at, setAt] = useState(null); // { id, mode: "receive" | "cancel" }
+  const toggle = (id, mode) => setAt((c) => (c?.id === id && c.mode === mode ? null : { id, mode }));
+  const anyOpen = rows.some((t) => t.status === "sent");
+  const missing = (l) => Number(l.shortfall ?? 0) > 0;
+  const items = (t) => t.lines.map((l) => `${productLabel(l)} × ${formatQuantity(l.quantity_sent)}`).join(", ");
+  const route = (t) => `${t.from_branch_name} → ${t.to_branch_name}`;
+  const status = (t) => (
+    <>
+      <span className={pill}>{TRANSFER_STATUS[t.status] ?? t.status}</span>
+      {t.lines.some(missing) && <span className="ml-1 text-xs font-medium text-destructive">Items missing</span>}
+    </>
+  );
   return (
-    <li className="grid gap-2 rounded-xl border bg-card shadow-card p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-medium">{t.number}</span>
-        <span>{t.from_branch_name} → {t.to_branch_name}</span>
-        <span className="rounded bg-muted px-1.5 text-xs">{TRANSFER_STATUS[t.status] ?? t.status}</span>
-        <span className="text-xs text-muted-foreground">sent {when(t.sent_at)} by {t.sent_by_name}</span>
-        {t.status === "sent" && (
-          <span className="ml-auto flex gap-1">
-            {can("inventory.transfer.receive") && (
-              <Button size="sm" onClick={() => setMode(mode === "receive" ? null : "receive")}>Receive</Button>
-            )}
-            {can("inventory.transfer.send") && (
-              <Button size="sm" variant="outline" onClick={() => setMode(mode === "cancel" ? null : "cancel")}>
-                Call back
-              </Button>
-            )}
-          </span>
-        )}
-      </div>
-      <ul className="grid gap-0.5 text-muted-foreground">
-        {t.lines.map((l) => (
-          <li key={l.id}>
-            {productLabel(l)}: {formatQuantity(l.quantity_sent)} sent
-            {l.quantity_received != null && `, ${formatQuantity(l.quantity_received)} received`}
-            {l.shortfall && Number(l.shortfall) > 0 && (
-              <span className="font-medium text-destructive"> ({formatQuantity(l.shortfall)} missing)</span>
-            )}
-          </li>
-        ))}
-      </ul>
-      {t.note && <p className="text-xs">Note: {t.note}</p>}
-      {t.status === "received" && (
-        <p className="text-xs text-muted-foreground">
-          Received {when(t.received_at)} by {t.received_by_name}{t.receive_note ? ` — ${t.receive_note}` : ""}
-        </p>
+    <DataTable
+      label="Transfers"
+      pageSize={10}
+      empty={empty}
+      columns={[
+        {
+          id: "number",
+          header: "Transfer",
+          className: "min-w-32",
+          sortValue: (t) => t.number,
+          cell: (t) => (
+            <>
+              <span className="font-medium whitespace-nowrap">{t.number}</span>
+              <span className="block text-muted-foreground md:hidden">{route(t)}</span>
+              <span className="mt-1 block sm:hidden">{status(t)}</span>
+            </>
+          ),
+        },
+        {
+          id: "route",
+          header: "From and to",
+          hideBelow: "md",
+          sortValue: route,
+          cell: (t) => (
+            <>
+              {route(t)}
+              <span className="line-clamp-2 text-xs text-muted-foreground">{items(t)}</span>
+            </>
+          ),
+        },
+        { id: "status", header: "Status", hideBelow: "sm", sortValue: (t) => t.status, cell: status },
+        { id: "sent", header: "Sent", hideBelow: "lg", sortValue: (t) => t.sent_at, cell: (t) => when(t.sent_at) },
+      ]}
+      rows={rows}
+      rowKey={(t) => t.id}
+      detailsLabel={(t) => `Items on ${t.number}`}
+      details={(t) => (
+        <div className="grid gap-1 text-sm">
+          <ul className="grid gap-0.5">
+            {t.lines.map((l) => (
+              <li key={l.id}>
+                {productLabel(l)}: {formatQuantity(l.quantity_sent)} sent
+                {l.quantity_received != null && `, ${formatQuantity(l.quantity_received)} received`}
+                {missing(l) && (
+                  <span className="font-medium text-destructive"> ({formatQuantity(l.shortfall)} missing)</span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {t.note && <p>Note: {t.note}</p>}
+          <p className="text-xs text-muted-foreground">
+            Sent {when(t.sent_at)} by {t.sent_by_name}
+            {t.status === "received" &&
+              `. Received ${when(t.received_at)} by ${t.received_by_name}${t.receive_note ? ` — ${t.receive_note}` : ""}`}
+            {t.status === "cancelled" && `. Called back: ${t.receive_note}`}
+          </p>
+        </div>
       )}
-      {t.status === "cancelled" && <p className="text-xs text-muted-foreground">Called back: {t.receive_note}</p>}
-      {mode === "receive" && <ReceiveForm transfer={t} onDone={onChanged} />}
-      {mode === "cancel" && <CancelTransfer transfer={t} onDone={onChanged} />}
-    </li>
+      actions={
+        anyOpen
+          ? (t) =>
+              t.status !== "sent"
+                ? []
+                : [
+                    can("inventory.transfer.receive") && {
+                      label: "Receive", name: `Receive ${t.number}`, icon: PackageCheck, primary: true,
+                      active: at?.id === t.id && at.mode === "receive", onClick: () => toggle(t.id, "receive"),
+                    },
+                    can("inventory.transfer.send") && {
+                      label: "Call back", name: `Call back ${t.number}`, icon: Undo2,
+                      active: at?.id === t.id && at.mode === "cancel", onClick: () => toggle(t.id, "cancel"),
+                    },
+                  ].filter(Boolean)
+          : undefined
+      }
+      panel={(t) => {
+        if (at?.id !== t.id || t.status !== "sent") return null;
+        return at.mode === "receive" ? (
+          <ReceiveForm transfer={t} onDone={onChanged} />
+        ) : (
+          <CancelTransfer transfer={t} onDone={onChanged} />
+        );
+      }}
+    />
   );
 }
 
@@ -422,24 +470,57 @@ function Stocktakes({ branches, can, homeBranch, currency }) {
       )}
       <FormError>{error}</FormError>
       {rows === null && !error && <p className="text-sm text-muted-foreground">Loading…</p>}
-      {rows?.length === 0 && <p className="text-sm text-muted-foreground">No stocktakes yet.</p>}
-      {rows?.length > 0 && (
-        <ul className="grid gap-2" aria-label="Stocktakes">
-          {rows.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-card shadow-card p-3 text-sm">
-              <span className="font-medium">{t.number}</span>
-              <span>{t.branch_name}</span>
-              <span className="rounded bg-muted px-1.5 text-xs">{STOCKTAKE_STATUS[t.status] ?? t.status}</span>
-              <span className="text-xs text-muted-foreground">
-                {t.totals.lines_counted} of {t.totals.lines_total} counted, {t.totals.lines_different} differ
-              </span>
-              <span className="text-xs text-muted-foreground">started {when(t.created_at)} by {t.started_by_name}</span>
-              <Button size="sm" variant="outline" className="ml-auto" onClick={() => setOpenId(t.id)}>
-                Open
-              </Button>
-            </li>
-          ))}
-        </ul>
+      {rows && (
+        <DataTable
+          label="Stocktakes"
+          pageSize={25}
+          empty="No stocktakes yet."
+          onRowClick={(t) => setOpenId(t.id)}
+          columns={[
+            {
+              id: "number",
+              header: "Stocktake",
+              className: "min-w-32",
+              sortValue: (t) => t.number,
+              cell: (t) => (
+                <>
+                  <span className="font-medium whitespace-nowrap">{t.number}</span>
+                  <span className="block text-muted-foreground md:hidden">{t.branch_name}</span>
+                  <span className="mt-1 block sm:hidden">
+                    <span className={pill}>{STOCKTAKE_STATUS[t.status] ?? t.status}</span>
+                  </span>
+                </>
+              ),
+            },
+            { id: "branch", header: "Branch", hideBelow: "md", sortValue: (t) => t.branch_name, cell: (t) => t.branch_name },
+            {
+              id: "status",
+              header: "Status",
+              hideBelow: "sm",
+              sortValue: (t) => t.status,
+              cell: (t) => <span className={pill}>{STOCKTAKE_STATUS[t.status] ?? t.status}</span>,
+            },
+            {
+              id: "progress",
+              header: "Counted",
+              cell: (t) => (
+                <span className="text-muted-foreground">
+                  {t.totals.lines_counted} of {t.totals.lines_total} counted, {t.totals.lines_different} differ
+                </span>
+              ),
+            },
+            {
+              id: "started",
+              header: "Started",
+              hideBelow: "lg",
+              sortValue: (t) => t.created_at,
+              cell: (t) => `${when(t.created_at)} by ${t.started_by_name}`,
+            },
+          ]}
+          rows={rows}
+          rowKey={(t) => t.id}
+          actions={(t) => [{ label: "Open", name: `Open ${t.number}`, icon: Eye, primary: true, onClick: () => setOpenId(t.id) }]}
+        />
       )}
     </div>
   );
@@ -551,45 +632,59 @@ function StocktakeSheet({ id, can, currency, onClose }) {
         <input id="sheet-filter" value={search} onChange={(e) => setSearch(e.target.value)}
           placeholder="Name or SKU" className={selectClass} />
       </div>
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b text-left text-xs text-muted-foreground">
-            <th className="py-1 pr-2 font-normal">Product</th>
-            <th className="py-1 pr-2 font-normal">Counted</th>
-            <th className="py-1 pr-2 font-normal">Recorded</th>
-            <th className="py-1 font-normal">Difference</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lines.map((line) => {
-            const diff = differenceText(line);
-            return (
-              <tr key={line.id} className="border-b">
-                <td className="py-1.5 pr-2">
-                  {productLabel(line)}
-                  {line.sku && <span className="ml-1 font-mono text-xs text-muted-foreground">{line.sku}</span>}
-                </td>
-                <td className="py-1.5 pr-2">
-                  {counting && can("inventory.stock.adjust") ? (
-                    <input aria-label={`Counted ${productLabel(line)}`} inputMode="decimal"
-                      defaultValue={line.counted == null ? "" : String(Number(line.counted))}
-                      key={`${line.id}-${line.counted}`}
-                      onBlur={(e) => saveCount(line, e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                      className="h-8 w-24 rounded-lg border border-input bg-card shadow-xs px-2" />
-                  ) : line.counted == null ? "—" : formatQuantity(line.counted)}
-                </td>
-                <td className="py-1.5 pr-2 text-muted-foreground">
-                  {line.expected == null ? "—" : formatQuantity(line.expected)}
-                </td>
-                <td className={`py-1.5 ${diff && diff !== "0" ? "font-medium text-destructive" : ""}`}>
-                  {diff || "—"}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <DataTable
+        label={`Count sheet ${take.number}`}
+        empty="Nothing on the sheet matches."
+        columns={[
+          {
+            id: "product",
+            header: "Product",
+            className: "min-w-32 [overflow-wrap:anywhere]",
+            cell: (line) => (
+              <>
+                {productLabel(line)}
+                {line.sku && <span className="ml-1 font-mono text-xs text-muted-foreground">{line.sku}</span>}
+                <span className="block text-xs text-muted-foreground sm:hidden">
+                  Recorded: {line.expected == null ? "—" : formatQuantity(line.expected)}
+                </span>
+              </>
+            ),
+          },
+          {
+            id: "counted",
+            header: "Counted",
+            cell: (line) =>
+              counting && can("inventory.stock.adjust") ? (
+                <input aria-label={`Counted ${productLabel(line)}`} inputMode="decimal"
+                  defaultValue={line.counted == null ? "" : String(Number(line.counted))}
+                  key={`${line.id}-${line.counted}`}
+                  onBlur={(e) => saveCount(line, e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                  className="h-10 w-20 rounded-lg border border-input bg-card px-2 text-base shadow-xs sm:h-8 sm:w-24 sm:text-sm" />
+              ) : line.counted == null ? "—" : formatQuantity(line.counted),
+          },
+          {
+            id: "recorded",
+            header: "Recorded",
+            numeric: true,
+            hideBelow: "sm",
+            cell: (line) => (
+              <span className="text-muted-foreground">{line.expected == null ? "—" : formatQuantity(line.expected)}</span>
+            ),
+          },
+          {
+            id: "difference",
+            header: "Difference",
+            numeric: true,
+            cell: (line) => {
+              const diff = differenceText(line);
+              return <span className={diff && diff !== "0" ? "font-medium text-destructive" : ""}>{diff || "—"}</span>;
+            },
+          },
+        ]}
+        rows={lines}
+        rowKey={(line) => line.id}
+      />
       {counting && can("inventory.stock.adjust") && (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={busy || totals.lines_counted === 0} onClick={() => act("submit")}>

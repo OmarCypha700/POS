@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { SaleReceiptBody } from "@/features/checkout/receipt";
 import { PAPERS, paperOf } from "@/features/checkout/receipt-paper";
+import { useReceiptContext } from "@/features/checkout/receipt-logo";
 import { PaperReceipt, useReceiptPrinter } from "@/features/checkout/receipt-printer";
 import { testDocument } from "@/features/hardware/receipt-document";
 import { useSync } from "@/features/sync/sync-provider";
@@ -37,7 +38,7 @@ function testSale(currency) {
  */
 export function ReceiptPaperCard() {
   const { till, online, reloadTill } = useSync();
-  const context = till.context;
+  const context = useReceiptContext();
   const canEdit = context.permissions.includes("organisations.register.edit");
   const [paper, setPaper] = useState(paperOf(context.receipt_paper));
   const [busy, setBusy] = useState(false);

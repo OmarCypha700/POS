@@ -46,8 +46,14 @@ SECRET_KEY = env("SECRET_KEY")
 # again; nothing else is lost.
 MFA_KEY = env("MFA_KEY", "")
 # Step 6.1: encrypts each business's payment-provider keys. Empty = derived from SECRET_KEY,
-# like MFA_KEY. Changing it means owners enter their provider keys again (doc 21 §5.2).
+# like MFA_KEY, which only a local or development server may do: a hosted server refuses to
+# start without its own PAYMENTS_KEY (ADR-063). Changing it means owners enter their provider
+# keys again (doc 21 §5.2).
 PAYMENTS_KEY = env("PAYMENTS_KEY", "")
+# A dedicated or local server may use its own provider key (one business, one account); the
+# owner then does not type it in. It is never used on a shared server (ADR-063).
+PAYSTACK_SECRET_KEY = env("PAYSTACK_SECRET_KEY", "")
+PAYSTACK_WEBHOOK_SECRET = env("PAYSTACK_WEBHOOK_SECRET", "")
 # The fake payment provider (tests and the demo). Never on in production settings.
 PAYMENTS_FAKE_PROVIDER = env_bool("PAYMENTS_FAKE_PROVIDER", False)
 PAYMENTS_FAKE_APPROVE_SECONDS = int(env("PAYMENTS_FAKE_APPROVE_SECONDS", "5"))
@@ -172,7 +178,11 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "apps.platform_core.pagination.DefaultCursorPagination",
     "PAGE_SIZE": 50,
     "DEFAULT_THROTTLE_CLASSES": [],
-    "DEFAULT_THROTTLE_RATES": {"auth": "20/min", "payment_webhook": "120/min"},
+    "DEFAULT_THROTTLE_RATES": {
+        "auth": "20/min",
+        "payment_webhook": "120/min",
+        "payment_account": "10/hour",
+    },
     "UNAUTHENTICATED_USER": None,
 }
 

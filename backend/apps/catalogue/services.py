@@ -17,6 +17,15 @@ PRODUCT_FIELDS = ["name", "description", "unit", "track_stock", "is_active", "ca
 CATEGORY_FIELDS = ["name", "sort_order", "is_active"]
 MAX_CATEGORIES = 100  # one level, shown as buttons on the till (doc 13 D10)
 
+# Why a product's stock cannot stop being counted now. Apps above this one register their
+# reason (doc 27 §5.7): each is called with the product and returns a sentence or None.
+_uncount_blockers = []
+
+
+def register_uncount_blocker(provider):
+    if provider not in _uncount_blockers:
+        _uncount_blockers.append(provider)
+
 
 def _currency():
     return orgs.primary_organisation().currency
@@ -235,6 +244,10 @@ def update_product(
     unknown = set(changes) - set(PRODUCT_FIELDS)
     if unknown:
         raise DomainError(f"Unknown fields: {sorted(unknown)}", code="validation_error")
+    if changes.get("track_stock") is False and product.track_stock:
+        reasons = [reason for provider in _uncount_blockers if (reason := provider(product))]
+        if reasons:
+            raise ConflictError(" ".join(reasons), code="product_on_order")
     if changes.get("is_active") and not product.is_active:
         subscriptions.check_limit("limits.products", Product.objects.filter(is_active=True).count())
     for field, value in changes.items():

@@ -14,6 +14,7 @@ from apps.catalogue import services as catalogue
 from apps.catalogue.models import Product
 from apps.customers import services as customers
 from apps.customers.models import Customer
+from apps.organisations import modules
 from apps.organisations import services as organisations
 from apps.organisations.models import Branch, Register
 from apps.platform_core.context import tenant_context
@@ -209,3 +210,22 @@ def test_going_down_keeps_everything_and_blocks_only_new_ones(make_business, key
         kind.switch(made[-2], False)
         kind.switch(made[-1], True)  # one place is free
         assert kind.count() == 2
+
+
+@pytest.mark.django_db
+def test_a_module_the_plan_loses_is_named_and_comes_back(make_business):
+    """Doc 27 §5.8: the plan hides it; the owner's choice and the records are untouched."""
+    biz = make_business()
+    if plan_of(biz) != "business":
+        change(biz, "business")
+
+    down = change(biz, "free_mobile", dry_run=True)
+    assert "Price labels will be hidden. Its records are kept." in down
+    assert "Expenses will" not in down  # plans decide only what they include
+    change(biz, "free_mobile")
+    assert "Price labels will appear." in change(biz, "business", dry_run=True)
+
+    with tenant_context(biz.tenant_id):
+        organisation = organisations.primary_organisation()
+        modules.set_switches(organisation, {"labels": False}, actor=None)
+    assert "Price labels" not in change(biz, "business")  # the owner had turned it off

@@ -169,6 +169,12 @@ Deliverables: docs 00, 03–08, ADRs 033–046. Exit: product owner approves; no
   9.6 done (13 Dec 2026): the reconciliation report (page and file), recorded explanations.
   9.7 done (13 Dec 2026): a full move rehearsed with four tills selling, and going back; no sale lost or counted twice. Exit review in doc 25 §12. A real-server rehearsal waits for staging.
 
+## Module switches (before Phase 11)
+
+- **Deliverables:** a business type at setup; modules the owner turns on and off; stock tracking and unit on the product screens (ADR-062).
+- **Plan:** doc 27 (accepted 14 Dec 2026), steps M.0 to M.6. No industry module; those stay in Phase 10.
+- **Progress:** M.0 done (14 Dec 2026): the module list, the two fields and data export 1.7. M.1 done (14 Dec 2026): a module that is off is refused by the API and hidden on screens and tills. M.2 done (14 Dec 2026): the rules that block turning a module off. M.3 done (14 Dec 2026): Settings → Features, and the role screen marks what is switched off. M.4 done (14 Dec 2026): business type at sign-up and local setup. M.5 done (14 Dec 2026): the product forms have “Count stock for this item” and Unit. M.6 done (14 Dec 2026): move and plan-change checks. The module switches are complete.
+
 ## Phase 10 — Enterprise and Industry Modules
 
 Prioritised by signed customer demand. Hybrid mode productionised here.

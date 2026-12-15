@@ -4,6 +4,14 @@
  * its variant usually has no name and is shown as the product itself.
  */
 
+const UNITS = ["each", "kg", "litre", "pack"];
+
+/** The units to choose from, keeping one a product already has ("bag") so that saving the
+ * form does not rewrite it. */
+export function unitOptions(current) {
+  return current && !UNITS.includes(current) ? [...UNITS, current] : UNITS;
+}
+
 /** "Coke 500ml", or just "Coke" for a product without sizes. */
 export function variantLabel(product, variant) {
   return variant?.name ? `${product.name} ${variant.name}` : product.name;

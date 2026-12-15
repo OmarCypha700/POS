@@ -21,7 +21,7 @@ export function approvalErrorText(error) {
     case "pin_locked":
       return error.message || "Too many wrong PINs. The PIN is locked for 15 minutes.";
     case "pin_not_set":
-      return error.message || "This manager has not set an approval PIN yet (Settings → Approval PIN).";
+      return error.message || "This manager has not set an approval PIN yet (Profile → Approval PIN).";
     case "approval_expired":
       return "The request ran out of time. Ask again.";
     case "approver_not_allowed":

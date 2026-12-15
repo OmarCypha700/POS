@@ -3,6 +3,7 @@ import Big from "big.js";
 import { formatMoney } from "@/domain/money";
 import { isRecordedMethod, isRecordedTender, PAYMENT_LABELS } from "@/domain/sale";
 import { discountLabel, formatQuantity } from "@/features/checkout/cart";
+import { logoLine } from "@/features/checkout/receipt-raster";
 import { copyLine, PAPERS, paperOf } from "@/features/checkout/receipt-paper";
 import {
   confirmedLine,
@@ -49,6 +50,8 @@ function builder(paper) {
 
 function header(b, context, { copy, at }) {
   const [name, ...details] = receiptHeader(context);
+  // The shop logo (step 29.6b), as bits sized to the paper; none means the header is as before.
+  logoLine(context.receipt_logo_raster).forEach((line) => b.lines.push(line));
   if (copy) b.center(copyLine(at, (when) => receiptDate(when, context.timezone || undefined)), { bold: true });
   if (name) b.center(name, { bold: true, size: "large" });
   details.forEach((line) => b.center(line));

@@ -72,6 +72,16 @@ SEED_PLANS = {
 }
 
 
+def first_plan_with(key):
+    """The name of the smallest plan that grants the feature `key`, or None."""
+    for code in SEED_PLANS:  # listed smallest first
+        granted = Entitlement.objects.filter(plan__code=code, key=key).select_related("plan")
+        for entitlement in granted:
+            if entitlement.value is True:
+                return entitlement.plan.name
+    return None
+
+
 def seed_plans():
     """Create missing plans and entitlements. Never overwrites edited values."""
     for code, spec in SEED_PLANS.items():

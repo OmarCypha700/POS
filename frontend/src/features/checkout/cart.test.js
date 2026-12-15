@@ -58,6 +58,8 @@ describe("cart", () => {
 
   it("warns when selling more than recorded stock, but not for untracked items", () => {
     expect(stockWarning({ item: milo, quantity: "3" })).toBeNull();
+    // Not counted (doc 27 §5.7): an old figure left on the device is ignored.
+    expect(stockWarning({ item: { ...milo, track_stock: false }, quantity: "4" })).toBeNull();
     expect(stockWarning({ item: milo, quantity: "4" })).toBe("Only 3 in stock on record");
     expect(stockWarning({ item: { ...milo, on_hand: "0.000" }, quantity: "1" })).toBe(
       "None in stock on record",

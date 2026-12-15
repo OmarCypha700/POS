@@ -6,6 +6,7 @@ import { v7 as uuidv7 } from "uuid";
 import { FormError } from "@/components/form-field";
 import { QrCode } from "@/components/qr-code";
 import { Button } from "@/components/ui/button";
+import { MoneyInput } from "@/components/money-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/domain/money";
@@ -33,8 +34,7 @@ const selectClass = "h-10 rounded-lg border bg-card pl-3 text-sm shadow-xs";
  * Two ways to ask: a prompt on the customer's MoMo phone, or a QR code of the provider's
  * checkout page, which the customer scans and pays on their own phone (MoMo or card).
  */
-export function ProviderPayment({ gateway, currency, registerId, due, online, onPaid, disabled }) {
-  const [open, setOpen] = useState(false);
+export function ProviderPayment({ gateway, currency, registerId, due, online, onPaid, onClose, onActive, onQr }) {
   const [form, setForm] = useState({
     way: "momo",
     amount: due,
@@ -84,9 +84,24 @@ export function ProviderPayment({ gateway, currency, registerId, due, online, on
     if (state === "paid" && attempt && !done.current) {
       done.current = true;
       onPaid(paidPaymentRow(attempt, currency, `v${attempt.id}`));
-      setOpen(false);
+      onClose();
     }
-  }, [state, attempt, currency, onPaid]);
+  }, [state, attempt, currency, onPaid, onClose]);
+
+  // While a payment is being waited for, the till must not switch to another way of paying:
+  // the customer may be approving it right now.
+  const active = asking || state === "waiting";
+  useEffect(() => {
+    onActive?.(active);
+    return () => onActive?.(false);
+  }, [active, onActive]);
+
+  // The customer screen shows this address as a QR code while the customer is paying (doc 29).
+  const qrUrl = attempt?.channel === "link" && attempt.checkout_url && state === "waiting" ? attempt.checkout_url : null;
+  useEffect(() => {
+    onQr?.(qrUrl);
+    return () => onQr?.(null);
+  }, [qrUrl, onQr]);
 
   // Timed out: stop waiting (the server keeps checking, so a late payment shows up as paid,
   // not used). If it was paid in the meantime, use it.
@@ -145,22 +160,6 @@ export function ProviderPayment({ gateway, currency, registerId, due, online, on
     setForm((f) => ({ ...f, amount: due }));
   }
 
-  if (!open) {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        disabled={disabled || !online}
-        onClick={() => {
-          setForm((f) => ({ ...f, amount: due }));
-          setOpen(true);
-        }}
-      >
-        Request payment ({gateway.name})
-      </Button>
-    );
-  }
-
   if (attempt) {
     return (
       <div className="grid gap-2 rounded-xl bg-muted/60 p-3" role="status" aria-live="polite" data-testid="provider-payment">
@@ -194,7 +193,7 @@ export function ProviderPayment({ gateway, currency, registerId, due, online, on
               <Button type="button" size="sm" onClick={again}>
                 Try again
               </Button>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
+              <Button type="button" variant="ghost" size="sm" onClick={onClose}>
                 Take payment another way
               </Button>
             </>
@@ -225,7 +224,7 @@ export function ProviderPayment({ gateway, currency, registerId, due, online, on
       )}
       <div className="grid gap-1.5">
         <Label htmlFor="pp-amount">Amount</Label>
-        <Input id="pp-amount" inputMode="decimal" value={form.amount} onChange={set("amount")} />
+        <MoneyInput id="pp-amount" value={form.amount} onValueChange={(amount) => setForm((f) => ({ ...f, amount }))} />
       </div>
       {form.way !== "link" && (
         <>
@@ -261,7 +260,7 @@ export function ProviderPayment({ gateway, currency, registerId, due, online, on
         <Button type="submit" size="sm" disabled={asking}>
           {asking ? "Asking…" : form.way === "link" ? "Show the QR code" : "Ask the customer to pay"}
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={asking}>
+        <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={asking}>
           Close
         </Button>
       </div>

@@ -116,3 +116,32 @@ describe("refund receipt and test page", () => {
     expect(doc.cut).toBe(true);
   });
 });
+
+describe("the shop logo (step 29.6b)", () => {
+  const raster = { width: 16, height: 2, data: "/wAP8A==" };
+
+  it("is the first line of a sale, a refund and the test page, centred, when there is one", () => {
+    const withLogo = { ...CONTEXT, receipt_logo_raster: raster };
+    const reversal = {
+      kind: "void", receipt_no: "R-1", sale_receipt_no: "S-1", created_at: "2026-12-08T10:15:00Z", currency: "GHS",
+      lines: [{ id: "1", name: "Sugar", quantity: "1", amount: "12.50", restock: true }],
+      refund_total: "12.50", refunds: [{ method: "cash", amount: "12.50" }], reason: "Wrong item",
+    };
+    for (const doc of [saleDocument(SALE, withLogo), refundDocument(reversal, withLogo), testDocument(withLogo)]) {
+      expect(doc.lines[0]).toEqual({ image: raster, align: "center" });
+    }
+  });
+
+  it("leaves a receipt exactly as it was when there is no logo", () => {
+    const plain = saleDocument(SALE, CONTEXT);
+    expect(plain.lines.some((line) => line.image)).toBe(false);
+    expect(saleDocument(SALE, { ...CONTEXT, receipt_logo_raster: null })).toEqual(plain);
+    expect(saleDocument(SALE, { ...CONTEXT, receipt_logo: "data:image/png;base64,AAAA" })).toEqual(plain);
+  });
+
+  it("puts the logo above the copy line and the business name", () => {
+    const doc = saleDocument(SALE, { ...CONTEXT, receipt_logo_raster: raster }, { copy: true, at: "2026-12-09T09:00:00Z" });
+    expect(doc.lines[0].image).toBeTruthy();
+    expect(doc.lines[1].bold).toBe(true);
+  });
+});

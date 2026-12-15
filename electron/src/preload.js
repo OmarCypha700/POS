@@ -32,6 +32,12 @@ if (info) {
       printReceipt: (doc) => ipcRenderer.invoke("acpos:hw:print-receipt", doc),
       openDrawer: () => ipcRenderer.invoke("acpos:hw:drawer"),
     },
+    // Step 29.6: the customer screen window. Each answers { available, open, ok?, problem? }.
+    display: {
+      status: () => ipcRenderer.invoke("acpos:display:status"),
+      open: () => ipcRenderer.invoke("acpos:display:open"),
+      close: () => ipcRenderer.invoke("acpos:display:close"),
+    },
     // Step 8.8: { state: off|idle|checking|downloading|ready, version, problem }.
     updates: {
       status: () => ipcRenderer.invoke("acpos:update:status"),

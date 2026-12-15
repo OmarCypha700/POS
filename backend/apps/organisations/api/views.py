@@ -1,13 +1,14 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, serializers, viewsets
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.platform_core.fields import ScopedPrimaryKeyRelatedField
-from apps.platform_core.policy import check, get_actor, scope_branch_ids
+from apps.platform_core.policy import AUTHENTICATED, check, get_actor, scope_branch_ids
 
-from .. import services
-from ..models import Branch, Organisation, Outlet, Register
+from .. import display, modules, services
+from ..models import Branch, DisplaySlide, Organisation, Outlet, Register
 
 
 class OrganisationSerializer(serializers.ModelSerializer):
@@ -21,12 +22,14 @@ class OrganisationSerializer(serializers.ModelSerializer):
             "id",
             "legal_name",
             "trading_name",
+            "business_type",
             "tin",
             "vat_registered",
             "phone",
             "receipt_footer",
             "use_shifts",
             "shifts_on",
+            "require_shift_for_cash",
             "currency",
             "locale",
             "timezone",
@@ -58,6 +61,164 @@ class OrganisationView(APIView):
         serializer.is_valid(raise_exception=True)
         services.update_organisation(org, actor=get_actor(request), **serializer.validated_data)
         return Response(OrganisationSerializer(org).data)
+
+
+class DisplaySlideSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DisplaySlide
+        fields = [
+            "id",
+            "kind",
+            "headline",
+            "body",
+            "image",
+            "starts_on",
+            "ends_on",
+            "position",
+            "is_active",
+        ]
+        read_only_fields = ["id"]
+        extra_kwargs = {
+            "kind": {"required": False},
+            "headline": {"required": False},
+            "body": {"required": False},
+            "image": {"required": False},
+            "position": {"required": False},
+        }
+
+    def validate(self, attrs):
+        return attrs  # checked, with clear messages, by the service (display.clean_slide)
+
+
+class DisplayLogoSerializer(serializers.Serializer):
+    logo = serializers.CharField(
+        allow_blank=True, help_text="An image data address, or empty to remove the logo."
+    )
+
+
+class TillDisplaySerializer(serializers.Serializer):
+    version = serializers.CharField()
+    name = serializers.CharField(allow_blank=True)
+    logo = serializers.CharField(allow_blank=True)
+    slides = DisplaySlideSerializer(many=True)
+
+
+class TillDisplayView(APIView):
+    """What a till draws on the customer screen and receipts (doc 29): the name, the logo and
+    the promotions that are switched on. Any signed-in member's till may read it."""
+
+    serializer_class = TillDisplaySerializer
+    required_permissions = {"GET": AUTHENTICATED}
+
+    @extend_schema(responses=TillDisplaySerializer)
+    def get(self, request):
+        profile = display.till_profile()
+        return Response({"version": display.profile_version(profile), **profile})
+
+
+class DisplayAdminView(APIView):
+    """The owner's side: the logo (the promotions are `display-slides`)."""
+
+    serializer_class = DisplayLogoSerializer
+    required_permissions = {
+        "GET": "organisations.display.manage",
+        "PATCH": "organisations.display.manage",
+    }
+
+    @extend_schema(responses=DisplayLogoSerializer)
+    def get(self, request):
+        return Response({"logo": services.primary_organisation().display_logo})
+
+    @extend_schema(request=DisplayLogoSerializer, responses=DisplayLogoSerializer)
+    def patch(self, request):
+        data = DisplayLogoSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        org = display.set_logo(actor=get_actor(request), logo=data.validated_data["logo"])
+        return Response({"logo": org.display_logo})
+
+
+class DisplaySlideViewSet(
+    mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """Promotions on the customer screen's idle screen: a picture, or a headline and text."""
+
+    serializer_class = DisplaySlideSerializer
+    isolation_model = DisplaySlide
+    pagination_ordering = ("position", "created_at")  # the order they are shown in
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+    required_permissions = {
+        "list": "organisations.display.manage",
+        "create": "organisations.display.manage",
+        "partial_update": "organisations.display.manage",
+        "destroy": "organisations.display.manage",
+    }
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return DisplaySlide.all_tenants.none()
+        return DisplaySlide.objects.order_by("position", "created_at")
+
+    def create(self, request, *args, **kwargs):
+        data = self.get_serializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        slide = display.create_slide(actor=get_actor(request), **data.validated_data)
+        return Response(DisplaySlideSerializer(slide).data, status=201)
+
+    def partial_update(self, request, *args, **kwargs):
+        slide = self.get_object()
+        data = self.get_serializer(slide, data=request.data, partial=True)
+        data.is_valid(raise_exception=True)
+        slide = display.update_slide(slide, actor=get_actor(request), **data.validated_data)
+        return Response(DisplaySlideSerializer(slide).data)
+
+    def destroy(self, request, *args, **kwargs):
+        display.delete_slide(self.get_object(), actor=get_actor(request))
+        return Response(status=204)
+
+
+class FeatureSerializer(serializers.Serializer):
+    key = serializers.CharField()
+    name = serializers.CharField()
+    description = serializers.CharField()
+    on = serializers.BooleanField(help_text="In force now.")
+    allowed = serializers.BooleanField(help_text="The plan or licence includes it.")
+    choice = serializers.BooleanField(allow_null=True, help_text="The owner's; null = default.")
+    default_on = serializers.BooleanField()
+    plan_needed = serializers.CharField(allow_null=True)
+    turn_on_first = serializers.ListField(child=serializers.CharField())
+    blockers = serializers.ListField(
+        child=serializers.CharField(), help_text="Why it cannot be turned off now."
+    )
+
+
+class FeatureChangesSerializer(serializers.Serializer):
+    changes = serializers.DictField(help_text="{module key: true, false or null (default)}")
+
+
+class FeaturesView(APIView):
+    """The modules of the business (doc 27): which are on, and turning them on and off."""
+
+    serializer_class = FeatureSerializer
+    required_permissions = {
+        "GET": "organisations.organisation.edit",
+        "PATCH": "organisations.organisation.edit",
+    }
+
+    @extend_schema(responses=FeatureSerializer(many=True))
+    def get(self, request):
+        return Response(modules.describe())
+
+    @extend_schema(request=FeatureChangesSerializer, responses=FeatureSerializer(many=True))
+    def patch(self, request):
+        data = FeatureChangesSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        organisation = services.primary_organisation()
+        modules.set_switches(organisation, data.validated_data["changes"], actor=get_actor(request))
+        return Response(modules.describe())
 
 
 class BranchSerializer(serializers.ModelSerializer):

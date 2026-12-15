@@ -22,6 +22,7 @@ from rest_framework.test import APIClient
 
 from apps.payments.models import PaymentAttempt, ProviderEvent
 from apps.platform_core.context import tenant_context
+from conftest import PASSWORD
 
 KEY = os.environ.get("PAYSTACK_TEST_SECRET_KEY", "")
 
@@ -43,7 +44,12 @@ def shop(make_business):
     biz = make_business()
     resp = biz.client.post(
         "/api/v1/payment-accounts",
-        {"provider": "paystack", "mode": "test", "credentials": {"secret_key": KEY}},
+        {
+            "provider": "paystack",
+            "mode": "test",
+            "credentials": {"secret_key": KEY},
+            "password": PASSWORD,
+        },
         format="json",
     )
     assert resp.status_code == 201, resp.json().get("code")

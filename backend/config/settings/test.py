@@ -9,7 +9,11 @@ ALLOWED_HOSTS = ["testserver"]
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]  # speed only; tests
 REST_FRAMEWORK = {  # noqa: F405
     **REST_FRAMEWORK,  # noqa: F405
-    "DEFAULT_THROTTLE_RATES": {"auth": "1000/min", "payment_webhook": "1000/min"},
+    "DEFAULT_THROTTLE_RATES": {
+        "auth": "1000/min",
+        "payment_webhook": "1000/min",
+        "payment_account": "1000/hour",
+    },
 }
 PAYMENTS_FAKE_PROVIDER = True  # step 6.1
 PAYMENTS_FAKE_APPROVE_SECONDS = 0

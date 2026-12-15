@@ -18,6 +18,7 @@ from apps.audit.models import AuditEvent
 from apps.payments.models import PaymentAttempt, ProviderEvent
 from apps.payments.providers import paystack
 from apps.platform_core.context import tenant_context
+from conftest import PASSWORD
 
 pytestmark = pytest.mark.django_db
 
@@ -185,6 +186,7 @@ def connect(biz, **credentials):
             "mode": "test",
             "display_name": "Paystack test",
             "credentials": credentials or {"secret_key": SECRET},
+            "password": PASSWORD,
         },
         format="json",
     )
@@ -244,7 +246,12 @@ def test_only_a_test_secret_key_is_taken_in_test_mode(make_business, ps):
     # Live mode stays off until Paystack answers S9 §7, whatever key is sent.
     live = biz.client.post(
         "/api/v1/payment-accounts",
-        {"provider": "paystack", "mode": "live", "credentials": {"secret_key": "sk_live_x"}},
+        {
+            "provider": "paystack",
+            "mode": "live",
+            "credentials": {"secret_key": "sk_live_x"},
+            "password": PASSWORD,
+        },
         format="json",
     )
     assert live.json()["code"] == "live_payments_off"

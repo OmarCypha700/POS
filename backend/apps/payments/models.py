@@ -20,6 +20,10 @@ class ProviderAccount(TenantOwnedModel):
         TEST = "test"
         LIVE = "live"
 
+    class KeySource(models.TextChoices):
+        ENTERED = "entered"  # the owner typed it in; kept encrypted, write-only
+        SERVER = "server"  # set in the server's environment (dedicated and local servers)
+
     class Status(models.TextChoices):
         ACTIVE = "active"
         DISABLED = "disabled"  # takes no new payments; payments already asked for still finish
@@ -29,6 +33,9 @@ class ProviderAccount(TenantOwnedModel):
     display_name = models.CharField(max_length=80)
     credentials = models.TextField()  # encrypted JSON (crypto.py); never sent to anyone
     credentials_hint = models.CharField(max_length=40, blank=True)  # e.g. "sk_test_…a1b2"
+    key_source = models.CharField(
+        max_length=10, choices=KeySource.choices, default=KeySource.ENTERED
+    )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
     created_by = models.ForeignKey(
         "accounts.Membership", on_delete=models.PROTECT, related_name="+"

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { DataTable } from "@/components/data-table";
 import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -364,54 +365,68 @@ function RunDetail({ runId, currency, permissions, membershipId, onChanged }) {
         )}
         {run.status === "applied" && <p>{run.applied_count} new prices applied. Tills get them at their next sync.</p>}
         {run.status === "applied" && <StaleLabelsNotice check={run.applied_count} />}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead>
-              <tr className="border-b">
-                {picking && <th className="p-1">Apply</th>}
-                <th className="p-1">Product</th>
-                <th className="p-1">Now</th>
-                <th className="p-1">Cost</th>
-                <th className="p-1">Suggested</th>
-                <th className="p-1">Margin after fees</th>
-                <th className="p-1">Why</th>
-              </tr>
-            </thead>
-            <tbody>
-              {run.lines.map((line) => (
-                <tr key={line.id} className="border-b align-top">
-                  {picking && (
-                    <td className="p-1">
-                      {line.status === "change" && (
-                        <input
-                          type="checkbox"
-                          aria-label={`Apply ${line.name}`}
-                          checked={chosen.includes(line.id)}
-                          onChange={(e) =>
-                            setChosen((c) => (e.target.checked ? [...c, line.id] : c.filter((x) => x !== line.id)))
-                          }
-                        />
-                      )}
-                    </td>
-                  )}
-                  <td className="p-1">
-                    {line.name}
-                    {line.status !== "change" && <span className="text-muted-foreground">, {LINE_STATUS[line.status]}</span>}
-                    {!picking && line.selected && <span className="text-muted-foreground">, asked</span>}
-                  </td>
-                  <td className="p-1">{money(line.old_price)}</td>
-                  <td className="p-1">{money(line.cost)}</td>
-                  <td className="p-1 font-medium">{line.status === "change" ? money(line.new_price) : ""}</td>
-                  <td className="p-1">{marginText(line)}</td>
-                  <td className="p-1 text-muted-foreground">
-                    {line.why.join(" ")}
-                    {line.apply_note && <span className="block text-warning">{line.apply_note}</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          label="Suggested prices"
+          pageSize={50}
+          columns={[
+            picking && {
+              id: "apply",
+              header: "Apply",
+              className: "w-px",
+              cell: (line) =>
+                line.status === "change" && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Apply ${line.name}`}
+                    checked={chosen.includes(line.id)}
+                    onChange={(e) =>
+                      setChosen((c) => (e.target.checked ? [...c, line.id] : c.filter((x) => x !== line.id)))
+                    }
+                  />
+                ),
+            },
+            {
+              id: "product",
+              header: "Product",
+              className: "min-w-36",
+              sortValue: (line) => line.name,
+              cell: (line) => (
+                <>
+                  <span className="font-medium">{line.name}</span>
+                  {line.status !== "change" && <span className="text-muted-foreground">, {LINE_STATUS[line.status]}</span>}
+                  {!picking && line.selected && <span className="text-muted-foreground">, asked</span>}
+                  <span className="block text-xs text-muted-foreground md:hidden">
+                    Now {money(line.old_price)}, cost {money(line.cost)}, margin {marginText(line)}
+                  </span>
+                  <span className="block text-xs text-muted-foreground lg:hidden">{line.why.join(" ")}</span>
+                  {line.apply_note && <span className="block text-xs text-warning lg:hidden">{line.apply_note}</span>}
+                </>
+              ),
+            },
+            { id: "now", header: "Now", numeric: true, hideBelow: "md", cell: (line) => money(line.old_price) },
+            { id: "cost", header: "Cost", numeric: true, hideBelow: "md", cell: (line) => money(line.cost) },
+            {
+              id: "suggested",
+              header: "Suggested",
+              numeric: true,
+              cell: (line) => <span className="font-medium">{line.status === "change" ? money(line.new_price) : ""}</span>,
+            },
+            { id: "margin", header: "Margin after fees", numeric: true, hideBelow: "md", cell: (line) => marginText(line) },
+            {
+              id: "why",
+              header: "Why",
+              hideBelow: "lg",
+              cell: (line) => (
+                <span className="text-muted-foreground">
+                  {line.why.join(" ")}
+                  {line.apply_note && <span className="block text-warning">{line.apply_note}</span>}
+                </span>
+              ),
+            },
+          ].filter(Boolean)}
+          rows={run.lines}
+          rowKey={(line) => line.id}
+        />
         {actions.length > 0 && (
           <div className="grid gap-2">
             {(actions.includes("ask") || actions.includes("approve")) && (

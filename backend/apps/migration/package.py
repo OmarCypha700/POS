@@ -32,7 +32,14 @@ from apps.platform_core.ids import uuid7
 from apps.subscriptions import services as subscriptions
 
 from . import report as report_rules
-from .entities import BY_NAME, ENTITIES, EXCLUDED_MODELS, FORMAT, FORMAT_VERSION
+from .entities import (
+    BY_NAME,
+    ENTITIES,
+    EXCLUDED_MODELS,
+    FORMAT,
+    FORMAT_VERSION,
+    TOTALS_SINCE,
+)
 
 MANIFEST = "manifest.json"
 VALIDATION = "validation.json"
@@ -712,7 +719,7 @@ def _validate(manifest, records):
         problems += _check_ledgers(records)
         problems += _check_audit_chain(records)
         totals = compute_totals(lambda name: iter(records[name]))
-        current = _minor(manifest) >= _minor_of(FORMAT_VERSION)
+        current = _minor(manifest) >= _minor_of(TOTALS_SINCE)
         differences = compare_totals(
             totals, manifest.get("totals") or {}, where="in the files", complete=current
         )

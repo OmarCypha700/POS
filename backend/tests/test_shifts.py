@@ -291,3 +291,17 @@ def test_shifts_follow_the_plan_until_the_owner_chooses(make_business):
     with tenant_context(biz.tenant_id):
         event = AuditEvent.objects.filter(action="organisation.updated").latest("seq")
         assert event.after["use_shifts"] is False
+
+
+def test_cash_sales_need_a_shift_is_on_until_the_owner_turns_it_off(make_business):
+    biz = make_business(plan="business")
+    me = biz.client.get("/api/v1/auth/me").json()
+    assert me["organisation"]["require_shift_for_cash"] is True
+    changed = biz.client.patch(
+        "/api/v1/organisation", {"require_shift_for_cash": False}, format="json"
+    )
+    assert changed.status_code == 200, changed.json()
+    assert changed.json()["require_shift_for_cash"] is False
+    assert (
+        biz.client.get("/api/v1/auth/me").json()["organisation"]["require_shift_for_cash"] is False
+    )

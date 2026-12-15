@@ -1,15 +1,18 @@
 "use client";
 
 import Big from "big.js";
-import { useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
+import { Dialog } from "@/components/dialog";
 import { FormError } from "@/components/form-field";
+import { MoneyInput } from "@/components/money-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatMoney, parseAmount } from "@/domain/money";
 import { cashDifference } from "@/domain/shift";
 import { hasDrawer, safely, useHardwareSettings } from "@/features/hardware/desktop-hardware";
+import { useNotify } from "@/features/notifications/notifications";
 import { useSync } from "@/features/sync/sync-provider";
 import { heldSales } from "@/offline/sales/held";
 import { currentShift, REASON_MAX, shiftFigures } from "@/offline/shifts/shifts";
@@ -37,59 +40,108 @@ export function useOpenShift() {
   return state;
 }
 
-/**
- * Till shift controls above the checkout (step 4.1, doc 16 D3). With shifts on and no shift
- * open, it asks for the float; selling is never blocked. With a shift open: cash in, cash
- * out, drop to the safe and close. Works offline.
- */
-export function ShiftBar() {
-  const { till } = useSync();
-  const { loading, shift, figures } = useOpenShift();
-  const [panel, setPanel] = useState(null); // null | "pay_in" | "payout" | "drop" | "close"
-  const [closed, setClosed] = useState(null);
-  const permissions = till.context?.permissions ?? [];
-  const operates = permissions.includes("cash_management.shift.operate");
-  const currency = till.context?.currency;
+const ShiftUi = createContext(null);
 
-  if (loading || !operates) return null;
-  if (closed) return <ClosedSummary shift={closed} currency={currency} onDone={() => setClosed(null)} />;
-  if (!shift) return till.context.shifts_on ? <OpenShiftCard currency={currency} /> : null;
+/** Which shift dialog is showing ("open" | "manage" | null), shared by the chip above the
+ * till and the checkout, which opens it when a cash sale needs a shift. */
+export function useShiftUi() {
+  const ui = useContext(ShiftUi);
+  if (!ui) throw new Error("useShiftUi needs a ShiftUiProvider");
+  return ui;
+}
 
+export function ShiftUiProvider({ children }) {
+  const [dialog, setDialog] = useState(null);
+  const show = useCallback((name) => setDialog(name), []);
+  const hide = useCallback(() => setDialog(null), []);
+  const value = useMemo(() => ({ dialog, show, hide }), [dialog, show, hide]);
   return (
-    <section aria-labelledby="shift-heading" className="no-print grid gap-2 rounded-xl border bg-card shadow-card p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 id="shift-heading" className="font-semibold">
-          Shift open since {time(shift.opened_at)}
-        </h2>
-        <span data-testid="shift-expected">
-          Cash expected in the drawer: <strong>{formatMoney(figures.expected, currency)}</strong>
-        </span>
-        <div className="flex flex-wrap gap-1 sm:ml-auto">
-          {Object.entries(KIND_LABELS).map(([kind, label]) => (
-            <Button key={kind} type="button" size="sm" variant={panel === kind ? "default" : "outline"}
-              aria-expanded={panel === kind} onClick={() => setPanel(panel === kind ? null : kind)}>
-              {label}
-            </Button>
-          ))}
-          <Button type="button" size="sm" variant={panel === "close" ? "default" : "outline"}
-            aria-expanded={panel === "close"} onClick={() => setPanel(panel === "close" ? null : "close")}>
-            Close shift
-          </Button>
-        </div>
-      </div>
-      {panel && panel !== "close" && (
-        <CashMoveForm key={panel} kind={panel} currency={currency} onDone={() => setPanel(null)} />
-      )}
-      {panel === "close" && (
-        <CloseShiftForm figures={figures} currency={currency}
-          onClosed={(result) => { setPanel(null); setClosed(result); }} />
-      )}
-    </section>
+    <ShiftUi.Provider value={value}>
+      {children}
+      <ShiftDialogs />
+    </ShiftUi.Provider>
   );
 }
 
-function OpenShiftCard({ currency }) {
+/**
+ * The shift on the checkout (step 4.1, doc 16 D3): one slim line, not a card. It says
+ * whether a shift is open and what the drawer should hold; everything else (the float, cash
+ * in and out, the count at closing) is in a dialog the cashier opens when needed. Works offline.
+ */
+export function ShiftBar() {
+  const { till } = useSync();
+  const { show } = useShiftUi();
+  const { loading, shift, figures } = useOpenShift();
+  const operates = (till.context?.permissions ?? []).includes("cash_management.shift.operate");
+  const currency = till.context?.currency;
+  if (loading || !operates) return null;
+  if (!shift) {
+    if (!till.context.shifts_on) return null;
+    const needed = till.context.require_shift_for_cash;
+    return (
+      <button
+        type="button"
+        onClick={() => show("open")}
+        className={`no-print flex min-h-10 items-center gap-2 rounded-xl border px-3 text-left text-sm hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none ${
+          needed ? "border-highlight/45 bg-highlight/10" : "bg-card"
+        }`}
+        data-testid="shift-chip"
+      >
+        <span aria-hidden="true" className="size-2 rounded-full bg-muted-foreground" />
+        <span className="font-medium">No shift open</span>
+        <span className="text-muted-foreground">{needed ? "Open one to take cash" : "Open the till"}</span>
+        <span className="ml-auto font-medium text-primary">Open shift</span>
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => show("manage")}
+      aria-haspopup="dialog"
+      className="no-print flex min-h-10 items-center gap-2 rounded-xl border bg-card px-3 text-left text-sm hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
+      data-testid="shift-chip"
+    >
+      <span aria-hidden="true" className="size-2 rounded-full bg-success" />
+      <span className="font-medium">Shift open</span>
+      <span className="hidden text-muted-foreground sm:inline">since {time(shift.opened_at)}</span>
+      <span className="ml-auto" data-testid="shift-expected">
+        Drawer <strong className="tabular-nums">{formatMoney(figures.expected, currency)}</strong>
+      </span>
+    </button>
+  );
+}
+
+function ShiftDialogs() {
+  const { till } = useSync();
+  const { dialog, hide } = useShiftUi();
+  const { shift } = useOpenShift();
+  const currency = till.context?.currency;
+  return (
+    <>
+      <Dialog
+        open={dialog === "open"}
+        onClose={hide}
+        title="Open the till"
+        description="Count the cash in the drawer before the first sale."
+      >
+        {dialog === "open" && <OpenShiftForm onDone={hide} currency={currency} />}
+      </Dialog>
+      <Dialog
+        open={dialog === "manage"}
+        onClose={hide}
+        title="Shift"
+        description={shift ? `Open since ${time(shift.opened_at)}` : undefined}
+      >
+        {dialog === "manage" && <ManageShift currency={currency} onDone={hide} />}
+      </Dialog>
+    </>
+  );
+}
+
+function OpenShiftForm({ currency, onDone }) {
   const { startShift } = useSync();
+  const notify = useNotify();
   const [amount, setAmount] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -100,28 +152,61 @@ function OpenShiftCard({ currency }) {
     setError("");
     try {
       await startShift(amount.trim() === "" ? "0" : amount);
+      notify({ title: "Shift opened", body: `Float ${formatMoney(amount.trim() === "" ? "0" : amount, currency)} counted in.`, tone: "success" });
+      onDone();
     } catch (err) {
       setError(err.message || "The shift could not be opened.");
-    } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form onSubmit={submit} aria-labelledby="open-shift-heading"
-      className="no-print grid gap-2 rounded-xl border border-highlight/45 bg-highlight/10 p-3 text-sm">
-      <h2 id="open-shift-heading" className="font-semibold">Open the till</h2>
-      <p>Count the cash in the drawer before the first sale. You can still sell without opening a shift.</p>
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="grid gap-1">
-          <Label htmlFor="opening-float">Cash in the drawer now ({currency})</Label>
-          <Input id="opening-float" inputMode="decimal" className="w-40" value={amount}
-            onChange={(e) => setAmount(e.target.value)} placeholder="0.00" autoComplete="off" />
-        </div>
-        <Button type="submit" disabled={busy}>{busy ? "Opening…" : "Open shift"}</Button>
+    <form onSubmit={submit} className="grid gap-3" aria-label="Open shift">
+      <div className="grid gap-1">
+        <Label htmlFor="opening-float">Cash in the drawer now ({currency})</Label>
+        <MoneyInput id="opening-float" value={amount} onValueChange={setAmount} placeholder="0.00" autoFocus />
+        <p className="text-xs text-muted-foreground">Numbers only. Leave it empty if the drawer is empty.</p>
       </div>
       <FormError>{error}</FormError>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>{busy ? "Opening…" : "Open shift"}</Button>
+        <Button type="button" variant="ghost" onClick={onDone}>Not now</Button>
+      </div>
     </form>
+  );
+}
+
+/** Inside the dialog: the figures and the actions; choosing one swaps in its form. */
+function ManageShift({ currency, onDone }) {
+  const { figures } = useOpenShift();
+  const [view, setView] = useState("menu"); // "menu" | a cash-move kind | "close" | "closed"
+  const [closed, setClosed] = useState(null);
+  // Closing the shift removes it from the till, so the summary does not need the figures.
+  if (view === "closed" && closed) {
+    return <ClosedSummary shift={closed} currency={currency} onDone={onDone} />;
+  }
+  if (!figures) return null;
+  if (view === "close") {
+    return (
+      <CloseShiftForm figures={figures} currency={currency} onBack={() => setView("menu")}
+        onClosed={(result) => { setClosed(result); setView("closed"); }} />
+    );
+  }
+  if (view !== "menu") {
+    return <CashMoveForm key={view} kind={view} currency={currency} onDone={() => setView("menu")} />;
+  }
+  return (
+    <div className="grid gap-3">
+      <FigureRows figures={figures} currency={currency} />
+      <div className="grid grid-cols-3 gap-2">
+        {Object.entries(KIND_LABELS).map(([kind, label]) => (
+          <Button key={kind} type="button" variant="outline" size="sm" className="h-10" onClick={() => setView(kind)}>
+            {label}
+          </Button>
+        ))}
+      </div>
+      <Button type="button" variant="secondary" onClick={() => setView("close")}>Close shift</Button>
+    </div>
   );
 }
 
@@ -133,6 +218,7 @@ const MOVE_HINTS = {
 
 function CashMoveForm({ kind, currency, onDone }) {
   const { moveCash } = useSync();
+  const notify = useNotify();
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -144,32 +230,32 @@ function CashMoveForm({ kind, currency, onDone }) {
     setError("");
     try {
       await moveCash({ kind, amount, reason });
+      notify({ title: `${KIND_LABELS[kind]} saved`, body: formatMoney(amount, currency), tone: "success" });
       onDone();
     } catch (err) {
       setError(err.message || "Could not be saved.");
-    } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-2 border-t pt-2" aria-label={KIND_LABELS[kind]}>
+    <form onSubmit={submit} className="grid gap-3" aria-label={KIND_LABELS[kind]}>
+      <p className="font-medium">{KIND_LABELS[kind]}</p>
       <p className="text-muted-foreground">{MOVE_HINTS[kind]}</p>
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="grid gap-1">
-          <Label htmlFor="move-amount">Amount ({currency})</Label>
-          <Input id="move-amount" inputMode="decimal" className="w-32" value={amount}
-            onChange={(e) => setAmount(e.target.value)} autoComplete="off" autoFocus />
-        </div>
-        <div className="grid flex-1 gap-1">
-          <Label htmlFor="move-reason">{kind === "drop" ? "Note (optional)" : "What for"}</Label>
-          <Input id="move-reason" value={reason} maxLength={REASON_MAX}
-            onChange={(e) => setReason(e.target.value)} autoComplete="off" />
-        </div>
-        <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
-        <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
+      <div className="grid gap-1">
+        <Label htmlFor="move-amount">Amount ({currency})</Label>
+        <MoneyInput id="move-amount" value={amount} onValueChange={setAmount} autoFocus />
+      </div>
+      <div className="grid gap-1">
+        <Label htmlFor="move-reason">{kind === "drop" ? "Note (optional)" : "What for"}</Label>
+        <Input id="move-reason" value={reason} maxLength={REASON_MAX}
+          onChange={(e) => setReason(e.target.value)} autoComplete="off" />
       </div>
       <FormError>{error}</FormError>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+        <Button type="button" variant="ghost" onClick={onDone}>Back</Button>
+      </div>
     </form>
   );
 }
@@ -206,7 +292,8 @@ export function differenceText(difference, currency) {
   return value.lt(0) ? `${amount} short` : `${amount} over`;
 }
 
-function CloseShiftForm({ figures, currency, onClosed }) {
+
+function CloseShiftForm({ figures, currency, onClosed, onBack }) {
   const { endShift, repo, till } = useSync();
   const [held, setHeld] = useState(0);
   useEffect(() => {
@@ -240,12 +327,11 @@ function CloseShiftForm({ figures, currency, onClosed }) {
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-3 border-t pt-2" aria-label="Close shift">
+    <form onSubmit={submit} className="grid gap-3" aria-label="Close shift">
       <FigureRows figures={figures} currency={currency} />
       <div className="grid gap-1">
         <Label htmlFor="counted-cash">Cash counted in the drawer ({currency})</Label>
-        <Input id="counted-cash" inputMode="decimal" className="w-40" value={counted}
-          onChange={(e) => setCounted(e.target.value)} autoComplete="off" autoFocus />
+        <MoneyInput id="counted-cash" value={counted} onValueChange={setCounted} autoFocus />
       </div>
       {difference !== null && (
         <p data-testid="close-difference"
@@ -268,15 +354,18 @@ function CloseShiftForm({ figures, currency, onClosed }) {
         </p>
       )}
       <FormError>{error}</FormError>
-      <div><Button type="submit" disabled={busy}>{busy ? "Closing…" : "Close shift"}</Button></div>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>{busy ? "Closing…" : "Close shift"}</Button>
+        <Button type="button" variant="ghost" onClick={onBack}>Back</Button>
+      </div>
     </form>
   );
 }
 
 function ClosedSummary({ shift, currency, onDone }) {
   return (
-    <section aria-labelledby="closed-heading" className="no-print grid gap-2 rounded-xl border bg-card shadow-card p-3 text-sm">
-      <h2 id="closed-heading" className="font-semibold">Shift closed</h2>
+    <div className="grid gap-3">
+      <p className="font-medium">Shift closed</p>
       <p>
         Expected {formatMoney(shift.expected_cash, currency)}, counted {formatMoney(shift.counted_cash, currency)}:{" "}
         <strong data-testid="closed-difference">{differenceText(shift.difference, currency)}</strong>
@@ -284,8 +373,8 @@ function ClosedSummary({ shift, currency, onDone }) {
       <p className="text-muted-foreground">
         The server checks the figures again when this is sent. Hand over or bank the cash as usual.
       </p>
-      <div><Button type="button" variant="outline" onClick={onDone}>Done</Button></div>
-    </section>
+      <div><Button type="button" data-autofocus onClick={onDone}>Done</Button></div>
+    </div>
   );
 }
 

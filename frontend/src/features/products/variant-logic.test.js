@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hasSizes, needsDefaultName, parseCodes, pickableVariants, variantLabel } from "./variant-logic";
+import { hasSizes, needsDefaultName, parseCodes, pickableVariants, unitOptions, variantLabel } from "./variant-logic";
 
 const coke = {
   id: "p1",
@@ -51,5 +51,13 @@ describe("variants", () => {
   it("reads a list of barcodes", () => {
     expect(parseCodes(" 111, 222 ,,333 ")).toEqual(["111", "222", "333"]);
     expect(parseCodes("")).toEqual([]);
+  });
+});
+
+describe("unitOptions", () => {
+  it("offers the usual units and keeps one a product already has", () => {
+    expect(unitOptions()).toEqual(["each", "kg", "litre", "pack"]);
+    expect(unitOptions("kg")).toEqual(["each", "kg", "litre", "pack"]);
+    expect(unitOptions("bag")).toEqual(["each", "kg", "litre", "pack", "bag"]);
   });
 });

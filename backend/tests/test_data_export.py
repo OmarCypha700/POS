@@ -528,7 +528,7 @@ def test_phase_5_records_round_trip(shop):
         )
 
     data = download(c)
-    assert _manifest(data)["format_version"] == FORMAT_VERSION == "1.6"
+    assert _manifest(data)["format_version"] == FORMAT_VERSION == "1.7"
     _prepare_empty_installation()
     result = package.import_package(io.BytesIO(data), using=TARGET)
     assert result["ok"], result["problems"]
@@ -591,6 +591,43 @@ def test_a_format_1_2_package_without_the_two_step_setting_imports(shop):
     with tenant_context(shop.tenant_id):
         org = Organisation.objects.using(TARGET).get(pk=shop.organisation_id)
     assert org.two_step_for == []
+
+
+@pytest.mark.django_db(databases=["default", TARGET])
+@pytest.mark.parametrize("version", ["1.7", "1.6"])
+def test_the_business_type_and_module_choices_move_with_the_business(shop, version):
+    """Format 1.7 (step M.0). A 1.6 package has neither, and imports with no choices."""
+    import hashlib
+
+    from apps.organisations.models import Organisation
+    from apps.platform_core.context import tenant_context
+
+    with tenant_context(shop.tenant_id):
+        Organisation.objects.filter(pk=shop.organisation_id).update(
+            business_type="wholesale", modules={"expenses": False}
+        )
+    data = download(shop.client)
+    if version == "1.6":
+        org_file = next(e.file for e in ENTITIES if e.name == "organisations.organisation")
+        manifest = _manifest(data)
+        manifest["format_version"] = version
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            rows = [json.loads(line) for line in zf.read(org_file).decode().splitlines() if line]
+        for row in rows:
+            del row["business_type"], row["modules"]
+        body = "".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n" for r in rows)
+        entry = next(e for e in manifest["entities"] if e["file"] == org_file)
+        entry["sha256"] = hashlib.sha256(body.encode()).hexdigest()
+        data = _rewrite(data, org_file, lambda _b: body.encode())
+        data = _rewrite(data, "manifest.json", lambda _b: json.dumps(manifest).encode())
+    assert package.validate_package(io.BytesIO(data))["ok"]
+    _prepare_empty_installation()
+    result = package.import_package(io.BytesIO(data), using=TARGET)
+    assert result["ok"], result["problems"]
+    with tenant_context(shop.tenant_id):
+        org = Organisation.objects.using(TARGET).get(pk=shop.organisation_id)
+    expected = ("wholesale", {"expenses": False}) if version == "1.7" else ("", {})
+    assert (org.business_type, org.modules) == expected
 
 
 # ------------------------------------------------ format 1.4: payments, fees, pricing
@@ -777,6 +814,7 @@ def test_an_account_moved_without_keys_takes_them_again_and_turns_on(paid_shop):
     """After a move the owner re-enters the keys; until then nothing breaks."""
     from apps.payments.models import ProviderAccount
     from apps.platform_core.context import tenant_context
+    from conftest import PASSWORD
 
     from .test_payments import SECRET, WEBHOOK_SECRET
 
@@ -798,6 +836,7 @@ def test_an_account_moved_without_keys_takes_them_again_and_turns_on(paid_shop):
         f"/api/v1/payment-accounts/{account['id']}",
         {
             "credentials": {"secret_key": SECRET, "webhook_secret": WEBHOOK_SECRET},
+            "password": PASSWORD,
             "status": "active",
         },
         format="json",
@@ -919,7 +958,7 @@ def test_phase_7_records_round_trip(labelled_shop):
     shop = labelled_shop
     data = download(shop.client)
     manifest = _manifest(data)
-    assert manifest["format_version"] == "1.6"
+    assert manifest["format_version"] == "1.7"
     counts = {e["entity"]: e["count"] for e in manifest["entities"]}
     for name in PHASE_7:
         assert counts[name] >= 1, name
@@ -1032,3 +1071,33 @@ def test_pins_two_step_secrets_and_recovery_codes_never_leave(shop):
     assert str(member.pk).encode() in everything  # the person themself does travel
     for value in (*values, user.password):
         assert value.encode() not in everything, value
+
+
+@pytest.mark.django_db(databases=["default", TARGET])
+def test_the_logo_and_promotions_move_with_the_business(shop):
+    """Format 1.7 (step 29.3, doc 29): the logo is in the business record; slides are records."""
+    import base64
+
+    from apps.organisations.models import DisplaySlide, Organisation
+    from apps.platform_core.context import tenant_context
+
+    logo = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 20).decode()
+    assert (
+        shop.client.patch("/api/v1/organisation/display", {"logo": logo}, format="json").status_code
+        == 200
+    )
+    made = shop.client.post(
+        "/api/v1/display-slides",
+        {"kind": "text", "headline": "Fresh bread", "ends_on": "2026-12-31"},
+        format="json",
+    )
+    assert made.status_code == 201, made.json()
+    data = download(shop.client)
+    assert package.validate_package(io.BytesIO(data))["ok"]
+    _prepare_empty_installation()
+    result = package.import_package(io.BytesIO(data), using=TARGET)
+    assert result["ok"], result["problems"]
+    with tenant_context(shop.tenant_id):
+        assert Organisation.objects.using(TARGET).get(pk=shop.organisation_id).display_logo == logo
+        slide = DisplaySlide.objects.using(TARGET).get()
+    assert (slide.headline, str(slide.ends_on), slide.position) == ("Fresh bread", "2026-12-31", 0)

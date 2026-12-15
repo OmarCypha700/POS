@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.organisations import modules
 from apps.organisations import services as org_services
 from apps.organisations.models import Register
 from apps.platform_core.fields import ScopedPrimaryKeyRelatedField
@@ -182,6 +183,10 @@ class MeSerializer(serializers.Serializer):
     # Step 6.3: {provider, name, mode, channels, needs_email, till_timeout_seconds}, or null
     # when the till may not ask for payments through a provider.
     payment_gateway = serializers.DictField(required=False, allow_null=True)
+    # {what, at, by, by_me, mode} for owners: the latest change to the payment account in the
+    # last week (connected, keys_replaced, changed); null when there was none or for others.
+    payment_account_notice = serializers.DictField(required=False, allow_null=True)
+    display_version = serializers.CharField(required=False)
     # Step 8.4: {state, plan, valid_until, grace_until}, or null where licences don't apply.
     licence = serializers.DictField(required=False, allow_null=True)
     # Step 5.5: {enabled, required, setup_required, recovery_codes_left}
@@ -259,6 +264,9 @@ class MeView(APIView):
                     "receipt_footer": org.receipt_footer,
                     # Till shifts (step 4.1); cached so the till asks for the float offline.
                     "shifts_on": org_services.shifts_on(org),
+                    "require_shift_for_cash": org.require_shift_for_cash,
+                    # Step M.1 (doc 27): the modules turned off; cached for offline too.
+                    "modules_off": modules.turned_off_keys(org),
                 },
                 "device": {
                     "id": str(device.id),
@@ -276,7 +284,11 @@ class MeView(APIView):
                     if device.register_id
                     else "80mm",
                 },
-                "permissions": sorted(effective_permissions(membership)),
+                # Without those of modules turned off (step M.1): screens and offline tills
+                # show what this list allows.
+                "permissions": sorted(
+                    effective_permissions(membership) - modules.hidden_permissions(org)
+                ),
                 # Step 4.3: the largest discount (%) this person may give at this till without
                 # approval; null = no limit. Cached so the till knows it offline.
                 "limits": {"discount_percent": _discount_limit(membership, device)},

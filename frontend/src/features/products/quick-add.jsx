@@ -10,6 +10,7 @@ import { errorMessage } from "@/lib/errors";
 import { api } from "@/services/api/client";
 
 import { CategorySelect, NEW_CATEGORY } from "./category-select";
+import { StockFields } from "./stock-fields";
 
 const blankToNull = (v) => (v === undefined || String(v).trim() === "" ? null : String(v).trim());
 const codes = (v) => (blankToNull(v) ? String(v).split(",").map((c) => c.trim()).filter(Boolean) : []);
@@ -19,10 +20,11 @@ const codes = (v) => (blankToNull(v) ? String(v).split(",").map((c) => c.trim())
  * need. SKU, barcodes and cost are under "More details". After saving, the form stays open
  * with the same category so the next product can be typed straight away.
  */
-export function QuickAddProduct({ categories, canCost, canStock, canEditCategories, branchId, branchName, onCreated }) {
+export function QuickAddProduct({ categories, canCost, canStock, canEditCategories, branchId, branchName, onCreated, onClose }) {
   const nameRef = useRef(null);
   const [categoryId, setCategoryId] = useState(null);
   const [newCategory, setNewCategory] = useState("");
+  const [counted, setCounted] = useState(true);
   const [error, setError] = useState("");
   const [added, setAdded] = useState("");
   const [busy, setBusy] = useState(false);
@@ -45,12 +47,14 @@ export function QuickAddProduct({ categories, canCost, canStock, canEditCategori
         name: values.name,
         price: values.price,
         category,
+        unit: values.unit,
+        track_stock: counted,
         sku: blankToNull(values.sku),
         barcodes: codes(values.barcodes),
         ...(canCost && blankToNull(values.cost_price) ? { cost_price: values.cost_price } : {}),
       });
       let stockNote = "";
-      if (canStock && blankToNull(values.opening_stock)) {
+      if (canStock && counted && blankToNull(values.opening_stock)) {
         try {
           await api.post("/api/v1/stock-adjustments", {
             variant: product.variant_id,
@@ -62,6 +66,7 @@ export function QuickAddProduct({ categories, canCost, canStock, canEditCategori
         }
       }
       form.reset();
+      setCounted(true); // on by default, so the next product is not silently left uncounted
       if (creatingCategory) {
         setCategoryId(category); // keep adding to the category just created
         setNewCategory("");
@@ -84,7 +89,7 @@ export function QuickAddProduct({ categories, canCost, canStock, canEditCategori
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
-          <FormField id="new-name" name="name" label="Name" required ref={nameRef} autoComplete="off" />
+          <FormField id="new-name" name="name" label="Name" required ref={nameRef} autoComplete="off" autoFocus />
           <FormField id="new-price" name="price" label="Selling price" inputMode="decimal" required autoComplete="off" />
           <CategorySelect
             id="new-category"
@@ -104,7 +109,8 @@ export function QuickAddProduct({ categories, canCost, canStock, canEditCategori
               autoFocus
             />
           )}
-          {canStock && (
+          <StockFields idPrefix="new" counted={counted} onCountedChange={setCounted} />
+          {canStock && counted && (
             <FormField id="new-stock" name="opening_stock" label={`Opening stock at ${branchName} (optional)`}
               inputMode="decimal" autoComplete="off" />
           )}
@@ -127,9 +133,16 @@ export function QuickAddProduct({ categories, canCost, canStock, canEditCategori
               </p>
             )}
           </div>
-          <Button type="submit" disabled={busy} className="sm:col-span-2 sm:justify-self-start">
-            {busy ? "Saving…" : "Add product"}
-          </Button>
+          <div className="flex gap-2 sm:col-span-2">
+            <Button type="submit" disabled={busy} className="flex-1 sm:flex-none">
+              {busy ? "Saving…" : "Add product"}
+            </Button>
+            {onClose && (
+              <Button type="button" variant="outline" onClick={onClose}>
+                Close
+              </Button>
+            )}
+          </div>
         </form>
       </CardContent>
     </Card>

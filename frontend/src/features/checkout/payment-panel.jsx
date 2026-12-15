@@ -3,6 +3,7 @@
 import Big from "big.js";
 
 import { Button } from "@/components/ui/button";
+import { MoneyInput } from "@/components/money-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/domain/money";
@@ -11,7 +12,11 @@ import { PAYMENT_LABELS, PAYMENT_METHODS } from "@/domain/sale";
 import { suggestedCash } from "./cart";
 import { changeMethod, removePayment, updatePayment } from "./payments";
 
-const SHORT_LABELS = { cash: "Cash", momo: "MoMo", card: "Card", bank_transfer: "Bank", credit: "Credit" };
+/** The ways of paying that happen outside the till and are recorded by hand. At the till
+ * they are one button, "Online payment"; which one it was is a small choice under it. */
+export const ONLINE_METHODS = ["momo", "card", "bank_transfer"];
+const ONLINE_LABELS = { momo: "Mobile money", card: "Card", bank_transfer: "Bank transfer" };
+const selectClass = "h-10 w-full rounded-lg border bg-card pl-3 text-sm shadow-xs till-short:h-8";
 
 const REFERENCE_HINT = {
   momo: "Check the MoMo confirmation message before completing.",
@@ -20,9 +25,11 @@ const REFERENCE_HINT = {
 };
 
 /**
- * How the customer pays (step 3.1). Cash, or MoMo / card / bank transfer that the cashier
- * RECORDS after checking it outside the app: nothing here verifies those payments.
- * `methods` adds "credit" for staff allowed to sell on credit (step 3.3).
+ * How the customer pays (step 3.1). Two buttons, Cash and Online payment (plus Credit for
+ * staff allowed to sell on credit, step 3.3). With a payment account connected, Online payment
+ * goes straight to the provider's flow (`provider`: available, open, locked, onOpen, onClose;
+ * `providerSlot` is that flow). Without one, or offline, the cashier RECORDS a mobile money,
+ * card or bank payment after checking it outside the app: nothing here verifies those.
  */
 export function PaymentPanel({
   payments,
@@ -33,10 +40,16 @@ export function PaymentPanel({
   disabled,
   methods = PAYMENT_METHODS,
   confirmedBy = "the provider",
+  provider = null,
+  providerSlot = null,
 }) {
   const single = payments.filter((p) => !p.payment_attempt_id).length === 1 && payments.length === 1;
   const nothingDue = new Big(total).lte(0);
   const { allocation, due } = summary;
+  const takesCredit = methods.includes("credit");
+  // The provider flow takes the first row that is still to be paid.
+  const providerRowKey = payments.find((p) => !p.payment_attempt_id)?.key;
+  const locked = Boolean(provider?.locked);
 
   return (
     <fieldset className="grid gap-3 till-short:gap-1.5" disabled={disabled}>
@@ -72,26 +85,83 @@ export function PaymentPanel({
               </div>
             )}
             <div
-              className="grid gap-1"
-              style={{ gridTemplateColumns: `repeat(${methods.length}, minmax(0, 1fr))` }}
+              className={`grid gap-1 ${takesCredit ? "grid-cols-3" : "grid-cols-2"}`}
               role="group"
               aria-label={`${label} method`}
             >
-              {methods.map((method) => (
-                <Button
-                  key={method}
-                  type="button"
-                  size="sm"
-                  variant={row.method === method ? "default" : "outline"}
-                  className="till-short:h-7"
-                  aria-pressed={row.method === method}
-                  aria-label={PAYMENT_LABELS[method]}
-                  onClick={() => onChange(changeMethod(payments, row.key, method, total, currency))}
-                >
-                  {SHORT_LABELS[method]}
-                </Button>
-              ))}
+              {[
+                ["cash", "Cash", "Cash"],
+                ["online", "Online payment", "Online payment"],
+                ...(takesCredit ? [["credit", "Credit", "Credit"]] : []),
+              ].map(([kind, text, name]) => {
+                const pressed = kind === "online" ? ONLINE_METHODS.includes(row.method) : row.method === kind;
+                return (
+                  <Button
+                    key={kind}
+                    type="button"
+                    size="sm"
+                    variant={pressed ? "default" : "outline"}
+                    className="h-auto min-h-8 px-2 leading-tight whitespace-normal till-short:min-h-7"
+                    aria-pressed={pressed}
+                    aria-label={name}
+                    disabled={locked}
+                    onClick={() => {
+                      if (kind !== "online") {
+                        provider?.onClose();
+                        onChange(changeMethod(payments, row.key, kind, total, currency));
+                      } else if (provider?.available && row.key === providerRowKey) {
+                        // Straight to the provider: nothing typed by hand on this row stays.
+                        onChange(updatePayment(payments, row.key, { method: "momo", amount: "", reference: "" }));
+                        provider.onOpen();
+                      } else {
+                        onChange(changeMethod(payments, row.key, ONLINE_METHODS.includes(row.method) ? row.method : "momo", total, currency));
+                      }
+                    }}
+                  >
+                    {text}
+                  </Button>
+                );
+              })}
             </div>
+            {provider?.open && row.key === providerRowKey ? (
+              <>
+                {providerSlot}
+                {!locked && (
+                  <Button type="button" size="sm" variant="ghost" className="justify-self-start"
+                    onClick={() => {
+                      provider.onClose();
+                      onChange(changeMethod(payments, row.key, "momo", total, currency));
+                    }}>
+                    Record it by hand instead
+                  </Button>
+                )}
+              </>
+            ) : (
+              <>
+            {ONLINE_METHODS.includes(row.method) && (
+              <div className="grid gap-1">
+                <Label htmlFor={`pay-kind-${row.key}`}>Paid by</Label>
+                <select
+                  id={`pay-kind-${row.key}`}
+                  className={selectClass}
+                  value={row.method}
+                  onChange={(e) => onChange(changeMethod(payments, row.key, e.target.value, total, currency))}
+                >
+                  {ONLINE_METHODS.filter((m) => methods.includes(m)).map((m) => (
+                    <option key={m} value={m}>{ONLINE_LABELS[m]}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {provider?.available && ONLINE_METHODS.includes(row.method) && row.key === providerRowKey && (
+              <Button type="button" size="sm" variant="outline" className="justify-self-start"
+                onClick={() => {
+                  onChange(updatePayment(payments, row.key, { amount: "", reference: "" }));
+                  provider.onOpen();
+                }}>
+                Ask the customer to pay through {provider.name}
+              </Button>
+            )}
             <Label htmlFor={amountId}>
               {row.method === "cash"
                 ? "Cash received"
@@ -99,13 +169,11 @@ export function PaymentPanel({
                   ? "Amount on credit"
                   : `${PAYMENT_LABELS[row.method]} amount`}
             </Label>
-            <Input
+            <MoneyInput
               id={amountId}
               className="till-short:h-8"
-              inputMode="decimal"
-              autoComplete="off"
               value={row.amount}
-              onChange={(e) => onChange(updatePayment(payments, row.key, { amount: e.target.value }))}
+              onValueChange={(amount) => onChange(updatePayment(payments, row.key, { amount }))}
             />
             {row.method === "cash" && single && (
               <div className="flex flex-wrap gap-1">
@@ -140,6 +208,8 @@ export function PaymentPanel({
                 <p className="text-xs text-warning">
                   Recorded, not verified. {REFERENCE_HINT[row.method]}
                 </p>
+              </>
+            )}
               </>
             )}
           </div>

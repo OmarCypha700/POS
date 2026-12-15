@@ -7,4 +7,5 @@ PERMISSIONS = [
     ("organisations.register.view", "View tills"),
     ("organisations.register.create", "Add tills (registers)"),
     ("organisations.register.edit", "Rename or deactivate tills"),
+    ("organisations.display.manage", "Set the customer screen's logo and promotions"),
 ]

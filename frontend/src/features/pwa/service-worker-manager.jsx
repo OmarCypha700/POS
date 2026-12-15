@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,8 @@ import { Button } from "@/components/ui/button";
  */
 export function ServiceWorkerManager() {
   const [waiting, setWaiting] = useState(null);
+  // The customer's screen faces the customer: no notices about the app on it.
+  const onCustomerScreen = usePathname()?.startsWith("/customer-display");
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "production") return undefined;
@@ -56,6 +59,8 @@ export function ServiceWorkerManager() {
     });
     waiting.postMessage("SKIP_WAITING");
   }
+
+  if (onCustomerScreen) return null;
 
   return (
     <div

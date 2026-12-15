@@ -27,13 +27,14 @@ from apps.labels.models import LabelPrintJob, LabelTemplate
 from apps.migration import report
 from apps.migration.models import MoveReport
 from apps.migration.package import database_totals
-from apps.organisations.models import Branch, Register
+from apps.organisations.models import Branch, DisplaySlide, Register
 from apps.payments.models import PaymentAttempt, ProviderAccount, ProviderRefund
 from apps.platform_core.context import tenant_context
 from apps.pricing.models import PaymentFeeSchedule, PriceRecommendationRun
 from apps.purchasing.models import GoodsReceipt, PurchaseOrder, Supplier
 from apps.sales.models import Sale
 from apps.sync.models import ConflictRecord
+from conftest import PASSWORD
 
 from .routes import api_routes
 from .sync_helpers import Till
@@ -175,6 +176,7 @@ def two_tenants(make_business):
             "provider": "fake",
             "mode": "test",
             "credentials": {"secret_key": "sk_fake_A_1234", "webhook_secret": "whsec_A_1234"},
+            "password": PASSWORD,
         },
         format="json",
     )
@@ -231,6 +233,9 @@ def two_tenants(make_business):
         objects = {
             Branch: Branch.objects.get(pk=a.branch_id).pk,
             Register: Register.objects.get(pk=a.register_id).pk,
+            DisplaySlide: DisplaySlide.objects.create(
+                kind="text", headline="Fresh bread"
+            ).pk,  # doc 29
             Device: Device.objects.first().pk,
             Membership: Membership.objects.get(pk=cashier.membership_id).pk,
             Role: Role.objects.get(pk=role.json()["id"]).pk,

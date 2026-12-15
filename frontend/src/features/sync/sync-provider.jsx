@@ -12,6 +12,7 @@ import { closeShift, openShift, recordCashMovement, recordDrawerOpening } from "
 import { createSyncEngine } from "@/offline/sync/engine";
 import { startSyncScheduler } from "@/offline/sync/scheduler";
 import { tenantRepository } from "@/offline/tenant";
+import { syncDisplayProfile } from "@/features/customer-display/display-sync";
 import { auth } from "@/services/api/auth";
 import { api } from "@/services/api/client";
 import { sessionStore } from "@/services/api/session-store";
@@ -48,7 +49,13 @@ async function loadTillContext(repo) {
       receipt_footer: me.organisation.receipt_footer ?? "",
       // Step 4.1: ask for a float before the first sale (doc 16 D3). Cached for offline.
       shifts_on: Boolean(me.organisation.shifts_on),
+      // A cash sale needs an open shift (on unless the owner turns it off). An older server sends none.
+      require_shift_for_cash: me.organisation.require_shift_for_cash ?? false,
+      // Step M.1: modules the business turned off. An older server sends none.
+      modules_off: me.organisation.modules_off ?? [],
       user_name: me.user.display_name,
+      user_email: me.user.email ?? null,
+      user_phone: me.user.phone ?? null,
       permissions: me.permissions,
       // Step 4.3: the largest discount (%) allowed without approval; null = no limit. An
       // older server that sends no limits gets the safe answer: approval for any discount.
@@ -64,11 +71,16 @@ async function loadTillContext(repo) {
       approval_rules: me.approval_rules ?? null,
       // Step 6.3: whether this till may ask for payments through the provider, and how.
       payment_gateway: me.payment_gateway ?? null,
+      // A change to the payment account in the last week, for owners (else null).
+      payment_account_notice: me.payment_account_notice ?? null,
       // Step 8.4: the licence state ({state, plan, valid_until, grace_until}), or null where
       // licences don't apply. Cached, so the notice also shows offline.
       licence: me.licence ?? null,
     };
     await repo.setMeta(TILL_CONTEXT_KEY, context);
+    // Step 29.4: keep this device's copy of the shop logo and promotions for the customer
+    // screen. Only fetched when its version changed; never holds up starting the till.
+    syncDisplayProfile(me.display_version);
     // Step 4.5: forget offline approval keys the server no longer lists for this till
     // (expired, removed, or the manager changed their PIN). An older server sends none.
     if (Array.isArray(me.offline_approvers)) await pruneOfflineKeys(repo, me.offline_approvers);

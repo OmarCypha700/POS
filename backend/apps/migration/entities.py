@@ -19,10 +19,13 @@ FORMAT = "acpos-migration"
 # (doc 22 §5.8). 1.6 (steps 9.1 and 9.3,
 # not released in between): totals per branch and day, events held during a move, and delta
 # packages (`kind`,
-# `base`). Older packages still import: a
-# field they do not have takes its default (package._instance_kwargs), and a kind of record
-# added later (`since`) is simply empty.
-FORMAT_VERSION = "1.6"
+# `base`). 1.7 (step M.0): the business type and which modules are on. Older packages
+# still import: a field they do not have takes its default (package._instance_kwargs),
+# and a kind of record added later (`since`) is simply empty.
+FORMAT_VERSION = "1.7"
+# The newest version that added a total (package.compute_totals): a package from it or later
+# must have every total.
+TOTALS_SINCE = "1.6"
 
 _COMMON = ["id", "created_at", "updated_at", "tenant_id"]
 
@@ -85,6 +88,10 @@ ENTITIES = [
             "timezone",
             "rounding_rule",
             "two_step_for",  # format 1.3 (step 5.5): who must use two-step sign-in
+            "business_type",  # format 1.7 (step M.0)
+            "modules",
+            "require_shift_for_cash",  # format 1.7 (step M.x): cash sales need an open shift
+            "display_logo",  # format 1.7 (step 29.3): the shop logo
         ],
     ),
     Entity(
@@ -105,6 +112,25 @@ ENTITIES = [
         "organisations.Register",
         # receipt_paper: format 1.5 (step 7.7); an older package gets the default, 80 mm.
         [*_COMMON, "branch_id", "outlet_id", "code", "name", "is_active", "receipt_paper"],
+    ),
+    Entity(
+        55,
+        "organisations.display_slide",
+        "organisations.DisplaySlide",
+        # Promotions on the customer screen (step 29.3); an older package has none.
+        [
+            *_COMMON,
+            "kind",
+            "headline",
+            "body",
+            "image",
+            "starts_on",
+            "ends_on",
+            "position",
+            "is_active",
+        ],
+        since="1.7",
+        whole=True,
     ),
     Entity(
         100,
@@ -639,7 +665,10 @@ ENTITIES = [
             "last_check_ok",
             "last_check_message",
         ],
-        excluded={"credentials": "secret: the owner enters the keys again on the new system"},
+        excluded={
+            "credentials": "secret: the owner enters the keys again on the new system",
+            "key_source": "the new system decides how it holds its keys: they are entered again",
+        },
         since="1.4",
         on_import={
             "status": "disabled",

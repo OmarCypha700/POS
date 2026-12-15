@@ -5,7 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.platform_core.errors import DomainError, PermissionDeniedError
-from apps.platform_core.policy import check, get_actor
+from apps.platform_core.policy import check, get_actor, module_turned_off
 
 from .. import assistant, services
 from ..models import PaymentFeeSchedule, PriceRecommendationLine, PriceRecommendationRun
@@ -305,8 +305,12 @@ class PriceRunViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
     }
 
     def check_permissions(self, request):
-        # Approvers see the runs they are asked to approve.
-        if self.action in ("list", "retrieve") and check(get_actor(request), assistant.APPROVE):
+        # Approvers see the runs they are asked to approve, unless the assistant is off.
+        if (
+            self.action in ("list", "retrieve")
+            and check(get_actor(request), assistant.APPROVE)
+            and not module_turned_off(assistant.APPROVE)
+        ):
             return
         super().check_permissions(request)
 

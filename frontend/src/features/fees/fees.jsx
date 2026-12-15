@@ -1,7 +1,9 @@
 "use client";
 
+import { CalendarOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { DataTable } from "@/components/data-table";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -187,51 +189,113 @@ function AddSchedule({ ways, currency, today, onSaved }) {
 }
 
 function ScheduleList({ schedules, ways, currency, today, onChanged }) {
+  const [ending, setEnding] = useState(null); // the schedule being ended
   if (!schedules.length) {
     return <p className="text-sm text-muted-foreground">No fees entered yet. Until you enter some, no fees are counted.</p>;
   }
+  const applies = (s) => (
+    <>
+      {s.effective_from} to {s.effective_to ?? "now"}
+      <span className="block text-xs text-muted-foreground">{STATE_LABELS[scheduleState(s, today)]}</span>
+    </>
+  );
+  const stale = (s) =>
+    s.stale && <span className="block text-xs font-medium text-warning">Checked over 6 months ago: check again</span>;
   return (
     <Card>
       <CardHeader>
         <CardTitle>Fee schedules</CardTitle>
         <CardDescription>Newest first. Fees checked over 6 months ago are marked: check them again.</CardDescription>
       </CardHeader>
-      <CardContent className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left">
-              <th className="py-2 pr-3 font-medium">Way of paying</th>
-              <th className="py-2 pr-3 font-medium">Fees</th>
-              <th className="py-2 pr-3 font-medium">Applies</th>
-              <th className="py-2 pr-3 font-medium">Checked</th>
-              <th className="py-2 font-medium" />
-            </tr>
-          </thead>
-          <tbody>
-            {schedules.map((s) => (
-              <ScheduleRow key={s.id} s={s} ways={ways} currency={currency} today={today} onChanged={onChanged} />
-            ))}
-          </tbody>
-        </table>
+      <CardContent>
+        <DataTable
+          label="Fee schedules"
+          bare
+          columns={[
+            {
+              id: "way",
+              header: "Way of paying",
+              className: "min-w-32",
+              sortValue: (s) => wayLabel(s, ways),
+              cell: (s) => (
+                <>
+                  <span className="font-medium">{wayLabel(s, ways)}</span>
+                  <span className="block text-muted-foreground sm:hidden">{describeSchedule(s, currency)}</span>
+                  <span className="mt-1 block sm:hidden">{applies(s)}</span>
+                  <span className="md:hidden">{stale(s)}</span>
+                </>
+              ),
+            },
+            {
+              id: "fees",
+              header: "Fees",
+              hideBelow: "sm",
+              cell: (s) => (
+                <>
+                  {describeSchedule(s, currency)}
+                  {s.note && <span className="block text-xs text-muted-foreground">{s.note}</span>}
+                </>
+              ),
+            },
+            { id: "applies", header: "Applies", hideBelow: "sm", sortValue: (s) => s.effective_from, cell: applies },
+            {
+              id: "checked",
+              header: "Checked",
+              hideBelow: "md",
+              sortValue: (s) => s.checked_on,
+              cell: (s) => (
+                <>
+                  {s.checked_on}: {s.source}
+                  {stale(s)}
+                </>
+              ),
+            },
+          ]}
+          rows={schedules}
+          rowKey={(s) => s.id}
+          actions={(s) =>
+            s.effective_to
+              ? []
+              : [
+                  {
+                    label: "End",
+                    name: `End the ${wayLabel(s, ways)} fees`,
+                    icon: CalendarOff,
+                    active: ending === s.id,
+                    onClick: () => setEnding((id) => (id === s.id ? null : s.id)),
+                  },
+                ]
+          }
+          panel={(s) =>
+            ending === s.id ? (
+              <EndSchedule
+                s={s}
+                today={today}
+                onClose={() => setEnding(null)}
+                onSaved={() => {
+                  setEnding(null);
+                  onChanged();
+                }}
+              />
+            ) : null
+          }
+        />
       </CardContent>
     </Card>
   );
 }
 
-function ScheduleRow({ s, ways, currency, today, onChanged }) {
-  const [ending, setEnding] = useState(false);
+function EndSchedule({ s, today, onClose, onSaved }) {
   const [end, setEnd] = useState(today);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const state = scheduleState(s, today);
 
   async function saveEnd() {
     setBusy(true);
     setError("");
     try {
       await api.patch(`/api/v1/fee-schedules/${s.id}`, { effective_to: end });
-      setEnding(false);
-      onChanged();
+      onSaved();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -240,43 +304,19 @@ function ScheduleRow({ s, ways, currency, today, onChanged }) {
   }
 
   return (
-    <tr className="border-b align-top last:border-0">
-      <td className="py-2 pr-3">{wayLabel(s, ways)}</td>
-      <td className="py-2 pr-3">
-        {describeSchedule(s, currency)}
-        {s.note && <div className="text-xs text-muted-foreground">{s.note}</div>}
-      </td>
-      <td className="py-2 pr-3">
-        {s.effective_from} to {s.effective_to ?? "now"}
-        <div className="text-xs text-muted-foreground">{STATE_LABELS[state]}</div>
-      </td>
-      <td className="py-2 pr-3">
-        {s.checked_on}: {s.source}
-        {s.stale && <div className="text-xs font-medium text-warning">Checked over 6 months ago: check again</div>}
-      </td>
-      <td className="py-2">
-        {!s.effective_to && !ending && (
-          <Button type="button" size="sm" variant="outline" onClick={() => setEnding(true)}>
-            End
-          </Button>
-        )}
-        {ending && (
-          <div className="grid min-w-40 gap-1">
-            <Label htmlFor={`end-${s.id}`}>Last day it applies</Label>
-            <Input id={`end-${s.id}`} type="date" min={s.effective_from} value={end} onChange={(e) => setEnd(e.target.value)} />
-            <div className="flex gap-1">
-              <Button type="button" size="sm" onClick={saveEnd} disabled={busy || !end}>
-                {busy ? "Saving…" : "Save"}
-              </Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setEnding(false)} disabled={busy}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        )}
-        <FormError>{error}</FormError>
-      </td>
-    </tr>
+    <div className="flex flex-wrap items-end gap-2">
+      <div className="grid gap-1">
+        <Label htmlFor={`end-${s.id}`}>Last day it applies</Label>
+        <Input id={`end-${s.id}`} type="date" min={s.effective_from} value={end} onChange={(e) => setEnd(e.target.value)} />
+      </div>
+      <Button type="button" size="sm" onClick={saveEnd} disabled={busy || !end}>
+        {busy ? "Saving…" : "Save"}
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={onClose} disabled={busy}>
+        Cancel
+      </Button>
+      <FormError>{error}</FormError>
+    </div>
   );
 }
 

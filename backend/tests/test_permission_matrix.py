@@ -132,10 +132,16 @@ def test_every_route_answers_as_the_matrix_says_for_every_role(make_business, sc
 
 def _all_but(biz, code):
     """A member whose custom role has every permission except `code`."""
+    from apps.access_control.services import OWNER_ONLY
+
     every = [p["code"] for p in biz.client.get("/api/v1/permissions").json()]
     resp = biz.client.post(
         "/api/v1/roles",
-        {"name": f"All but {code}", "permissions": [c for c in every if c != code]},
+        {
+            "name": f"All but {code}",
+            # Owner-only permissions cannot be put in any other role (ADR-063).
+            "permissions": [c for c in every if c != code and c not in OWNER_ONLY],
+        },
         format="json",
     )
     assert resp.status_code == 201, resp.json()

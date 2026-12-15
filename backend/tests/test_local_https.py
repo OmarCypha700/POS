@@ -164,4 +164,5 @@ def test_the_installation_endpoint_tells_the_sign_in_page_whether_to_offer_sign_
     assert cloud["signup_open"] is True
     with override_settings(DEPLOYMENT_MODE="local", SIGNUP_OPEN=False, SIGNUP_FIRST_BUSINESS=False):
         local = client.get("/api/v1/auth/installation").json()
-    assert local == {"deployment_mode": "local", "signup_open": False}
+    assert (local["deployment_mode"], local["signup_open"]) == ("local", False)
+    assert local["business_types"], "Settings offers them on a local server too"

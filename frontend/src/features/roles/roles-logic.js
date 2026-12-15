@@ -90,9 +90,10 @@ export function copyName(roles, base) {
 }
 
 /** Whether this person may tick the box: removing is always allowed; adding only what they
- * have themselves (the server refuses the rest). */
-export function canTick(code, { roleHas, mine }) {
-  return roleHas || mine.includes(code);
+ * have themselves (the server refuses the rest). `heldWhileOff`: theirs when its module is
+ * on again, so not in `mine` today (doc 27). */
+export function canTick(code, { roleHas, mine, heldWhileOff = false }) {
+  return roleHas || heldWhileOff || mine.includes(code);
 }
 
 /** What changed, for the confirmation line: { added, removed } permission codes. */

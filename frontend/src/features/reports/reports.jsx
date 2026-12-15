@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { BarList, ColumnTrend, StatGrid, StatTile } from "@/components/data-viz";
+import { DataTable } from "@/components/data-table";
 import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -240,56 +241,35 @@ function ReportTable({ data, currency, loading, rowActions }) {
         {data.from && data.from !== data.to ? `, ${data.from} to ${data.to}` : `, ${data.from}`}, {rows.length}{" "}
         {rows.length === 1 ? "row" : "rows"}
       </p>
-      <div className="overflow-x-auto rounded-xl border bg-card shadow-card">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/60 text-left">
-            <tr>
-              {columns.map((c) => (
-                <th key={c.key} scope="col" className={`whitespace-nowrap px-3 py-2 font-medium ${isNumeric(c) ? "text-right" : ""}`}>
-                  {c.label}
-                </th>
-              ))}
-              {actionColumn && (
-                <th scope="col" className="px-3 py-2">
-                  <span className="sr-only">Actions</span>
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {rows.map((row, i) => (
-              // Rows have no id of their own; the server's order is stable.
-              <tr key={i}>
-                {columns.map((c) => (
-                  <td key={c.key} className={`px-3 py-1.5 ${isNumeric(c) ? "whitespace-nowrap text-right tabular-nums" : ""}`}>
-                    {formatCell(c, row[c.key], currency)}
-                  </td>
-                ))}
-                {actionColumn && <td className="px-3 py-1.5">{row._actions?.length ? rowActions(row) : null}</td>}
-              </tr>
-            ))}
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={columns.length + (actionColumn ? 1 : 0)} className="px-3 py-6 text-center text-muted-foreground">
-                  Nothing in this period.
-                </td>
-              </tr>
-            )}
-          </tbody>
-          {totals && rows.length > 0 && (
-            <tfoot className="bg-muted/40 font-semibold [&_td]:border-t [&_td]:border-border">
-              <tr>
-                {columns.map((c, i) => (
-                  <td key={c.key} className={`px-3 py-2 ${isNumeric(c) ? "whitespace-nowrap text-right tabular-nums" : ""}`}>
-                    {i === 0 ? "Total" : c.key in totals ? formatCell(c, totals[c.key], currency) : ""}
-                  </td>
-                ))}
-                {actionColumn && <td />}
-              </tr>
-            </tfoot>
-          )}
-        </table>
-      </div>
+      <DataTable
+        label={data.title}
+        columns={[
+          ...columns.map((c, i) => ({
+            id: c.key,
+            sticky: i === 0,
+            className: i === 0 ? "min-w-32" : "",
+            header: c.label,
+            numeric: isNumeric(c),
+            // Rows with their own buttons keep the server's order.
+            sortValue: rowActions
+              ? undefined
+              : (row) => (row[c.key] === null || row[c.key] === "" || !isNumeric(c) ? row[c.key] : Number(row[c.key])),
+            cell: (row) => formatCell(c, row[c.key], currency),
+          })),
+          ...(actionColumn
+            ? [{ id: "_actions", header: "Actions", srOnly: true, cell: (row) => (row._actions?.length ? rowActions(row) : null) }]
+            : []),
+        ]}
+        // Rows have no id of their own.
+        rows={rows}
+        footer={
+          totals &&
+          Object.fromEntries(
+            columns.map((c, i) => [c.key, i === 0 ? "Total" : c.key in totals ? formatCell(c, totals[c.key], currency) : ""]),
+          )
+        }
+        empty="Nothing in this period."
+      />
       {notes.map((note) => (
         <p key={note} className="text-xs text-muted-foreground">
           {note}

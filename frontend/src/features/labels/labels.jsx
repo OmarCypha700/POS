@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { DataTable } from "@/components/data-table";
 import { FormError } from "@/components/form-field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -505,39 +506,58 @@ function OutOfDate({ status, branchName, add, onChanged }) {
               {rows.length === 1 ? "Add it to print" : `Add all ${rows.length} to print`}
             </Button>
             <div className="max-h-80 overflow-auto">
-              <table className="w-full text-left">
-                <thead>
-                  <tr className="border-b">
-                    <th className="p-1">Done</th>
-                    <th className="p-1">Product</th>
-                    <th className="p-1">Price</th>
-                    <th className="p-1">Printed</th>
-                    <th className="p-1">Changed</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.variant} className="border-b">
-                      <td className="p-1">
-                        <input
-                          type="checkbox"
-                          aria-label={`Mark ${r.name} done`}
-                          checked={marking.includes(r.variant)}
-                          onChange={(e) =>
-                            setMarking((m) => (e.target.checked ? [...m, r.variant] : m.filter((x) => x !== r.variant)))
-                          }
-                        />
-                      </td>
-                      <td className="p-1">{r.name}</td>
-                      <td className="p-1">{priceChangeText(r, formatMoney)}</td>
-                      <td className="p-1 text-muted-foreground">
+              <DataTable
+                label="Labels showing an old price"
+                columns={[
+                  {
+                    id: "done",
+                    header: "Done",
+                    className: "w-px",
+                    cell: (r) => (
+                      <input
+                        type="checkbox"
+                        aria-label={`Mark ${r.name} done`}
+                        checked={marking.includes(r.variant)}
+                        onChange={(e) =>
+                          setMarking((m) => (e.target.checked ? [...m, r.variant] : m.filter((x) => x !== r.variant)))
+                        }
+                      />
+                    ),
+                  },
+                  {
+                    id: "product",
+                    header: "Product",
+                    sortValue: (r) => r.name,
+                    cell: (r) => (
+                      <>
+                        {r.name}
+                        <span className="block text-xs text-muted-foreground sm:hidden">{priceChangeText(r, formatMoney)}</span>
+                      </>
+                    ),
+                  },
+                  { id: "price", header: "Price", hideBelow: "sm", cell: (r) => priceChangeText(r, formatMoney) },
+                  {
+                    id: "printed",
+                    header: "Printed",
+                    hideBelow: "md",
+                    sortValue: (r) => r.printed_at,
+                    cell: (r) => (
+                      <span className="text-muted-foreground">
                         {new Date(r.printed_at).toLocaleDateString()} (job {r.print_job})
-                      </td>
-                      <td className="p-1 text-muted-foreground">{new Date(r.changed_at).toLocaleString()}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </span>
+                    ),
+                  },
+                  {
+                    id: "changed",
+                    header: "Changed",
+                    hideBelow: "lg",
+                    sortValue: (r) => r.changed_at,
+                    cell: (r) => <span className="text-muted-foreground">{new Date(r.changed_at).toLocaleString()}</span>,
+                  },
+                ]}
+                rows={rows}
+                rowKey={(r) => r.variant}
+              />
             </div>
             {marking.length > 0 && (
               <div className="flex flex-wrap items-end gap-2">

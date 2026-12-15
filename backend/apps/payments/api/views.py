@@ -38,6 +38,7 @@ class ProviderAccountSerializer(serializers.ModelSerializer):
             "mode",
             "display_name",
             "credentials_hint",
+            "key_source",
             "status",
             "webhook_path",
             "last_checked_at",
@@ -57,13 +58,32 @@ class ProviderAccountSerializer(serializers.ModelSerializer):
 
 class ProviderAccountCreateSerializer(serializers.Serializer):
     provider = serializers.CharField(max_length=30)
-    mode = serializers.ChoiceField(choices=ProviderAccount.Mode.choices)
+    mode = serializers.ChoiceField(choices=ProviderAccount.Mode.choices, required=False)
     display_name = serializers.CharField(max_length=80, required=False, allow_blank=True)
     credentials = serializers.DictField(
         child=serializers.CharField(max_length=500, trim_whitespace=True),
         write_only=True,
+        required=False,
         help_text="The provider's keys. Saved encrypted and never shown again.",
     )
+    use_server_key = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text="Use the key set in this server's environment instead of typing one. Only on "
+        "a dedicated or local server.",
+    )
+    password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        help_text="The owner's own password, asked again before any key is accepted.",
+    )
+
+    def validate(self, attrs):
+        if not attrs.get("use_server_key") and not (attrs.get("mode") and attrs.get("credentials")):
+            raise serializers.ValidationError(
+                "Send the mode and the keys, or use the server's key."
+            )
+        return attrs
 
 
 class ProviderAccountUpdateSerializer(serializers.Serializer):
@@ -73,7 +93,13 @@ class ProviderAccountUpdateSerializer(serializers.Serializer):
         child=serializers.CharField(max_length=500, trim_whitespace=True),
         required=False,
         write_only=True,
-        help_text="New keys, replacing the old ones.",
+        help_text="New keys, replacing the old ones. Needs `password`.",
+    )
+    password = serializers.CharField(
+        required=False,
+        write_only=True,
+        trim_whitespace=False,
+        help_text="The owner's own password; required when `credentials` is sent.",
     )
 
 
@@ -89,14 +115,29 @@ class ProviderChoiceSerializer(serializers.Serializer):
     name = serializers.CharField()
     modes = serializers.ListField(child=serializers.CharField())
     needs_email = serializers.BooleanField()
+    server_key_mode = serializers.CharField(
+        allow_null=True,
+        help_text="test or live when this dedicated or local server has its own key for the "
+        "provider; null otherwise (always null on a shared server).",
+    )
     key_fields = KeyFieldSerializer(many=True)
 
 
+def _server_key_mode(adapter, live_allowed):
+    found = adapter.server_credentials() if services.server_key_allowed() else None
+    if found is None or (found[1] == "live" and not live_allowed):
+        return None
+    return found[1]
+
+
+@method_decorator(transaction.non_atomic_requests, name="dispatch")
 class ProviderAccountViewSet(
     mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet
 ):
-    """The business's own payment-provider accounts (step 6.1, D6-5: the owner only). Keys
-    are written, never read back: the API shows only a hint such as "…a1b2"."""
+    """The business's own payment-provider accounts (step 6.1, D6-5: the owner only, and no
+    other role can be given this permission). Keys are written, never read back: the API shows
+    only a hint such as "…a1b2". Entering or replacing keys asks for the owner's password
+    again and is rate limited."""
 
     serializer_class = ProviderAccountSerializer
     isolation_model = ProviderAccount
@@ -115,6 +156,13 @@ class ProviderAccountViewSet(
         if getattr(self, "swagger_fake_view", False):
             return ProviderAccount.all_tenants.none()
         return ProviderAccount.objects.order_by("created_at")
+
+    def get_throttles(self):
+        # Guessing the password through this door gets nowhere: ten tries an hour.
+        if self.action in ("create", "partial_update"):
+            self.throttle_scope = "payment_account"
+            return [ScopedRateThrottle()]
+        return super().get_throttles()
 
     @extend_schema(request=ProviderAccountCreateSerializer, responses=ProviderAccountSerializer)
     def create(self, request):
@@ -150,6 +198,7 @@ class ProviderAccountViewSet(
                 "name": adapter.name,
                 "modes": [m for m in adapter.modes if live or m != "live"],
                 "needs_email": adapter.needs_email,
+                "server_key_mode": _server_key_mode(adapter, live),
                 "key_fields": list(adapter.key_fields),
             }
             for adapter in providers.registry().values()

@@ -3,6 +3,7 @@ import uuid
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from apps.organisations import modules
 from apps.organisations import services as organisations
 from apps.organisations.models import Tenant
 from apps.platform_core.context import tenant_context
@@ -30,6 +31,7 @@ class Command(BaseCommand):
             raise CommandError("There is no such business here.")
         with tenant_context(tenant_id), transaction.atomic():
             was = subscriptions.entitlements()
+            had = _features_on()
             try:
                 before, after = organisations.change_plan(
                     tenant_id, plan, asked_by=asked_by, staff=staff
@@ -38,6 +40,7 @@ class Command(BaseCommand):
                 raise CommandError(exc.detail) from exc
             now = subscriptions.entitlements()
             used = reporting.usage_counts()
+            has = _features_on()
             organisation = organisations.primary_organisation()
             own = subscriptions.current_subscription().overrides
             chose_shifts = organisation is not None and organisation.use_shifts is not None
@@ -58,6 +61,10 @@ class Command(BaseCommand):
         if not chose_shifts and bool(was.get(key)) != bool(now.get(key)):
             state = "start" if now.get(key) else "stop"
             self.stdout.write(f"  Tills will {state} using shifts: the owner has not chosen.")
+        for name in sorted(had - has):
+            self.stdout.write(f"  {name} will be hidden. Its records are kept.")
+        for name in sorted(has - had):
+            self.stdout.write(f"  {name} will appear.")
         if own:
             self.stdout.write(f"  Special values for this business still apply: {own}")
         if dry_run:
@@ -66,6 +73,13 @@ class Command(BaseCommand):
             self.stdout.write(
                 "Changed. Open tills pick it up within five minutes, or at once with Sync now."
             )
+
+
+def _features_on():
+    """The names of the modules in force (doc 27). Shifts have their own line."""
+    return {
+        state.module.name for key, state in modules.states().items() if state.on and key != "shifts"
+    }
 
 
 def _limit(value):

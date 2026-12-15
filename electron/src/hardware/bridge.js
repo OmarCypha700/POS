@@ -82,6 +82,8 @@ function createHardware({ dir, send, listPrinters, printPage, log = console.warn
       const { doc, problem } = escpos.checkDocument(input);
       if (problem) return fail(problem);
       if (doc.drawer && !settings.drawer.enabled) doc.drawer = false;
+      // A printer that cannot take images prints the receipt without the logo (step 29.6b).
+      if (settings.receipt.print_logo === false) doc.lines = doc.lines.filter((line) => !line.image);
       const result = await sendBytes(escpos.buildReceipt(doc, { drawerPin: settings.drawer.pin }));
       return { ...result, drawer_opened: result.ok && doc.drawer };
     },

@@ -115,6 +115,10 @@ const IPC = {
   // Step 8.8: whether an update is ready, and restarting into it (after the person's yes).
   "acpos:update:status": "app",
   "acpos:update:restart": "app",
+  // Step 29.6: the customer screen window on a second monitor (doc 29 §4.4).
+  "acpos:display:status": "app",
+  "acpos:display:open": "app",
+  "acpos:display:close": "app",
   "acpos:setup:current": "setup",
   "acpos:setup:connect": "setup",
   "acpos:setup:cancel": "setup",

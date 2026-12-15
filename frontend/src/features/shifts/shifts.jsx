@@ -3,6 +3,7 @@
 import Big from "big.js";
 import { useEffect, useState } from "react";
 
+import { DataTable } from "@/components/data-table";
 import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/domain/money";
@@ -14,6 +15,7 @@ import { api } from "@/services/api/client";
 import { differenceText, FigureRows, KIND_LABELS } from "./shift-bar";
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
+const pill = "inline-block whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs font-medium";
 
 function Difference({ value, currency }) {
   if (value == null) return <span className="text-muted-foreground">not worked out yet</span>;
@@ -69,29 +71,62 @@ function DeviceShifts() {
 
   if (!rows) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (!rows.length) return <p className="text-sm text-muted-foreground">No shifts on this till yet. Open one from Checkout.</p>;
+  const expected = (s) => s.server_expected_cash ?? s.expected_cash;
+  const difference = (s) => s.server_difference ?? s.difference;
+  const sent = (s) => {
+    const state = s.status === "open" ? s.sync_status : s.close_sync_status;
+    return state === "synced" ? "Sent" : state === "needs_attention" ? "Needs attention" : "Not sent yet";
+  };
+  const closed = (s, value) => (s.status === "closed" ? formatMoney(value, currency) : "");
   return (
-    <ul className="grid gap-2 text-sm" aria-label="Shifts on this till">
-      {rows.map((s) => {
-        const sent = s.status === "open" ? s.sync_status : s.close_sync_status;
-        return (
-          <li key={s.id} className="grid gap-1 rounded-xl border bg-card shadow-card p-3">
-            <div className="flex flex-wrap justify-between gap-2">
-              <span className="font-medium">{s.status === "open" ? "Open" : "Closed"}, opened {when(s.opened_at)}</span>
-              <span className="text-xs text-muted-foreground">
-                {sent === "synced" ? "Sent" : sent === "needs_attention" ? "Needs attention" : "Not sent yet"}
+    <DataTable
+      label="Shifts on this till"
+      pageSize={25}
+      columns={[
+        {
+          id: "opened",
+          header: "Opened",
+          className: "min-w-32",
+          sortValue: (s) => s.opened_at,
+          cell: (s) => (
+            <>
+              <span className="font-medium">{when(s.opened_at)}</span>
+              <span className="block text-xs text-muted-foreground sm:hidden">
+                {s.status === "open" ? "Open" : "Closed"}, {sent(s)}
               </span>
-            </div>
-            <span>Float {formatMoney(s.opening_float, currency)}</span>
-            {s.status === "closed" && (
-              <span>
-                Closed {when(s.closed_at)}, expected {formatMoney(s.server_expected_cash ?? s.expected_cash, currency)}, counted{" "}
-                {formatMoney(s.counted_cash, currency)}: <Difference value={s.server_difference ?? s.difference} currency={currency} />
+              <span className="block text-xs text-muted-foreground md:hidden">
+                Float {formatMoney(s.opening_float, currency)}
+                {s.status === "closed" && `, counted ${formatMoney(s.counted_cash, currency)}`}
               </span>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+            </>
+          ),
+        },
+        {
+          id: "status",
+          header: "Status",
+          hideBelow: "sm",
+          cell: (s) => <span className={pill}>{s.status === "open" ? "Open" : "Closed"}</span>,
+        },
+        { id: "float", header: "Float", numeric: true, hideBelow: "md", cell: (s) => formatMoney(s.opening_float, currency) },
+        { id: "closed", header: "Closed", hideBelow: "lg", cell: (s) => (s.status === "closed" ? when(s.closed_at) : "") },
+        { id: "expected", header: "Expected", numeric: true, hideBelow: "lg", cell: (s) => closed(s, expected(s)) },
+        { id: "counted", header: "Counted", numeric: true, hideBelow: "md", cell: (s) => closed(s, s.counted_cash) },
+        {
+          id: "difference",
+          header: "Difference",
+          numeric: true,
+          cell: (s) => (s.status === "closed" ? <Difference value={difference(s)} currency={currency} /> : ""),
+        },
+        {
+          id: "sent",
+          header: "Server",
+          hideBelow: "sm",
+          cell: (s) => <span className="text-xs text-muted-foreground">{sent(s)}</span>,
+        },
+      ]}
+      rows={rows}
+      rowKey={(s) => s.id}
+    />
   );
 }
 
@@ -99,7 +134,7 @@ function ServerShifts() {
   const { online } = useSync();
   const [state, setState] = useState({ loading: true });
   const [statusFilter, setStatusFilter] = useState("");
-  const [openId, setOpenId] = useState(null);
+  const tillName = (s) => s.register_name || s.register_code;
 
   useEffect(() => {
     if (!online) return undefined;
@@ -127,27 +162,73 @@ function ServerShifts() {
       </div>
       {state.loading && <p className="text-sm text-muted-foreground">Loading…</p>}
       <FormError>{state.error}</FormError>
-      {state.items?.length === 0 && <p className="text-sm text-muted-foreground">No shifts yet.</p>}
-      <ul className="grid gap-2 text-sm" aria-label="Shifts">
-        {state.items?.map((s) => (
-          <li key={s.id} className="grid gap-1 rounded-xl border bg-card shadow-card p-3">
-            <button type="button" className="grid gap-1 text-left" aria-expanded={openId === s.id}
-              onClick={() => setOpenId(openId === s.id ? null : s.id)}>
-              <span className="flex flex-wrap justify-between gap-2">
-                <span className="font-medium">
-                  {s.register_name || s.register_code}, {s.branch_name}
-                </span>
-                <span>{s.status === "open" ? "Open" : <Difference value={s.difference} currency={s.currency} />}</span>
-              </span>
-              <span className="text-muted-foreground">
-                Opened {when(s.opened_at)} by {s.opened_by_name ?? "—"}
-                {s.closed_at && `, closed ${when(s.closed_at)} by ${s.closed_by_name ?? "—"}`}
-              </span>
-            </button>
-            {openId === s.id && <ShiftDetail id={s.id} />}
-          </li>
-        ))}
-      </ul>
+      {state.items && (
+        <DataTable
+          label="Shifts"
+          pageSize={25}
+          pageKey={statusFilter}
+          empty="No shifts yet."
+          columns={[
+            {
+              id: "till",
+              header: "Till",
+              className: "min-w-32",
+              sortValue: tillName,
+              cell: (s) => (
+                <>
+                  <span className="font-medium">{tillName(s)}</span>
+                  <span className="block text-muted-foreground">{s.branch_name}</span>
+                  <span className="block text-xs text-muted-foreground md:hidden">{when(s.opened_at)}</span>
+                </>
+              ),
+            },
+            {
+              id: "opened",
+              header: "Opened",
+              hideBelow: "md",
+              sortValue: (s) => s.opened_at,
+              cell: (s) => (
+                <>
+                  {when(s.opened_at)}
+                  <span className="block text-xs text-muted-foreground">by {s.opened_by_name ?? "—"}</span>
+                </>
+              ),
+            },
+            {
+              id: "closed",
+              header: "Closed",
+              hideBelow: "lg",
+              sortValue: (s) => s.closed_at,
+              cell: (s) =>
+                s.closed_at && (
+                  <>
+                    {when(s.closed_at)}
+                    <span className="block text-xs text-muted-foreground">by {s.closed_by_name ?? "—"}</span>
+                  </>
+                ),
+            },
+            {
+              id: "difference",
+              header: "Difference",
+              numeric: true,
+              cell: (s) =>
+                s.status === "open" ? (
+                  <span className={pill}>Open</span>
+                ) : (
+                  <Difference value={s.difference} currency={s.currency} />
+                ),
+            },
+          ]}
+          rows={state.items}
+          rowKey={(s) => s.id}
+          detailsLabel={(s) => `Breakdown of ${tillName(s)}, opened ${when(s.opened_at)}`}
+          details={(s) => (
+            <div className="max-w-lg text-sm">
+              <ShiftDetail id={s.id} />
+            </div>
+          )}
+        />
+      )}
     </div>
   );
 }
@@ -169,7 +250,7 @@ function ShiftDetail({ id }) {
   const { shift } = state;
   const currency = shift.currency;
   return (
-    <div className="grid gap-3 border-t pt-2">
+    <div className="grid gap-3">
       <FigureRows figures={shift.figures} currency={currency} />
       {shift.status === "closed" && (
         <p>

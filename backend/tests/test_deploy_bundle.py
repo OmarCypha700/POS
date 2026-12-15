@@ -105,6 +105,8 @@ def test_production_settings_pass_the_deploy_checks_with_no_warnings():
     [
         ({"SECRET_KEY": "short"}, "SECRET_KEY is too short"),
         ({"SECRET_KEY": "a" * 60}, "SECRET_KEY is too short or too simple"),
+        ({"PAYMENTS_KEY": "short"}, "PAYMENTS_KEY must be at least 32"),
+        ({"PAYMENTS_KEY": ""}, "PAYMENTS_KEY must be set"),
         ({"DATABASE_URL": "sqlite:///x.sqlite3"}, "needs PostgreSQL"),
         ({"DEPLOYMENT_MODE": "local"}, "DEPLOYMENT_MODE must be"),
         ({"ALLOWED_HOSTS": ""}, "ALLOWED_HOSTS must be set"),

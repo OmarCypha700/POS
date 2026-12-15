@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { TriangleAlert } from "lucide-react";
+import { Copy, Eye, Pencil, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { DataTable } from "@/components/data-table";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -105,19 +106,18 @@ export function Roles() {
   const builtIn = data.roles.filter((r) => r.is_template);
   const custom = data.roles.filter((r) => !r.is_template);
   const where = (a) => scopeText(a, data.branches, data.registers);
-  const cardProps = (role) => ({
-    role,
+  const tableProps = {
     data,
     can,
     where,
-    editing: editing === role.id,
-    onEdit: (open) => setEditing(open ? role.id : null),
+    editing,
+    onEdit: setEditing,
     onDone: reload,
     onCopied: (id) => {
       setEditing(id);
       reload();
     },
-  });
+  };
   return (
     <section className="grid gap-4">
       <div>
@@ -134,78 +134,111 @@ export function Roles() {
             None yet. {can.create ? "Copy a built-in role below to start one." : ""}
           </p>
         ) : (
-          <ul className="grid gap-3" aria-label="Your roles">
-            {custom.map((role) => (
-              <RoleCard key={role.id} {...cardProps(role)} />
-            ))}
-          </ul>
+          <RoleTable label="Your roles" roles={custom} {...tableProps} />
         )}
       </div>
       <div className="grid gap-2">
         <h2 className="text-lg font-semibold">Built-in roles</h2>
-        <ul className="grid gap-3" aria-label="Built-in roles">
-          {builtIn.map((role) => (
-            <RoleCard key={role.id} {...cardProps(role)} />
-          ))}
-        </ul>
+        <RoleTable label="Built-in roles" roles={builtIn} {...tableProps} />
       </div>
     </section>
   );
 }
 
-function RoleCard({ role, data, can, where, editing, onEdit, onDone, onCopied }) {
-  const [showing, setShowing] = useState(false);
-  const [copying, setCopying] = useState(false);
-  const people = can.people ? holders(role, data.members, where) : [];
+const flipped = (set, id) => {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+};
+
+function RoleTable({ label, roles, data, can, where, editing, onEdit, onDone, onCopied }) {
+  const [showing, setShowing] = useState(() => new Set());
+  const [copying, setCopying] = useState(() => new Set());
   return (
-    <li className="rounded-xl border bg-card shadow-card p-3" aria-label={role.name}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="grid gap-0.5">
-          <span className="font-medium">{role.name}</span>
-          {role.description && <span className="text-sm text-muted-foreground">{role.description}</span>}
-          <span className="text-sm">
-            {peopleText(role.people)}, {limitText(role)}
-          </span>
-          <div className="flex flex-wrap gap-1">
-            {role.is_template && <span className={`${badge} bg-muted`}>Built-in</span>}
-            {role.new_permissions.length > 0 && (
-              <span className={`${badge} bg-highlight/20 text-highlight-foreground dark:text-highlight`}>
-                {role.new_permissions.length} new since you made this role
+    <DataTable
+      label={label}
+      columns={[
+        {
+          id: "role",
+          header: "Role",
+          className: "w-full min-w-32 [overflow-wrap:anywhere]",
+          sortValue: (role) => role.name,
+          cell: (role) => (
+            <>
+              <span className="font-medium">{role.name}</span>
+              {role.description && <span className="block text-muted-foreground">{role.description}</span>}
+              <span className="block text-xs text-muted-foreground md:hidden">
+                {peopleText(role.people)}, {limitText(role)}
               </span>
+              {role.new_permissions.length > 0 && (
+                <span className={`${badge} mt-1 block bg-highlight/20 text-highlight-foreground dark:text-highlight`}>
+                  {role.new_permissions.length} new since you made this role
+                </span>
+              )}
+            </>
+          ),
+        },
+        {
+          id: "people",
+          header: "Who has it",
+          hideBelow: "md",
+          sortValue: (role) => role.people,
+          cell: (role) => peopleText(role.people),
+        },
+        { id: "limit", header: "Discounts", hideBelow: "md", cell: (role) => limitText(role) },
+      ]}
+      rows={roles}
+      rowKey={(role) => role.id}
+      actions={(role) =>
+        [
+          {
+            label: "What it allows", name: `What ${role.name} allows`, icon: Eye, primary: true,
+            active: showing.has(role.id), onClick: () => setShowing((s) => flipped(s, role.id)),
+          },
+          can.create && !role.grants_all && {
+            label: "Copy", name: `Copy ${role.name}`, icon: Copy,
+            active: copying.has(role.id), onClick: () => setCopying((s) => flipped(s, role.id)),
+          },
+          can.edit && !role.is_template && {
+            label: "Change", name: `Change ${role.name}`, icon: Pencil,
+            active: editing === role.id, onClick: () => onEdit(editing === role.id ? null : role.id),
+          },
+        ].filter(Boolean)
+      }
+      panel={(role) => {
+        const copy = copying.has(role.id);
+        const show = showing.has(role.id);
+        const edit = editing === role.id;
+        if (!copy && !show && !edit) return null;
+        return (
+          <div role="group" aria-label={role.name} className="grid gap-3 text-sm">
+            {copy && (
+              <CopyRole
+                role={role}
+                roles={data.roles}
+                onCopied={(id) => {
+                  setCopying((s) => flipped(s, role.id));
+                  onCopied(id);
+                }}
+              />
+            )}
+            {show && <Allows role={role} catalogue={data.catalogue} people={can.people ? holders(role, data.members, where) : null} />}
+            {edit && (
+              <div className="grid gap-4">
+                <EditRole role={role} data={data} can={can} onDone={onDone} />
+                <DeleteRole role={role} members={data.members} canCheck={can.people} onDone={onDone} />
+              </div>
             )}
           </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => setShowing((s) => !s)} aria-expanded={showing}>
-            {showing ? "Hide" : "What it allows"}
-          </Button>
-          {can.create && !role.grants_all && (
-            <Button variant="outline" size="sm" onClick={() => setCopying((c) => !c)} aria-expanded={copying}>
-              Copy
-            </Button>
-          )}
-          {can.edit && !role.is_template && (
-            <Button variant="outline" size="sm" onClick={() => onEdit(!editing)} aria-expanded={editing}>
-              {editing ? "Close" : "Change"}
-            </Button>
-          )}
-        </div>
-      </div>
-      {copying && <CopyRole role={role} roles={data.roles} onCopied={(id) => (setCopying(false), onCopied(id))} />}
-      {showing && <Allows role={role} catalogue={data.catalogue} people={can.people ? people : null} />}
-      {editing && (
-        <div className="mt-3 grid gap-4 border-t pt-3">
-          <EditRole role={role} data={data} can={can} onDone={onDone} />
-          <DeleteRole role={role} members={data.members} canCheck={can.people} onDone={onDone} />
-        </div>
-      )}
-    </li>
+        );
+      }}
+    />
   );
 }
 
 function Allows({ role, catalogue, people }) {
   return (
-    <div className="mt-3 grid gap-3 border-t pt-3 text-sm">
+    <div className="grid gap-3 text-sm">
       {role.grants_all ? (
         <p>Everything, including anything added to the system later. Only an owner can give this role.</p>
       ) : role.permissions.length === 0 ? (
@@ -216,7 +249,12 @@ function Allows({ role, catalogue, people }) {
             <h3 className="font-medium">{group.label}</h3>
             <ul className="ml-4 list-disc">
               {group.permissions.map((p) => (
-                <li key={p.code}>{p.description}</li>
+                <li key={p.code}>
+                  {p.description}
+                  {p.switched_off && (
+                    <span className="text-muted-foreground"> (off for this business)</span>
+                  )}
+                </li>
               ))}
             </ul>
           </div>
@@ -252,7 +290,7 @@ function CopyRole({ role, roles, onCopied }) {
     await action.run(() => rolesApi.copy(role.id, name.trim()));
   }
   return (
-    <form onSubmit={submit} className="mt-3 grid max-w-md gap-3 border-t pt-3">
+    <form onSubmit={submit} className="grid max-w-md gap-3">
       <FormField
         id={`copy-${role.id}`}
         label="Name of the new role"
@@ -329,7 +367,11 @@ function EditRole({ role, data, can, onDone }) {
         <fieldset key={group.module} className="grid gap-1.5">
           <legend className="mb-1 text-sm font-medium">{group.label}</legend>
           {group.permissions.map((p) => {
-            const enabled = canTick(p.code, { roleHas: role.permissions.includes(p.code), mine: can.mine });
+            const enabled = canTick(p.code, {
+              roleHas: role.permissions.includes(p.code),
+              mine: can.mine,
+              heldWhileOff: p.held_while_off,
+            });
             return (
               <label key={p.code} className={`flex items-start gap-2 text-sm ${enabled ? "" : "opacity-60"}`}>
                 <input
@@ -350,6 +392,11 @@ function EditRole({ role, data, can, onDone }) {
                   </span>
                   {POWERFUL[p.code] && ticked.has(p.code) && (
                     <span className="flex items-center gap-1 text-xs text-warning"><TriangleAlert aria-hidden className="size-3.5 shrink-0" />{POWERFUL[p.code]}</span>
+                  )}
+                  {p.switched_off && (
+                    <span className="text-xs text-muted-foreground">
+                      {p.switched_off} is off for this business. This applies when it is turned on.
+                    </span>
                   )}
                   {!enabled && <span className="text-xs text-muted-foreground">You cannot do this yourself.</span>}
                 </span>

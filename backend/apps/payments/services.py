@@ -16,6 +16,8 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.accounts import services as accounts
+from apps.accounts import two_step
 from apps.audit import services as audit
 from apps.organisations import selectors as org_selectors
 from apps.organisations import services as org_services
@@ -72,13 +74,69 @@ def _provider(code):
 def _account_snapshot(account):
     # Never the credentials: only the hint (exit criterion 8).
     return audit.snapshot(
-        account, ["provider", "mode", "display_name", "credentials_hint", "status"]
+        account, ["provider", "mode", "display_name", "credentials_hint", "status", "key_source"]
     )
 
 
+def _confirm(actor, password):
+    """The owner's password again, before any key goes in. Counted like a wrong sign-in."""
+    accounts.confirm_password(actor.user, password)
+
+
+def _live_needs_two_step(actor, mode):
+    """A live (real-money) key is only taken from an owner who has two-step sign-in on, so a
+    stolen password alone cannot point a business's payments somewhere else."""
+    if (
+        mode == ProviderAccount.Mode.LIVE
+        and two_step.ENABLED
+        and not two_step.is_enabled(actor.user)
+    ):
+        raise DomainError(
+            "Turn on two-step sign-in for your account before connecting a live payment account.",
+            code="two_step_needed_for_live",
+        )
+
+
+def server_key_allowed():
+    """A server's own key is for one business only: never on a shared server."""
+    return settings.DEPLOYMENT_MODE != "shared"
+
+
+def create_account(*, actor, password, **fields):
+    """Connect the business's account. The password is checked first and outside the
+    transaction, so a wrong one is counted even though the request then fails."""
+    _confirm(actor, password)
+    return _create_account(actor=actor, **fields)
+
+
 @transaction.atomic
-def create_account(*, actor, provider, mode, credentials, display_name=""):
+def _create_account(
+    *, actor, provider, mode=None, credentials=None, display_name="", use_server_key=False
+):
     adapter = _provider(provider)
+    if use_server_key:
+        if not server_key_allowed():
+            raise DomainError(
+                "This server is shared by several businesses, so it has no key of its own to "
+                "use. Enter your own account's keys.",
+                code="server_key_not_allowed",
+            )
+        found = adapter.server_credentials()
+        if found is None:
+            raise DomainError(
+                f"This server has no {adapter.name} key set. Whoever runs the server adds it "
+                "to the server's settings.",
+                code="provider_not_configured",
+            )
+        clean, mode = found
+        hint, source = "set on the server", ProviderAccount.KeySource.SERVER
+    else:
+        if mode not in ProviderAccount.Mode.values:
+            raise DomainError(
+                "Choose test or live.", code="validation_error", extra={"field": "mode"}
+            )
+        source = ProviderAccount.KeySource.ENTERED
+        clean = hint = None
     if mode not in adapter.modes:
         raise DomainError(
             f"{adapter.name} has no {mode} mode.", code="unknown_mode", extra={"field": "mode"}
@@ -89,18 +147,21 @@ def create_account(*, actor, provider, mode, credentials, display_name=""):
             code="live_payments_off",
             extra={"field": "mode"},
         )
+    _live_needs_two_step(actor, mode)
     if ProviderAccount.objects.filter(provider=provider, mode=mode).exists():
         raise ConflictError(
             "This business already has that account. Replace its keys instead.",
             code="provider_account_exists",
         )
-    clean, hint = adapter.clean_credentials(credentials, mode)
+    if source == ProviderAccount.KeySource.ENTERED:
+        clean, hint = adapter.clean_credentials(credentials, mode)
     account = ProviderAccount.objects.create(
         provider=provider,
         mode=mode,
         display_name=(display_name or "").strip() or adapter.name,
-        credentials=crypto.encrypt(clean),
+        credentials=crypto.encrypt(clean) if source == ProviderAccount.KeySource.ENTERED else "",
         credentials_hint=hint,
+        key_source=source,
         created_by=actor,
     )
     audit.record(
@@ -113,8 +174,24 @@ def create_account(*, actor, provider, mode, credentials, display_name=""):
     return account
 
 
+def update_account(account, *, actor, credentials=None, password=None, **fields):
+    """Change the account. New keys need the password, checked first and outside the
+    transaction, so a wrong one is counted even though the request then fails."""
+    if credentials is not None:
+        _confirm(actor, password)
+    return _update_account(account, actor=actor, credentials=credentials, **fields)
+
+
 @transaction.atomic
-def update_account(account, *, actor, display_name=None, status=None, credentials=None):
+def _update_account(account, *, actor, display_name=None, status=None, credentials=None):
+    replaced = credentials is not None
+    if replaced:
+        if account.key_source == ProviderAccount.KeySource.SERVER:
+            raise DomainError(
+                "This account uses the server's own key. Change it in the server's settings.",
+                code="server_key_in_use",
+            )
+        _live_needs_two_step(actor, account.mode)
     before = _account_snapshot(account)
     if display_name is not None:
         account.display_name = display_name.strip() or account.display_name
@@ -122,7 +199,6 @@ def update_account(account, *, actor, display_name=None, status=None, credential
         if status not in ProviderAccount.Status.values:
             raise DomainError("Choose active or disabled.", code="validation_error")
         account.status = status
-    replaced = credentials is not None
     if replaced:
         clean, hint = _provider(account.provider).clean_credentials(credentials, account.mode)
         account.credentials = crypto.encrypt(clean)
@@ -150,6 +226,26 @@ def _frozen(tenant_id):
 
 
 def _credentials(account):
+    """The provider's keys for this account: the owner's own, decrypted, or (on a dedicated or
+    local server) the server's. Never a server key on a shared server, and never a live key
+    for an account recorded as test, or the reverse."""
+    if account.key_source == ProviderAccount.KeySource.SERVER:
+        adapter = providers.get(account.provider)
+        found = adapter.server_credentials() if adapter and server_key_allowed() else None
+        if found is None:
+            raise DomainError(
+                "This server has no key set for this provider. Whoever runs the server must "
+                "add it to the server's settings.",
+                code="provider_not_configured",
+            )
+        creds, mode = found
+        if mode != account.mode:
+            raise DomainError(
+                f"This account was connected in {account.mode} mode, but the server's key is "
+                f"now a {mode} key. Connect the account again.",
+                code="provider_mode_changed",
+            )
+        return creds
     creds = crypto.decrypt(account.credentials)
     if creds is None:
         raise DomainError(
@@ -519,8 +615,9 @@ def receive_webhook(account, *, body, headers):
     adapter = _provider(account.provider)
     now = timezone.now()
     text = body.decode("utf-8", errors="replace")
-    creds = crypto.decrypt(account.credentials)
-    if creds is None:
+    try:
+        creds = _credentials(account)
+    except DomainError:
         signature = providers.SignatureResult(False, "The account's keys cannot be read.")
     else:
         signature = adapter.verify_signature(body, headers, creds)
@@ -696,7 +793,10 @@ def fetch_settlements(*, actor, since, until):
     now = timezone.now()
     for account in ProviderAccount.objects.order_by("created_at"):
         adapter = providers.get(account.provider)
-        creds = crypto.decrypt(account.credentials)
+        try:
+            creds = _credentials(account)
+        except DomainError:
+            creds = None
         if adapter is None or creds is None:
             counts["errors"].append(f"{account.display_name}: its keys cannot be read.")
             continue
@@ -830,6 +930,48 @@ def till_gateway(membership, device):
         "needs_email": adapter.needs_email,
         "link_methods": list(adapter.link_methods),
         "till_timeout_seconds": int(TILL_TIMEOUT.total_seconds()),
+    }
+
+
+NOTICE_DAYS = 7
+
+
+def account_notice(membership, device):
+    """The /me section for owners: the latest change to the payment account in the last week
+    (connected, keys replaced, turned on or off), with who made it. Read from the audit log,
+    which cannot be edited, so a change made with a stolen session is still shown to the
+    real owner. None when there was none, or for anyone who cannot manage the account."""
+    from apps.audit.models import AuditEvent
+
+    if not check(membership, "payments.account.manage"):
+        return None
+    since = timezone.now() - timedelta(days=NOTICE_DAYS)
+    event = (
+        AuditEvent.objects.filter(
+            action__in=("payments.account_connected", "payments.account_changed"),
+            occurred_at__gte=since,
+        )
+        .order_by("-occurred_at")
+        .first()
+    )
+    if event is None:
+        return None
+    after = event.after or {}
+    if event.action == "payments.account_connected":
+        what = "connected"
+    elif after.get("keys_replaced"):
+        what = "keys_replaced"
+    else:
+        what = "changed"
+    from apps.accounts.models import Membership
+
+    who = Membership.objects.filter(pk=event.actor_membership_id).select_related("user").first()
+    return {
+        "what": what,
+        "at": event.occurred_at.isoformat(),
+        "by": who.user.display_name if who else "",
+        "by_me": bool(who and who.pk == membership.pk),
+        "mode": after.get("mode", ""),
     }
 
 

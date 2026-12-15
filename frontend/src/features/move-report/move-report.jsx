@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { DataTable } from "@/components/data-table";
 import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -156,31 +157,22 @@ function Section({ title, children }) {
 
 function Totals({ lines }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="text-left text-muted-foreground">
-          <tr>
-            <th className="py-1 pr-3 font-medium">
-              <span className="sr-only">Total</span>
-            </th>
-            <th className="py-1 pr-3 text-right font-medium">Old server</th>
-            <th className="py-1 pr-3 text-right font-medium">New server</th>
-            <th className="py-1 font-medium">Match</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lines.map((line) => (
-            <tr key={line.label} className="border-t break-inside-avoid">
-              <th scope="row" className="py-1 pr-3 text-left font-normal">{line.label}</th>
-              <td className="py-1 pr-3 text-right tabular-nums">{line.source}</td>
-              <td className="py-1 pr-3 text-right tabular-nums">{line.destination}</td>
-              <td className={line.match ? "py-1" : "py-1 font-medium text-destructive"}>
-                {line.match ? "Yes" : "No"}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      bare
+      label="Totals compared"
+      columns={[
+        { id: "total", header: "Total", srOnly: true, rowHeader: true, cell: (line) => line.label },
+        { id: "source", header: "Old server", numeric: true, cell: (line) => line.source },
+        { id: "destination", header: "New server", numeric: true, cell: (line) => line.destination },
+        {
+          id: "match",
+          header: "Match",
+          cell: (line) => <span className={line.match ? "" : "font-medium text-destructive"}>{line.match ? "Yes" : "No"}</span>,
+        },
+      ]}
+      rows={lines}
+      rowKey={(line) => line.label}
+      rowClassName={() => "break-inside-avoid"}
+    />
   );
 }

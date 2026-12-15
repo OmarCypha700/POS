@@ -34,7 +34,7 @@ export function createAuthService(api = defaultApi) {
   const store = api.store;
   return {
     /** Register a business and its owner; signs this device in (ADR-046). */
-    async signup({ businessName, ownerName, email, phone, password }) {
+    async signup({ businessName, ownerName, email, phone, password, businessType }) {
       const data = await api.post(
         "/api/v1/auth/signup",
         {
@@ -43,6 +43,7 @@ export function createAuthService(api = defaultApi) {
           email: email || null,
           phone: phone || null,
           password,
+          business_type: businessType || "",
           device: deviceInfo(store),
         },
         { auth: false },
@@ -112,6 +113,17 @@ export function createAuthService(api = defaultApi) {
         return data?.signup_open !== false;
       } catch {
         return true;
+      }
+    },
+
+    /** The business types to offer, with the modules each starts without (doc 27 §5.4).
+     * Empty if the server can't be asked: the type is optional. */
+    async businessTypes() {
+      try {
+        const data = await api.request("/api/v1/auth/installation", { auth: false });
+        return data?.business_types ?? [];
+      } catch {
+        return [];
       }
     },
 

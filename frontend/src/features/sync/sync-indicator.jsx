@@ -63,29 +63,32 @@ export function SyncIndicator() {
       className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm sm:gap-x-3"
       data-testid="sync-indicator"
     >
-      <span
-        className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ${
-          good ? "bg-success/12 text-success" : "bg-highlight/20 text-highlight-foreground dark:text-highlight"
-        }`}
-      >
-        {good ? <Cloud aria-hidden="true" className="size-3.5" /> : <CloudOff aria-hidden="true" className="size-3.5" />}
-        {connection}
-      </span>
-      <span className={allSent ? "text-muted-foreground" : "font-medium"}>{message}</span>
-      {status.needsAttention > 0 && (
-        <Link
-          href="/attention/"
-          className="inline-flex h-7 items-center gap-1 rounded-full bg-destructive/10 px-2.5 text-xs font-medium text-destructive hover:bg-destructive/15"
+      {/* The words wrap among themselves, so Sync now stays at the end of the first line. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
+        <span
+          className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ${
+            good ? "bg-success/12 text-success" : "bg-highlight/20 text-highlight-foreground dark:text-highlight"
+          }`}
         >
-          {status.needsAttention} need{status.needsAttention === 1 ? "s" : ""} attention
-        </Link>
-      )}
-      {status.catalogueSyncedAt && (
-        <span className="hidden text-xs text-muted-foreground md:inline">
-          Products updated {clock(status.catalogueSyncedAt)}
+          {good ? <Cloud aria-hidden="true" className="size-3.5" /> : <CloudOff aria-hidden="true" className="size-3.5" />}
+          {connection}
         </span>
-      )}
-      <Button size="sm" variant="ghost" className="ml-auto" onClick={syncNow} disabled={!online || status.syncing}
+        <span className={allSent ? "text-muted-foreground" : "font-medium"}>{message}</span>
+        {status.needsAttention > 0 && (
+          <Link
+            href="/attention/"
+            className="inline-flex h-7 items-center gap-1 rounded-full bg-destructive/10 px-2.5 text-xs font-medium text-destructive hover:bg-destructive/15"
+          >
+            {status.needsAttention} need{status.needsAttention === 1 ? "s" : ""} attention
+          </Link>
+        )}
+        {status.catalogueSyncedAt && (
+          <span className="hidden text-xs text-muted-foreground md:inline">
+            Products updated {clock(status.catalogueSyncedAt)}
+          </span>
+        )}
+      </div>
+      <Button size="sm" variant="ghost" className="shrink-0" onClick={syncNow} disabled={!online || status.syncing}
         aria-label="Sync now">
         <RefreshCw aria-hidden="true" className={status.syncing ? "animate-spin" : ""} />
         <span className="hidden sm:inline">Sync now</span>

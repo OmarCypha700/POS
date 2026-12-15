@@ -239,7 +239,7 @@ export function TwoStepSetupPage() {
   );
 }
 
-/** Settings → My sign-in: two-step on or off, recovery codes. */
+/** Profile → My sign-in: two-step on or off, recovery codes. */
 export function TwoStepCard({ business = "" }) {
   const [state, setState] = useState(null);
   const [mode, setMode] = useState(""); // "" | setup | codes | off

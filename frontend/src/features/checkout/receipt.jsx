@@ -11,6 +11,7 @@ import { useSync } from "@/features/sync/sync-provider";
 
 import { discountLabel } from "./cart";
 import { copyLine } from "./receipt-paper";
+import { ReceiptLogo, useReceiptContext } from "./receipt-logo";
 import { useReceiptOutput } from "./receipt-output";
 import { PaperReceipt, useReceiptPrinter } from "./receipt-printer";
 import { confirmedLine, hasAmount, receiptDate, receiptHeader, receiptText, saleTenders, shareReceipt } from "./receipt-text";
@@ -30,7 +31,7 @@ export function Receipt({ sale: initial, onNewSale, primaryLabel = "New sale", c
   const { repo, status, till, drawerOpened } = useSync();
   const [sale, setSale] = useState(initial);
   const [shareNote, setShareNote] = useState("");
-  const context = useMemo(() => till.context ?? {}, [till.context]);
+  const context = useReceiptContext();
   const printer = useReceiptPrinter(context.receipt_paper);
   const customerOwes = initial.customer_owes ?? null;
   const build = useCallback(
@@ -131,6 +132,7 @@ export function SaleReceiptBody({ sale, context, customerOwes = null, titleId, s
   const [businessName, ...details] = receiptHeader(context);
   return (
     <>
+      <ReceiptLogo logo={context.receipt_logo} />
       <h2 id={titleId} className="text-center text-base font-semibold">{businessName}</h2>
       {details.map((line) => (
         <p key={line} className="text-center text-xs" data-testid={screen ? "receipt-detail" : undefined}>{line}</p>

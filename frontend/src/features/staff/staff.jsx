@@ -1,9 +1,11 @@
 "use client";
 
+import { Eye, LockOpen, UserCheck, UserX } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { DataTable } from "@/components/data-table";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -172,91 +174,90 @@ function setAccess(member) {
 /** One row a person. The row opens their page; the last column holds the quick actions. */
 function StaffTable({ members, ctx, myId, abilities, onOpen, onDone }) {
   const action = useAction(onDone);
+  const nameOf = (member) => member.user.display_name || "Unnamed";
   return (
     <div className="grid gap-2">
       <FormError>{action.error}</FormError>
-      <div className="overflow-x-auto rounded-xl border bg-card shadow-card">
-        <table className="w-full text-left text-sm" aria-label="Staff">
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col" className="hidden md:table-cell">Role and where</th>
-              <th scope="col" className="hidden sm:table-cell">Status</th>
-              <th scope="col" className="text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((member) => {
-              const can = abilities(member);
-              const name = member.user.display_name || "Unnamed";
-              const contact = [member.user.phone, member.user.email].filter(Boolean).join(", ");
-              return (
-                <tr
-                  key={member.id}
-                  className="cursor-pointer align-top"
-                  // The name is the keyboard way in; the rest of the row is a bigger target.
-                  onClick={(e) => !e.target.closest("a, button") && onOpen(member.id)}
+      <DataTable
+        label="Staff"
+        pageSize={25}
+        onRowClick={(member) => onOpen(member.id)}
+        columns={[
+          {
+            id: "name",
+            header: "Name",
+            className: "w-full max-w-0 min-w-40",
+            sortValue: nameOf,
+            cell: (member) => (
+              <>
+                {/* The name is the keyboard way in; the rest of the row is a bigger target. */}
+                <button
+                  type="button"
+                  onClick={() => onOpen(member.id)}
+                  className="cursor-pointer text-left font-medium underline-offset-4 hover:underline"
                 >
-                  <td className="max-w-0 min-w-40 sm:max-w-none">
-                    <button
-                      type="button"
-                      onClick={() => onOpen(member.id)}
-                      className="cursor-pointer text-left font-medium underline-offset-4 hover:underline"
-                    >
-                      {name}
-                    </button>{" "}
-                    {member.id === myId && <span className="text-muted-foreground">(you)</span>}
-                    <span className="block text-muted-foreground [overflow-wrap:anywhere]">{contact}</span>
-                    <span className="mt-1 block md:hidden">{rolesText(member, ctx)}</span>
-                    <span className="mt-1 block sm:hidden">
-                      <StatusPills member={member} />
-                    </span>
-                  </td>
-                  <td className="hidden md:table-cell">{rolesText(member, ctx)}</td>
-                  <td className="hidden sm:table-cell">
-                    <StatusPills member={member} />
-                    {member.two_step && (
-                      <span className="mt-1 block text-xs text-muted-foreground">Two-step sign-in on</span>
-                    )}
-                  </td>
-                  <td>
-                    <span className="flex flex-wrap items-center justify-end gap-1">
-                      <Button variant="outline" size="sm" aria-label={`Open ${name}`} onClick={() => onOpen(member.id)}>
-                        Open
-                      </Button>
-                      {can.unpause && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="hidden lg:inline-flex"
-                          disabled={action.busy}
-                          onClick={() => action.run(() => staffApi.unpause(member.id))}
-                        >
-                          Let them sign in now
-                        </Button>
-                      )}
-                      {can.edit && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="hidden lg:inline-flex"
-                          disabled={action.busy}
-                          onClick={() => {
-                            const change = setAccess(member);
-                            if (change) action.run(change);
-                          }}
-                        >
-                          {member.status === "active" ? "Turn off access" : "Turn access back on"}
-                        </Button>
-                      )}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                  {nameOf(member)}
+                </button>{" "}
+                {member.id === myId && <span className="text-muted-foreground">(you)</span>}
+                <span className="block text-muted-foreground [overflow-wrap:anywhere]">
+                  {[member.user.phone, member.user.email].filter(Boolean).join(", ")}
+                </span>
+                <span className="mt-1 block md:hidden">{rolesText(member, ctx)}</span>
+                <span className="mt-1 block sm:hidden">
+                  <StatusPills member={member} />
+                </span>
+              </>
+            ),
+          },
+          {
+            id: "role",
+            header: "Role and where",
+            hideBelow: "md",
+            className: "min-w-48",
+            sortValue: (member) => rolesText(member, ctx),
+            cell: (member) => rolesText(member, ctx),
+          },
+          {
+            id: "status",
+            header: "Status",
+            hideBelow: "sm",
+            sortValue: (member) => member.status,
+            cell: (member) => (
+              <>
+                <StatusPills member={member} />
+                {member.two_step && <span className="mt-1 block text-xs text-muted-foreground">Two-step sign-in on</span>}
+              </>
+            ),
+          },
+        ]}
+        rows={members}
+        rowKey={(member) => member.id}
+        actions={(member) => {
+          const can = abilities(member);
+          const name = nameOf(member);
+          const active = member.status === "active";
+          return [
+            { label: "Open", name: `Open ${name}`, icon: Eye, onClick: () => onOpen(member.id) },
+            can.unpause && {
+              label: "Let them sign in now",
+              name: `Let ${name} sign in now`,
+              icon: LockOpen,
+              disabled: action.busy,
+              onClick: () => action.run(() => staffApi.unpause(member.id)),
+            },
+            can.edit && {
+              label: active ? "Turn off access" : "Turn access back on",
+              name: `${active ? "Turn off access for" : "Turn access back on for"} ${name}`,
+              icon: active ? UserX : UserCheck,
+              disabled: action.busy,
+              onClick: () => {
+                const change = setAccess(member);
+                if (change) action.run(change);
+              },
+            },
+          ].filter(Boolean);
+        }}
+      />
     </div>
   );
 }
@@ -296,9 +297,9 @@ function MemberDetail({ member, ctx, isMe, ownerOnly, can, onBack, onDone }) {
       </div>
       {isMe && (
         <p className="text-sm text-muted-foreground">
-          Change your own password in{" "}
-          <Link href="/settings/" className="underline underline-offset-4">
-            Settings
+          Change your own password on{" "}
+          <Link href="/profile/" className="underline underline-offset-4">
+            your profile
           </Link>
           .
         </p>
@@ -664,7 +665,7 @@ function Access({ member, onDone }) {
   );
 }
 
-/** Settings card: change my own password. Other devices are signed out; this one stays. */
+/** Profile card: change my own password. Other devices are signed out; this one stays. */
 export function MyPasswordCard() {
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");

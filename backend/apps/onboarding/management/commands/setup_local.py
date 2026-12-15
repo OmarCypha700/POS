@@ -6,6 +6,7 @@ from pathlib import Path
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 
+from apps.organisations.models import Organisation
 from apps.platform_core.errors import DomainError, PermissionDeniedError
 from apps.subscriptions import licence
 from apps.subscriptions.models import Plan
@@ -47,6 +48,12 @@ class Command(BaseCommand):
         parser.add_argument(
             "--licence", help="The licence file from Alfa Calix: the plan comes from it"
         )
+        parser.add_argument(
+            "--business-type",
+            choices=Organisation.BusinessType.values,
+            default="",
+            help="Sets which features start on (default: all)",
+        )
         parser.add_argument("--branch", default="Main branch")
         parser.add_argument("--register", default="Till 1")
         parser.add_argument("--currency", default="GHS")
@@ -75,6 +82,7 @@ class Command(BaseCommand):
                 timezone=options["timezone"],
                 branch_name=branch,
                 register_name=register,
+                business_type=options["business_type"],
             )
         except (DomainError, PermissionDeniedError) as exc:
             raise CommandError(str(exc)) from exc

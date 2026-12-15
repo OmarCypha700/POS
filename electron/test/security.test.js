@@ -35,8 +35,11 @@ describe("window", () => {
 
   it("is created only from windowOptions, and every window.open is denied", () => {
     const main = read("main.js");
-    assert.equal((main.match(/new BrowserWindow\(/g) ?? []).length, 1);
+    // Two windows: the till, and the customer screen (step 29.6), which is built from the same
+    // settings minus the preload (test/display.test.js).
+    assert.equal((main.match(/new BrowserWindow\(/g) ?? []).length, 2);
     assert.match(main, /new BrowserWindow\(\s*security\.windowOptions\(/);
+    assert.match(main, /new BrowserWindow\(customerDisplay\.displayWindowOptions\(/);
     assert.match(main, /setWindowOpenHandler\(\(\) => \(\{ action: "deny" \}\)\)/);
     assert.match(main, /will-navigate[\s\S]{0,80}isAppUrl/);
     assert.match(main, /will-redirect[\s\S]{0,80}isAppUrl/);

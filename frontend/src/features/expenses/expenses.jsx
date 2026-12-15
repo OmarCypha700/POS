@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { DataTable } from "@/components/data-table";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -200,26 +201,46 @@ function Totals({ totals, currency, testId }) {
   );
 }
 
-function ExpenseRow({ expense, currency, note }) {
+function ExpenseTable({ label, rows, currency, note }) {
+  const at = (e) => e.created_at ?? e.occurred_at;
+  const time = (e) => new Date(at(e)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const paid = (e) => `${PAYMENT_LABELS[e.method] ?? e.method}${e.reference ? `, Ref ${e.reference}` : ""}`;
+  const category = (e) => e.category_name ?? "No category";
   return (
-    <li className="grid gap-0.5 rounded-xl border bg-card shadow-card px-3 py-2 text-sm" data-testid="expense-row">
-      <div className="flex justify-between gap-2">
-        <span>
-          <span className="font-medium">{expense.category_name ?? "No category"}</span>
-          {expense.note && <span className="text-muted-foreground">, {expense.note}</span>}
-        </span>
-        <span className="font-medium">{formatMoney(expense.amount, currency)}</span>
-      </div>
-      <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-        <span>
-          {new Date(expense.created_at ?? expense.occurred_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-          {", "}{PAYMENT_LABELS[expense.method] ?? expense.method}
-          {expense.reference && `, Ref ${expense.reference}`}
-          {expense.recorded_by && `, ${expense.recorded_by}`}
-        </span>
-        {note && <span>{note}</span>}
-      </div>
-    </li>
+    <DataTable
+      label={label}
+      pageSize={25}
+      columns={[
+        {
+          id: "what",
+          header: "Spent on",
+          className: "w-full min-w-32 [overflow-wrap:anywhere]",
+          sortValue: category,
+          cell: (e) => (
+            <>
+              <span className="font-medium">{category(e)}</span>
+              {e.note && <span className="block text-muted-foreground">{e.note}</span>}
+              <span className="block text-xs text-muted-foreground md:hidden">
+                {time(e)}, {paid(e)}
+              </span>
+              {note?.(e) && <span className="block text-xs text-muted-foreground">{note(e)}</span>}
+            </>
+          ),
+        },
+        { id: "time", header: "Time", hideBelow: "md", sortValue: at, cell: time },
+        { id: "paid", header: "Paid with", hideBelow: "md", sortValue: paid, cell: paid },
+        { id: "by", header: "By", hideBelow: "lg", cell: (e) => e.recorded_by ?? "" },
+        {
+          id: "amount",
+          header: "Amount",
+          numeric: true,
+          sortValue: (e) => Number(e.amount),
+          cell: (e) => <span className="font-medium">{formatMoney(e.amount, currency)}</span>,
+        },
+      ]}
+      rows={rows}
+      rowKey={(e) => e.id}
+    />
   );
 }
 
@@ -246,11 +267,8 @@ function DeviceToday({ currency, changed, status }) {
       ) : (
         <>
           <Totals totals={expenseTotals(rows, currency)} currency={currency} testId="device-today-totals" />
-          <ul className="grid gap-1" aria-label="Today's expenses on this device">
-            {rows.map((e) => (
-              <ExpenseRow key={e.id} expense={e} currency={currency} note={SYNC_NOTE[e.sync_status]} />
-            ))}
-          </ul>
+          <ExpenseTable label="Today's expenses on this device" rows={rows} currency={currency}
+            note={(e) => SYNC_NOTE[e.sync_status]} />
         </>
       )}
     </section>
@@ -289,11 +307,7 @@ function BusinessToday({ currency, changed, status }) {
       ) : (
         <>
           <Totals totals={data.totals} currency={currency} testId="business-today-totals" />
-          <ul className="grid gap-1" aria-label="Today's expenses on the server">
-            {data.rows.map((e) => (
-              <ExpenseRow key={e.id} expense={e} currency={currency} />
-            ))}
-          </ul>
+          <ExpenseTable label="Today's expenses on the server" rows={data.rows} currency={currency} />
         </>
       )}
     </section>

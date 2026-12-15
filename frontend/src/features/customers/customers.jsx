@@ -1,9 +1,11 @@
 "use client";
 
 import Big from "big.js";
+import { Eye } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { DataTable } from "@/components/data-table";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -98,26 +100,43 @@ function CustomerList({ onOpen, permissions }) {
 
       {rows === null ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-input bg-card/60 px-4 py-10 text-center text-sm text-muted-foreground">
-          {search || owing ? "No customer matches." : "No customers yet. Add one here or at the till."}
-        </p>
       ) : (
-        <ul className="grid gap-1" aria-label="Customers">
-          {rows.map((c) => (
-            <li key={c.id}>
-              <button type="button" onClick={() => onOpen(c.id)}
-                className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3 text-left text-sm shadow-card transition-colors hover:border-primary/40 hover:bg-accent">
-                <span>
-                  <span className="font-medium">{c.name}</span>
-                  {c.phone && <span className="text-muted-foreground">, {c.phone}</span>}
+        <DataTable
+          label="Customers"
+          pageSize={25}
+          pageKey={`${search}|${owing}`}
+          empty={search || owing ? "No customer matches." : "No customers yet. Add one here or at the till."}
+          onRowClick={(c) => onOpen(c.id)}
+          columns={[
+            {
+              id: "name",
+              header: "Name",
+              className: "w-full min-w-32 [overflow-wrap:anywhere]",
+              sortValue: (c) => c.name,
+              cell: (c) => (
+                <>
+                  <button type="button" onClick={() => onOpen(c.id)}
+                    className="cursor-pointer text-left font-medium underline-offset-4 hover:underline">
+                    {c.name}
+                  </button>
                   {c.local && <span className="ml-2 text-xs text-muted-foreground">(not sent yet)</span>}
-                </span>
-                <OwedAmount owed={c.owed} currency={currency} />
-              </button>
-            </li>
-          ))}
-        </ul>
+                  {c.phone && <span className="block text-muted-foreground sm:hidden">{c.phone}</span>}
+                </>
+              ),
+            },
+            { id: "phone", header: "Phone", hideBelow: "sm", className: "whitespace-nowrap", cell: (c) => c.phone },
+            {
+              id: "owed",
+              header: "Balance",
+              numeric: true,
+              sortValue: (c) => Number(c.owed),
+              cell: (c) => <OwedAmount owed={c.owed} currency={currency} />,
+            },
+          ]}
+          rows={rows}
+          rowKey={(c) => c.id}
+          actions={(c) => [{ label: "Open", name: `Open ${c.name}`, icon: Eye, onClick: () => onOpen(c.id) }]}
+        />
       )}
     </section>
   );
@@ -284,14 +303,12 @@ function CustomerDetail({ id, onBack, permissions }) {
 
       <section className="grid gap-2" aria-labelledby="statement-heading">
         <h2 id="statement-heading" className="font-semibold">Statement</h2>
-        <ul className="grid gap-1 text-sm" aria-label="Statement">
-          {unsent.map((entry) => (
-            <StatementRow key={entry.id} entry={entry} currency={currency} note="Not sent yet" />
-          ))}
-          {statement?.entries?.map((entry) => (
-            <StatementRow key={entry.id} entry={entry} currency={currency} />
-          ))}
-        </ul>
+        {(unsent.length > 0 || statement?.entries?.length > 0) && (
+          <Statement
+            currency={currency}
+            entries={[...unsent.map((entry) => ({ ...entry, note: "Not sent yet" })), ...(statement?.entries ?? [])]}
+          />
+        )}
         {!online && !customer.local && (
           <p className="text-xs text-muted-foreground">Offline: showing only entries from this device. The full statement loads when online.</p>
         )}
@@ -309,22 +326,57 @@ function CustomerDetail({ id, onBack, permissions }) {
   );
 }
 
-function StatementRow({ entry, currency, note }) {
-  const owes = new Big(entry.amount).gt(0);
-  const when = entry.occurred_at ?? entry.created_at;
+function Statement({ entries, currency }) {
+  const at = (entry) => entry.occurred_at ?? entry.created_at;
+  const date = (entry) => new Date(at(entry)).toLocaleString();
+  const after = (entry) => (entry.balance_after != null ? owedText(entry.balance_after, currency) : "");
   return (
-    <li className="grid gap-0.5 rounded-xl border bg-card shadow-card px-3 py-2" data-testid="statement-row">
-      <div className="flex justify-between gap-2">
-        <span>{entryLabel(entry)}</span>
-        <span className={owes ? "font-medium" : "text-success"}>
-          {owes ? "+" : "−"}{formatMoney(new Big(entry.amount).abs().toFixed(), currency)}
-        </span>
-      </div>
-      <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-        <span>{new Date(when).toLocaleString()}{note && `, ${note}`}</span>
-        {entry.balance_after != null && <span>{owedText(entry.balance_after, currency)}</span>}
-      </div>
-    </li>
+    <DataTable
+      label="Statement"
+      pageSize={25}
+      columns={[
+        {
+          id: "entry",
+          header: "Entry",
+          className: "w-full min-w-32 [overflow-wrap:anywhere]",
+          cell: (entry) => (
+            <>
+              {entryLabel(entry)}
+              <span className="block text-xs text-muted-foreground md:hidden">{date(entry)}</span>
+              {entry.note && <span className="block text-xs text-muted-foreground">{entry.note}</span>}
+            </>
+          ),
+        },
+        { id: "date", header: "Date", hideBelow: "md", className: "whitespace-nowrap", sortValue: at, cell: date },
+        {
+          id: "amount",
+          header: "Amount",
+          numeric: true,
+          sortValue: (entry) => Number(entry.amount),
+          cell: (entry) => {
+            const owes = new Big(entry.amount).gt(0);
+            return (
+              <>
+                <span className={owes ? "font-medium" : "text-success"}>
+                  {owes ? "+" : "−"}
+                  {formatMoney(new Big(entry.amount).abs().toFixed(), currency)}
+                </span>
+                <span className="block text-xs font-normal text-muted-foreground sm:hidden">{after(entry)}</span>
+              </>
+            );
+          },
+        },
+        {
+          id: "after",
+          header: "Balance after",
+          numeric: true,
+          hideBelow: "sm",
+          cell: (entry) => <span className="text-muted-foreground">{after(entry)}</span>,
+        },
+      ]}
+      rows={entries}
+      rowKey={(entry) => entry.id}
+    />
   );
 }
 

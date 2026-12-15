@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { NotificationBell, Notices, NotificationsProvider } from "@/features/notifications/notifications";
 import { MovedNotice } from "@/features/sync/moved-notice";
 import { SyncIndicator } from "@/features/sync/sync-indicator";
 import { SyncProvider, useSync } from "@/features/sync/sync-provider";
@@ -43,9 +44,9 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ThemeSwitch } from "@/components/theme-switch";
 
 import { navPath, pageTrail } from "./breadcrumb-logic";
-import { licenceNotice } from "./licence-notice";
 import { groupBadgeCount, groupOfPath, openGroup, toggleGroup } from "./nav-logic";
 import { useNavPrefs } from "./nav-preference";
+import { ProfileMenu } from "./profile-menu";
 
 /**
  * Navigation entries and the permissions that show them, grouped by the kind of work. The
@@ -148,9 +149,11 @@ export function SignedInShell({ children, wide = false, fill = false }) {
   if (!signedIn || passwordFirst || setupFirst) return null;
   return (
     <SyncProvider onSignedOut={toLogin}>
-      <AppFrame wide={wide} fill={fill}>
-        {children}
-      </AppFrame>
+      <NotificationsProvider>
+        <AppFrame wide={wide} fill={fill}>
+          {children}
+        </AppFrame>
+      </NotificationsProvider>
     </SyncProvider>
   );
 }
@@ -223,6 +226,10 @@ function AppFrame({ wide, fill, children }) {
               <Menu className="size-5" />
             </button>
             <SyncIndicator />
+            <div className="ml-auto flex items-center gap-1">
+              <NotificationBell />
+              <HeaderProfile />
+            </div>
           </div>
         </header>
         <main
@@ -232,7 +239,7 @@ function AppFrame({ wide, fill, children }) {
         >
           <Breadcrumbs items={pageTrail(pathname)} />
           <MovedNotice />
-          <LicenceNotice />
+          <Notices />
           {children}
         </main>
       </div>
@@ -240,29 +247,15 @@ function AppFrame({ wide, fill, children }) {
   );
 }
 
-/** Step 8.4: the licence notice for owners and managers (none while the licence is valid). */
-function LicenceNotice() {
-  const { till } = useSync();
-  const notice = licenceNotice(till.context?.licence, till.context?.permissions);
-  if (!notice) return null;
-  const colours =
-    notice.tone === "alert"
-      ? "border-destructive/30 bg-destructive/8 text-destructive"
-      : "border-highlight/50 bg-highlight/12 text-highlight-foreground dark:text-highlight";
-  return (
-    <p role="status" className={`no-print rounded-xl border px-4 py-3 text-sm ${colours}`}>
-      {notice.text}
-    </p>
-  );
+function HeaderProfile() {
+  const signOut = useSignOut();
+  return <ProfileMenu onSignOut={signOut} />;
 }
 
-function Sidebar({ closeButton = null, rail = false, onToggleRail = null }) {
-  const pathname = usePathname();
-  const current = navPath(pathname);
+/** Sign out, after sending what can be sent (the sidebar and the profile menu). */
+function useSignOut() {
   const router = useRouter();
-  const { till, engine, status } = useSync();
-  const [prefs, updateNav] = useNavPrefs();
-
+  const { engine } = useSync();
   async function signOut() {
     // Send what we can first. Anything left is sent at the next sign-in on this device and is
     // still credited to the person who made the sale (ADR-050).
@@ -277,6 +270,16 @@ function Sidebar({ closeButton = null, rail = false, onToggleRail = null }) {
     await auth.logout().catch(() => {});
     router.replace("/login/");
   }
+  return signOut;
+}
+
+function Sidebar({ closeButton = null, rail = false, onToggleRail = null }) {
+  const pathname = usePathname();
+  const current = navPath(pathname);
+  const { till, status } = useSync();
+  const [prefs, updateNav] = useNavPrefs();
+
+  const signOut = useSignOut();
 
   const permissions = till.context?.permissions;
   const allowed = (item) =>

@@ -52,6 +52,8 @@ describe("roles logic", () => {
     expect(canTick("a", { roleHas: true, mine: [] })).toBe(true);
     expect(canTick("a", { roleHas: false, mine: ["a"] })).toBe(true);
     expect(canTick("a", { roleHas: false, mine: ["b"] })).toBe(false);
+    // Switched off for the business, but theirs when it is on again (doc 27).
+    expect(canTick("a", { roleHas: false, mine: [], heldWhileOff: true })).toBe(true);
     expect(permissionChanges(["a", "b"], ["b", "c"])).toEqual({ added: ["c"], removed: ["a"] });
   });
 

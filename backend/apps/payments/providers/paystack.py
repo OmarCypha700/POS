@@ -37,6 +37,7 @@ import urllib.request
 from datetime import UTC
 from decimal import Decimal
 
+from django.conf import settings
 from django.utils.dateparse import parse_datetime
 
 from apps.platform_core.money import minor_units
@@ -201,6 +202,19 @@ class PaystackProvider(PaymentProvider):
                 )
             clean["webhook_secret"] = webhook_secret.strip()
         return clean, f"{prefix}…{clean['secret_key'][-4:]}"
+
+    def server_credentials(self):
+        """PAYSTACK_SECRET_KEY (and optionally PAYSTACK_WEBHOOK_SECRET) from the environment.
+        The mode is read from the key's prefix."""
+        secret = (getattr(settings, "PAYSTACK_SECRET_KEY", "") or "").strip()
+        mode = next((m for m, prefix in KEY_PREFIX.items() if secret.startswith(prefix)), None)
+        if mode is None:
+            return None
+        creds = {"secret_key": secret}
+        webhook_secret = (getattr(settings, "PAYSTACK_WEBHOOK_SECRET", "") or "").strip()
+        if webhook_secret.startswith("whsec_"):
+            creds["webhook_secret"] = webhook_secret
+        return creds, mode
 
     def check_account(self, credentials, mode):
         status, payload = _send("GET", "/balance", credentials["secret_key"])

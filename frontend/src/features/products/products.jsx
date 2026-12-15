@@ -1,13 +1,15 @@
 "use client";
 
+import { ClipboardCheck, History, ListPlus, Pencil, Plus, Search, Tags } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { DataTable } from "@/components/data-table";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { formatAmount, formatMoney } from "@/domain/money";
-import { AuditTrailLink } from "@/features/audit/audit-log";
+import { trailHref } from "@/features/audit/audit-logic";
 import { formatQuantity } from "@/features/checkout/cart";
 import { StaleLabelsNotice } from "@/features/labels/stale-labels-notice";
 import { useSync } from "@/features/sync/sync-provider";
@@ -17,6 +19,7 @@ import { api } from "@/services/api/client";
 import { Categories } from "./categories";
 import { CategorySelect } from "./category-select";
 import { QuickAddProduct } from "./quick-add";
+import { StockFields } from "./stock-fields";
 import { hasSizes, needsDefaultName, parseCodes, variantLabel } from "./variant-logic";
 
 /**
@@ -38,6 +41,8 @@ export function Products() {
   const [categories, setCategories] = useState([]);
   const [state, setState] = useState({ loading: true });
   const [version, setVersion] = useState(0);
+  const [panel, setPanel] = useState(null); // null | "add" | "categories"
+  const [open, setOpen] = useState(null); // { key, mode: "edit" | "size" | "count" }
   const reload = useCallback(() => {
     setVersion((v) => v + 1);
     syncNow(); // bring this device's local copy up to date too
@@ -78,7 +83,7 @@ export function Products() {
         ([products, stock]) => {
           if (cancelled) return;
           const onHand = new Map(stock.results.map((s) => [s.variant, s.on_hand]));
-          setState({ loading: false, products: products.results, onHand });
+          setState({ loading: false, products: products.results, more: Boolean(products.next), onHand });
         },
         (error) => !cancelled && setState({ loading: false, error: errorMessage(error) }),
       );
@@ -98,92 +103,262 @@ export function Products() {
     );
   }
 
+  const canEdit = can("catalogue.product.edit");
+  const canCost = can("catalogue.cost.view");
+  const canHistory = can("audit.event.view");
+  const rows = (state.products ?? []).map((product) => ({ key: product.id, product, variant: null }));
+  // What a row stands for: a size, or a product with its only variant.
+  const unitOf = ({ product, variant }) => variant ?? (hasSizes(product) ? null : product);
+  const variantId = ({ product, variant }) => (variant ? variant.id : product.variant_id);
+  const onHand = (row) => {
+    if (!row.product.track_stock) return null;
+    if (unitOf(row)) return state.onHand.get(variantId(row)) ?? null;
+    const counted = row.product.variants.map((v) => state.onHand.get(v.id)).filter((v) => v != null);
+    return counted.length ? String(counted.reduce((sum, v) => sum + Number(v), 0)) : null;
+  };
+  const priceText = (row) => {
+    const unit = unitOf(row);
+    if (unit) return formatMoney(unit.price, unit.currency);
+    const prices = row.product.variants.map((v) => v.price).sort((x, y) => Number(x) - Number(y));
+    const low = formatMoney(prices[0], row.product.currency);
+    const high = formatMoney(prices.at(-1), row.product.currency);
+    return low === high ? low : `${low} to ${high}`;
+  };
+  const costText = (row) => {
+    const cost = unitOf(row)?.cost_price;
+    return cost ? formatMoney(cost, row.product.currency) : "";
+  };
+  const nameOf = ({ product, variant }) => (variant ? variantLabel(product, variant) : product.name);
+  const toggle = (key, mode) => setOpen((o) => (o?.key === key && o.mode === mode ? null : { key, mode }));
+  const done = () => {
+    setOpen(null);
+    reload();
+  };
+
+  const columns = [
+    {
+      id: "name",
+      header: "Product",
+      className: "w-full min-w-40 [overflow-wrap:anywhere]",
+      sortValue: (row) => row.product.name,
+      cell: (row) => {
+        const { product, variant } = row;
+        const sized = !variant && hasSizes(product);
+        const sku = unitOf(row)?.sku;
+        const forSale = variant ? variant.is_active : product.is_active;
+        return (
+          <span className="block">
+            <span className="font-medium">{variant ? variant.name : product.name}</span>
+            {!forSale && <span className={`ml-2 ${pill} bg-muted text-muted-foreground`}>Not for sale</span>}
+            <span className="block text-xs text-muted-foreground">
+              {sized && <span className="mr-2">{product.variants.length} sizes</span>}
+              {sku && <span className="mr-2 font-mono">{sku}</span>}
+              {!variant && categoryNames.get(product.category) && (
+                <span className="lg:hidden">{categoryNames.get(product.category)}</span>
+              )}
+            </span>
+            {/* On a phone the price and stock columns are stacked here. */}
+            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 sm:hidden">
+              <span className="font-medium tabular-nums">{priceText(row)}</span>
+              <StockBadge row={row} value={onHand(row)} withWord />
+            </span>
+          </span>
+        );
+      },
+    },
+    // Columns with nothing to show are left out.
+    categories.length > 0 && {
+      id: "category",
+      header: "Category",
+      hideBelow: "lg",
+      sortValue: (row) => categoryNames.get(row.product.category),
+      cell: (row) =>
+        !row.variant && categoryNames.get(row.product.category) ? (
+          <span className={`${pill} bg-secondary text-secondary-foreground`}>{categoryNames.get(row.product.category)}</span>
+        ) : null,
+    },
+    {
+      id: "price",
+      header: "Price",
+      numeric: true,
+      hideBelow: "sm",
+      sortValue: (row) => Number(unitOf(row)?.price ?? Math.min(...row.product.variants.map((v) => Number(v.price)))),
+      cell: (row) => priceText(row),
+    },
+    ...(canCost && (state.products ?? []).some((p) => p.cost_price || p.variants?.some((v) => v.cost_price))
+      ? [{ id: "cost", header: "Cost", numeric: true, hideBelow: "lg", cell: (row) => <span className="text-muted-foreground">{costText(row)}</span> }]
+      : []),
+    {
+      id: "stock",
+      header: "Stock",
+      numeric: true,
+      hideBelow: "sm",
+      sortValue: (row) => (onHand(row) == null ? null : Number(onHand(row))),
+      cell: (row) => <StockBadge row={row} value={onHand(row)} />,
+    },
+  ].filter(Boolean);
+
+  const actions = (row) => {
+    const { key, product, variant } = row;
+    const sized = hasSizes(product);
+    const name = nameOf(row);
+    const is = (mode) => open?.key === key && open.mode === mode;
+    const ids = variant ? [variant.id] : [product.id, product.variant_id, ...(product.variants ?? []).map((v) => v.id)];
+    return [
+      canEdit && { label: "Edit", name: `Edit ${name}`, icon: Pencil, active: is("edit"), onClick: () => toggle(key, "edit") },
+      // Shown but off where it cannot apply, so the icons line up from row to row.
+      can("inventory.stock.adjust") && Boolean(branchId) && {
+        label: !product.track_stock ? "Stock is not counted" : !variant && sized ? "Count each size" : "Count stock",
+        name: `Count stock of ${name}`, icon: ClipboardCheck, active: is("count"),
+        disabled: !product.track_stock || (!variant && sized),
+        onClick: () => toggle(key, "count"),
+      },
+      canEdit && !variant && {
+        label: "Add a size", name: `Add a size of ${name}`, icon: ListPlus, active: is("size"),
+        onClick: () => toggle(key, "size"),
+      },
+      canHistory && {
+        label: "History", name: `History of ${name}`, icon: History,
+        href: trailHref({ targetType: ["product", "variant"], targetId: ids, label: name }),
+      },
+    ].filter(Boolean);
+  };
+
+  const form = (row) => {
+    if (open?.key !== row.key) return null;
+    const { product, variant } = row;
+    if (open.mode === "count") {
+      const id = variantId(row);
+      return <CountStock variantId={id} label={nameOf(row)} branchId={branchId} onHand={state.onHand.get(id) ?? null} onDone={done} />;
+    }
+    if (open.mode === "size") return <AddSize product={product} canCost={canCost} onDone={done} />;
+    return variant ? (
+      <EditSize product={product} variant={variant} canCost={canCost} onDone={done} />
+    ) : (
+      <EditProduct product={product} categories={categories} canCost={canCost} onDone={done} />
+    );
+  };
+
+  const filtered = Boolean(search.trim() || categoryFilter);
   return (
     <section className="grid gap-4">
-      <h1 className="text-2xl font-semibold sm:text-[1.75rem]">Products and stock</h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="mr-auto text-2xl font-semibold sm:text-[1.75rem]">Products and stock</h1>
+        <span className="flex w-full gap-2 sm:w-auto">
+          {canEdit && (
+            <Button variant="outline" className="flex-1 sm:flex-none" aria-expanded={panel === "categories"}
+              onClick={() => setPanel((p) => (p === "categories" ? null : "categories"))}>
+              <Tags aria-hidden="true" />
+              Categories
+            </Button>
+          )}
+          {can("catalogue.product.create") && (
+            <Button className="flex-1 sm:flex-none" aria-expanded={panel === "add"}
+              onClick={() => setPanel((p) => (p === "add" ? null : "add"))}>
+              <Plus aria-hidden="true" />
+              Add a product
+            </Button>
+          )}
+        </span>
+      </div>
       {/* Step 7.2: after a price edit, labels that now show an old price (doc 22 §5.3). */}
       <StaleLabelsNotice check={version} />
-      {can("catalogue.product.create") && (
+      {panel === "add" && (
         <QuickAddProduct
           categories={categories}
-          canCost={can("catalogue.cost.view")}
+          canCost={canCost}
           canStock={can("inventory.stock.adjust") && Boolean(branchId)}
-          canEditCategories={can("catalogue.product.edit")}
+          canEditCategories={canEdit}
           branchId={branchId}
           branchName={branchName}
           onCreated={reload}
+          onClose={() => setPanel(null)}
         />
       )}
-      {can("catalogue.product.edit") && <Categories categories={categories} onChanged={reload} />}
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="grid flex-1 gap-1.5">
-          <Label htmlFor="product-filter">Find a product</Label>
+      {panel === "categories" && <Categories categories={categories} onChanged={reload} />}
+      <div className="grid grid-cols-2 gap-2 sm:flex">
+        <div className="relative col-span-2 sm:flex-1">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <label htmlFor="product-filter" className="sr-only">Find a product</label>
           <input
             id="product-filter"
+            type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Name, SKU or barcode"
-            className="h-10 rounded-lg border bg-card pl-3 text-sm shadow-xs"
+            placeholder="Search name, SKU or barcode"
+            className="h-10 w-full rounded-lg border bg-card pl-9 pr-3 text-base shadow-xs sm:text-sm"
           />
         </div>
         {categories.length > 0 && (
-          <div className="grid gap-1.5">
-            <Label htmlFor="category-filter">Category</Label>
-            <select
-              id="category-filter"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-10 rounded-lg border bg-card pl-3 text-sm shadow-xs"
-            >
-              <option value="">All</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.is_active ? "" : " (archived)"}
-                </option>
-              ))}
-              <option value="none">No category</option>
-            </select>
-          </div>
-        )}
-        <div className="grid gap-1.5">
-          <Label htmlFor="stock-branch">Stock at</Label>
           <select
-            id="stock-branch"
-            value={branchId}
-            onChange={(e) => setChosenBranch(e.target.value)}
-            className="h-10 rounded-lg border bg-card pl-3 text-sm shadow-xs"
+            aria-label="Category"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="h-10 min-w-0 rounded-lg border bg-card pl-3 text-sm shadow-xs"
           >
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
+            <option value="">All categories</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+                {c.is_active ? "" : " (archived)"}
               </option>
             ))}
+            <option value="none">No category</option>
           </select>
-        </div>
+        )}
+        <select
+          aria-label="Stock at"
+          value={branchId}
+          onChange={(e) => setChosenBranch(e.target.value)}
+          className={`h-10 min-w-0 rounded-lg border bg-card pl-3 text-sm shadow-xs ${categories.length ? "" : "col-span-2"}`}
+        >
+          {branches.map((b) => (
+            <option key={b.id} value={b.id}>
+              Stock at {b.name}
+            </option>
+          ))}
+        </select>
       </div>
       {state.loading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {state.error && <FormError>{state.error}</FormError>}
       {state.products && (
-        <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-card" aria-label="Products">
-          {state.products.map((product) => (
-            <ProductRow
-              key={product.id}
-              product={product}
-              onHand={(variantId) => state.onHand.get(variantId) ?? null}
-              categoryName={categoryNames.get(product.category) ?? null}
-              categories={categories}
-              branchId={branchId}
-              can={can}
-              onChanged={reload}
-            />
-          ))}
-          {state.products.length === 0 && (
-            <li className="px-3 py-6 text-center text-sm text-muted-foreground">No products found.</li>
+        <>
+          <DataTable
+            label="Products"
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => row.key}
+            actions={actions}
+            panel={form}
+            subRows={(row) => (hasSizes(row.product) ? row.product.variants.map((v) => ({ key: v.id, product: row.product, variant: v })) : [])}
+            subRowsLabel={(row) => `Sizes of ${row.product.name}`}
+            pageSize={25}
+            pageKey={`${search}|${categoryFilter}`}
+            empty={filtered ? "No products found. Try another name or category." : "No products yet. Add your first one above."}
+          />
+          {state.more && (
+            <p className="text-sm text-muted-foreground">
+              Showing the first {rows.length} products. Search or choose a category to find the others.
+            </p>
           )}
-        </ul>
+        </>
       )}
     </section>
+  );
+}
+
+const pill = "inline-block rounded-full px-2 py-0.5 text-xs font-medium";
+
+/** How many are on the shelf; red at zero or below. `withWord` where there is no column heading. */
+function StockBadge({ row, value, withWord = false }) {
+  if (!row.product.track_stock) return <span className="text-xs text-muted-foreground">Not tracked</span>;
+  if (value == null) return <span className="text-xs text-muted-foreground">Not counted</span>;
+  const out = Number(value) <= 0;
+  return (
+    <span className={`${pill} tabular-nums ${out ? "bg-destructive/10 text-destructive" : "bg-muted"}`}>
+      {formatQuantity(value)}
+      {withWord && " in stock"}
+    </span>
   );
 }
 
@@ -211,122 +386,15 @@ function useSubmit(action, onDone) {
 
 const blankToNull = (v) => (v === undefined || String(v).trim() === "" ? null : String(v).trim());
 
-function ProductRow({ product, onHand, categoryName, categories, branchId, can, onChanged }) {
-  // null | "edit" | "count" | "add-size" | "edit:<variant id>" | "count:<variant id>"
-  const [mode, setMode] = useState(null);
-  const toggle = (next) => setMode(mode === next ? null : next);
-  const done = () => {
-    setMode(null);
-    onChanged();
-  };
-  const sized = hasSizes(product);
-  const canEdit = can("catalogue.product.edit");
-  const canCount = can("inventory.stock.adjust") && product.track_stock && Boolean(branchId);
-  const stockText = (variantId) => {
-    const value = onHand(variantId);
-    return `Stock: ${value === null ? "not counted" : formatQuantity(value)}`;
-  };
-  const sizeId = mode?.includes(":") ? mode.split(":")[1] : null;
-  const size = sizeId ? product.variants.find((v) => v.id === sizeId) : null;
-  return (
-    <li className="grid gap-2 px-3 py-2 text-sm">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-medium">{product.name}</span>
-        {!product.is_active && <span className="text-xs text-muted-foreground">(not for sale)</span>}
-        {categoryName && <span className="rounded bg-muted px-1.5 text-xs">{categoryName}</span>}
-        {sized ? (
-          <span className="text-muted-foreground">{product.variants.length} sizes</span>
-        ) : (
-          <>
-            {product.sku && <span className="font-mono text-xs text-muted-foreground">{product.sku}</span>}
-            <span>{formatMoney(product.price, product.currency)}</span>
-            {product.cost_price && (
-              <span className="text-xs text-muted-foreground">cost {formatMoney(product.cost_price, product.currency)}</span>
-            )}
-            <span className="text-muted-foreground">
-              {product.track_stock ? stockText(product.variant_id) : "No stock tracking"}
-            </span>
-          </>
-        )}
-        {sized && !product.track_stock && <span className="text-muted-foreground">No stock tracking</span>}
-        <span className="ml-auto flex flex-wrap gap-1">
-          {canEdit && (
-            <Button size="sm" variant="outline" onClick={() => toggle("edit")}>
-              Edit
-            </Button>
-          )}
-          {canEdit && (
-            <Button size="sm" variant="outline" onClick={() => toggle("add-size")}>
-              Add a size
-            </Button>
-          )}
-          {canCount && !sized && (
-            <Button size="sm" variant="outline" onClick={() => toggle("count")}>
-              Count stock
-            </Button>
-          )}
-          <AuditTrailLink
-            targetType={["product", "variant"]}
-            targetId={[product.id, product.variant_id, ...(product.variants ?? []).map((v) => v.id)]}
-            label={product.name}
-          />
-        </span>
-      </div>
-      {sized && (
-        <ul className="grid gap-1 border-l-2 pl-3" aria-label={`Sizes of ${product.name}`}>
-          {product.variants.map((v) => (
-            <li key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="font-medium">{v.name}</span>
-              {!v.is_active && <span className="text-xs text-muted-foreground">(not for sale)</span>}
-              {v.sku && <span className="font-mono text-xs text-muted-foreground">{v.sku}</span>}
-              <span>{formatMoney(v.price, v.currency)}</span>
-              {v.cost_price && (
-                <span className="text-xs text-muted-foreground">cost {formatMoney(v.cost_price, v.currency)}</span>
-              )}
-              {product.track_stock && <span className="text-muted-foreground">{stockText(v.id)}</span>}
-              <span className="ml-auto flex gap-1">
-                {canEdit && (
-                  <Button size="sm" variant="ghost" onClick={() => toggle(`edit:${v.id}`)}
-                    aria-label={`Edit ${variantLabel(product, v)}`}>
-                    Edit
-                  </Button>
-                )}
-                {canCount && (
-                  <Button size="sm" variant="ghost" onClick={() => toggle(`count:${v.id}`)}
-                    aria-label={`Count stock of ${variantLabel(product, v)}`}>
-                    Count stock
-                  </Button>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {mode === "edit" && (
-        <EditProduct product={product} categories={categories} canCost={can("catalogue.cost.view")} onDone={done} />
-      )}
-      {mode === "add-size" && <AddSize product={product} canCost={can("catalogue.cost.view")} onDone={done} />}
-      {mode?.startsWith("edit:") && size && (
-        <EditSize product={product} variant={size} canCost={can("catalogue.cost.view")} onDone={done} />
-      )}
-      {mode === "count" && (
-        <CountStock variantId={product.variant_id} label={product.name} branchId={branchId}
-          onHand={onHand(product.variant_id)} onDone={done} />
-      )}
-      {mode?.startsWith("count:") && size && (
-        <CountStock variantId={size.id} label={variantLabel(product, size)} branchId={branchId}
-          onHand={onHand(size.id)} onDone={done} />
-      )}
-    </li>
-  );
-}
-
 function EditProduct({ product, categories, canCost, onDone }) {
   const [categoryId, setCategoryId] = useState(product.category);
   const sized = hasSizes(product);
+  const [counted, setCounted] = useState(product.track_stock);
   const { submit, error, busy } = useSubmit(async (values) => {
     await api.patch(`/api/v1/products/${product.id}`, {
       name: values.name,
+      unit: values.unit,
+      track_stock: counted,
       category: categoryId,
       is_active: values.is_active === "on",
       // With sizes, price, SKU, barcodes and cost belong to each size.
@@ -359,6 +427,8 @@ function EditProduct({ product, categories, canCost, onDone }) {
           )}
         </>
       )}
+      <StockFields idPrefix={`edit-${p}`} counted={counted} onCountedChange={setCounted}
+        unit={product.unit} wasCounted={product.track_stock} />
       <label className="flex items-center gap-2 self-end text-sm">
         <input type="checkbox" name="is_active" defaultChecked={product.is_active} /> For sale
       </label>

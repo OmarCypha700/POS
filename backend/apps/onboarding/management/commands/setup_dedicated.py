@@ -6,13 +6,14 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from apps.organisations import services as orgs
+from apps.organisations.models import Organisation
 from apps.platform_core.errors import DomainError, PermissionDeniedError
 from apps.subscriptions.models import Plan
 
 from ... import services
 from .setup_local import licensed_plan
 
-FIELDS = {"business", "owner", "email", "phone", "plan", "password", "licence"}
+FIELDS = {"business", "owner", "email", "phone", "plan", "password", "licence", "business_type"}
 
 
 class Command(BaseCommand):
@@ -46,6 +47,9 @@ class Command(BaseCommand):
         email, phone = data.get("email") or None, data.get("phone") or None
         if not (email or phone):
             raise CommandError("The owner needs an email or a phone number to sign in with.")
+        business_type = data.get("business_type") or ""
+        if business_type and business_type not in Organisation.BusinessType.values:
+            raise CommandError(f"Unknown business type {business_type!r}.")
         with transaction.atomic():
             plan = licensed_plan(data.get("plan"), data.get("licence"), given=False)
             if not Plan.objects.filter(code=plan).exists():
@@ -58,6 +62,7 @@ class Command(BaseCommand):
                     email=email,
                     phone=phone,
                     plan_code=plan,
+                    business_type=business_type,
                 )
             except (DomainError, PermissionDeniedError) as exc:
                 raise CommandError(str(exc)) from exc

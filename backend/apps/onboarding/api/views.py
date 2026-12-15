@@ -6,6 +6,8 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts.api.views import DeviceInfoSerializer, TokenPairSerializer
+from apps.organisations import modules
+from apps.organisations.models import Organisation
 from apps.platform_core.policy import PUBLIC
 
 from .. import services
@@ -21,6 +23,13 @@ class SignupSerializer(serializers.Serializer):
     timezone = serializers.CharField(max_length=50, required=False, default="Africa/Accra")
     branch_name = serializers.CharField(max_length=200, required=False, default="Main branch")
     register_name = serializers.CharField(max_length=200, required=False, default="Till 1")
+    business_type = serializers.ChoiceField(
+        choices=Organisation.BusinessType.choices,
+        required=False,
+        allow_blank=True,
+        default="",
+        help_text="Sets which modules start on; blank starts with all of them.",
+    )
     device = DeviceInfoSerializer()
 
     def validate_password(self, value):
@@ -54,9 +63,16 @@ class SignupView(APIView):
         return Response(SignupResponseSerializer(result).data, status=status.HTTP_201_CREATED)
 
 
+class BusinessTypeSerializer(serializers.Serializer):
+    value = serializers.CharField()
+    label = serializers.CharField()
+    starts_off = serializers.ListField(child=serializers.CharField(), help_text="Module keys.")
+
+
 class InstallationSerializer(serializers.Serializer):
     deployment_mode = serializers.CharField()
     signup_open = serializers.BooleanField()
+    business_types = BusinessTypeSerializer(many=True)
 
 
 class InstallationView(APIView):
@@ -71,5 +87,9 @@ class InstallationView(APIView):
         from django.conf import settings
 
         return Response(
-            {"deployment_mode": settings.DEPLOYMENT_MODE, "signup_open": services.signup_allowed()}
+            {
+                "deployment_mode": settings.DEPLOYMENT_MODE,
+                "signup_open": services.signup_allowed(),
+                "business_types": modules.business_types(),
+            }
         )

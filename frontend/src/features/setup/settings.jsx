@@ -8,19 +8,22 @@ import { FormError, FormField } from "@/components/form-field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { ApprovalPinCard } from "@/features/approvals/approvals";
 import { TillOfflineApprovers } from "@/features/approvals/offline-keys-card";
 import { ApprovalRulesCard } from "@/features/approvals/approval-rules";
-import { TwoStepCard, TwoStepRequirementCard } from "@/features/auth/two-step";
+import { TwoStepRequirementCard } from "@/features/auth/two-step";
 import { FEATURE_TWO_STEP } from "@/features/auth/two-step-logic";
 import { HardwareCard } from "@/features/hardware/hardware-card";
 import { RolesCard } from "@/features/roles/roles";
-import { MyPasswordCard } from "@/features/staff/staff";
 import { useSync } from "@/features/sync/sync-provider";
 import { errorMessage } from "@/lib/errors";
 
 import { deviceChecks } from "./device-check";
+import { moduleOn } from "@/features/customer-display/till-switch";
+
+import { DisplayCard } from "./display-card";
+import { FeaturesCard } from "./features-card";
 import { ReceiptPaperCard } from "./receipt-paper-card";
+import { TillDisplayCard } from "./till-display-card";
 import { api } from "@/services/api/client";
 import { moveReportApi } from "@/services/api/move-report";
 import { organisationApi } from "@/services/api/organisation";
@@ -44,21 +47,27 @@ export function Settings() {
       <div>
         <h1 className="text-2xl font-semibold sm:text-[1.75rem]">Settings</h1>
         {!online && <p className="text-sm text-muted-foreground">Connect to change business settings.</p>}
+        <p className="text-sm text-muted-foreground">
+          Your password, approval PIN and sign-in are on{" "}
+          <Link href="/profile/" className="underline underline-offset-4">
+            your profile
+          </Link>
+          .
+        </p>
       </div>
       {online && permissions.includes("organisations.organisation.edit") && <ReceiptDetails />}
-      {online && permissions.includes("organisations.organisation.edit") && <ShiftSetting />}
-      {online && permissions.includes("approvals.request.approve") && <ApprovalPinCard />}
+      {online && permissions.includes("organisations.organisation.edit") && <FeaturesCard />}
+      {online && permissions.includes("organisations.display.manage") && <DisplayCard />}
       {online && permissions.includes("access_control.role.view") && <RolesCard />}
       {online && permissions.includes("approvals.request.view") && <ApprovalRulesCard />}
       {online && permissions.includes("subscriptions.subscription.view") && <PlanUsage />}
       {online && permissions.includes("migration.data.export") && <DownloadData />}
       {online && permissions.includes("migration.data.export") && <MoveReportCard />}
-      {online && <MyPasswordCard />}
-      {FEATURE_TWO_STEP && online && <TwoStepCard business={till.context.business_name} />}
       {FEATURE_TWO_STEP && online && permissions.includes("access_control.two_step.require") && (
         <TwoStepRequirementCard />
       )}
       {till.context.register_id && <ReceiptPaperCard />}
+      {till.context.register_id && moduleOn(till.context) && <TillDisplayCard />}
       {till.context.register_id && <HardwareCard />}
       {till.context.register_id && <TillOfflineApprovers />}
       <DeviceCheck />
@@ -354,74 +363,5 @@ function UsageRow({ item }) {
       )}
       {full && <p className="text-xs text-muted-foreground">Limit reached.</p>}
     </li>
-  );
-}
-
-/** Till shifts on or off for the whole business (step 4.1, doc 16 D3). */
-function ShiftSetting() {
-  const { reloadTill } = useSync();
-  const [org, setOrg] = useState(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    organisationApi.getOrganisation().then(
-      (result) => !cancelled && setOrg(result),
-      (err) => !cancelled && setError(errorMessage(err)),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  if (!org) return error ? <FormError>{error}</FormError> : null;
-  const choice = org.use_shifts === null ? "default" : org.use_shifts ? "on" : "off";
-
-  async function choose(value) {
-    setBusy(true);
-    setError("");
-    try {
-      const use = value === "default" ? null : value === "on";
-      setOrg(await organisationApi.updateOrganisation({ use_shifts: use }));
-      reloadTill();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const options = [
-    ["default", "Your plan's default (on for Business plans, off for Mobile plans)"],
-    ["on", "On: tills ask for the float and close with a count"],
-    ["off", "Off: no shifts"],
-  ];
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Till shifts</CardTitle>
-        <CardDescription>
-          With shifts on, each till opens with the cash in the drawer and closes with a count; the app
-          works out the cash expected and records any difference. Selling is never blocked.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <fieldset className="grid gap-2 text-sm" disabled={busy}>
-          <legend className="sr-only">Till shifts</legend>
-          {options.map(([value, label]) => (
-            <label key={value} className="flex items-center gap-2">
-              <input type="radio" name="use-shifts" value={value} checked={choice === value}
-                onChange={() => choose(value)} />
-              {label}
-            </label>
-          ))}
-        </fieldset>
-        <p className="mt-2 text-sm text-muted-foreground" data-testid="shifts-state">
-          Shifts are {org.shifts_on ? "on" : "off"}. Other tills pick this up at their next start.
-        </p>
-        <FormError>{error}</FormError>
-      </CardContent>
-    </Card>
   );
 }

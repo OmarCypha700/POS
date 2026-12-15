@@ -15,7 +15,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { app, autoUpdater, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, session } = require("electron");
+const { app, autoUpdater, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, screen, session } = require("electron");
 
 const { chainFromElectron, fingerprintOf, normaliseFingerprint, verifyPinned } = require("./pinning");
 const security = require("./security");
@@ -24,6 +24,7 @@ const { authorityUrl, loadConfig, parseAddress, saveConfig, switchTarget } = req
 const { createHardware, electronPrintPage } = require("./hardware/bridge");
 const networkPrinter = require("./hardware/network-printer");
 const { createUpdater, loadSettings } = require("./updates");
+const customerDisplay = require("./display");
 
 /**
  * The Windows installer (Squirrel) starts the app with --squirrel-* while installing,
@@ -71,6 +72,7 @@ let config = null; // the saved server choice
 let store = null;
 let hardware = null;
 let mainWindow = null;
+let displayWindow = null; // the customer screen (step 29.6)
 let updates = null; // step 8.8: the update check
 
 // ---------------------------------------------------------------- the server's certificate
@@ -324,9 +326,69 @@ function registerCalls() {
   handle("acpos:hw:print-page", (sender, size) => hardware.printPage(sender, size), { withSender: true });
   handle("acpos:hw:print-receipt", (doc) => hardware.printReceipt(doc));
   handle("acpos:hw:drawer", () => hardware.openDrawer());
+  // The customer screen window (step 29.6): no arguments are read, so there is nothing to forge.
+  handle("acpos:display:status", () => displayStatus());
+  handle("acpos:display:open", () => openDisplay());
+  handle("acpos:display:close", () => closeDisplay());
   // Updates (step 8.8): the page shows "Update ready"; restarting needs the person's yes.
   handle("acpos:update:status", () => updates.status());
   handle("acpos:update:restart", () => restartToUpdate());
+}
+
+// ---------------------------------------------------------------- the customer screen (29.6)
+
+const DISPLAY_FILE = () => path.join(DATA_DIR(), "customer-display.json");
+
+function rememberedDisplay() {
+  try {
+    return customerDisplay.parseRemembered(fs.readFileSync(DISPLAY_FILE(), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** The display the customer screen would use now, or null (one display, or no till window). */
+function targetDisplay() {
+  if (!mainWindow) return null;
+  const tillDisplay = screen.getDisplayMatching(mainWindow.getBounds());
+  return customerDisplay.chooseDisplay(screen.getAllDisplays(), tillDisplay.id, rememberedDisplay());
+}
+
+function displayStatus() {
+  return { available: Boolean(targetDisplay()), open: Boolean(displayWindow) };
+}
+
+function openDisplay() {
+  if (displayWindow) return { ok: true, available: true, open: true };
+  const target = targetDisplay();
+  // With one display nothing opens and the till is unchanged.
+  if (!target) return { ok: false, available: false, open: false, problem: "No second screen is connected." };
+  try {
+    fs.writeFileSync(DISPLAY_FILE(), JSON.stringify({ displayId: target.id }));
+  } catch {
+    /* not remembered: the first other display is chosen next time */
+  }
+  displayWindow = new BrowserWindow(customerDisplay.displayWindowOptions(target, { packaged: app.isPackaged }));
+  displayWindow.setMenuBarVisibility(false);
+  // This window may show the customer screen and nothing else.
+  displayWindow.webContents.on("will-navigate", (event, url) => {
+    if (!customerDisplay.isDisplayUrl(url)) event.preventDefault();
+  });
+  displayWindow.webContents.on("will-redirect", (event, url) => {
+    if (!customerDisplay.isDisplayUrl(url)) event.preventDefault();
+  });
+  displayWindow.once("ready-to-show", () => displayWindow?.show());
+  displayWindow.on("closed", () => {
+    displayWindow = null;
+  });
+  displayWindow.loadURL(customerDisplay.DISPLAY_URL);
+  return { ok: true, available: true, open: true };
+}
+
+function closeDisplay() {
+  displayWindow?.close();
+  displayWindow = null;
+  return { ok: true, available: Boolean(targetDisplay()), open: false };
 }
 
 async function restartToUpdate() {
@@ -403,6 +465,7 @@ function createWindow() {
   mainWindow.once("ready-to-show", () => mainWindow.show());
   mainWindow.on("closed", () => {
     mainWindow = null;
+    displayWindow?.close(); // the customer screen never outlives the till
   });
   const start = config ? "/" : security.SETUP_PATH;
   mainWindow.loadURL(`${security.APP_ORIGIN}${start}`);
@@ -443,6 +506,10 @@ app.whenReady().then(() => {
   registerCalls();
   buildMenu();
   createWindow();
+  // A monitor taken away closes the customer screen instead of leaving it on the till's own.
+  screen.on("display-removed", () => {
+    if (displayWindow && !targetDisplay()) closeDisplay();
+  });
 });
 
 app.on("window-all-closed", () => app.quit());

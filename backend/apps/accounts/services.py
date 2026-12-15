@@ -220,6 +220,23 @@ def authenticate_credentials(identifier, password, *, device=None):
     return user
 
 
+def confirm_password(user, password):
+    """Ask again for the password before something sensitive (the payment provider's keys).
+    Counted like a wrong sign-in: ten wrong passwords in a row pause the account. The calling
+    view must not run inside the request transaction, so the count commits (see LoginView)."""
+    now = timezone.now()
+    if user.paused_until and user.paused_until > now:
+        raise _paused_error(user.paused_until)
+    if not user.check_password(password or ""):
+        with transaction.atomic():
+            paused_until = _count_failure(user, None)
+        if paused_until:
+            raise _paused_error(paused_until)
+        raise DomainError("The password is not right.", code="wrong_password")
+    if user.failed_sign_ins or user.paused_until:
+        User.objects.filter(pk=user.pk).update(failed_sign_ins=0, paused_until=None)
+
+
 def _paused_error(until):
     minutes = max(1, -(-int((until - timezone.now()).total_seconds()) // 60))
     return AuthError(
