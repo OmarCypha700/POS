@@ -9,6 +9,13 @@
 | Make and model (as on the box) | Paper | Connection | Driver / version | Browser print | Desktop silent print | Raw ESC/POS (LAN) | Cut | Drawer | Printer off / no paper: sale kept, reprint | Tested on (date, by) | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 
+## Customer displays (second monitors)
+
+Test guide: [doc 29a](29a-SECOND-SCREEN-HARDWARE-CHECK.md). For receipt printers, add the logo result (checks 5.1 to 5.7) to Notes in the table above.
+
+| Make and model | Connection | Resolution | Opens on the second monitor | Closes when unplugged, reopens when plugged in | Remembers its monitor | One monitor: nothing opens | Paystack QR scans from the screen | Tested on | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+
 ## Label printers
 
 | Make and model | Resolution | Connection | Driver / version | Label stock | Templates printed | Barcodes scanned back | Print settings used | Tested on | Notes |

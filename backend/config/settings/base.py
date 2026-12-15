@@ -52,6 +52,14 @@ MFA_KEY = env("MFA_KEY", "")
 PAYMENTS_KEY = env("PAYMENTS_KEY", "")
 # A dedicated or local server may use its own provider key (one business, one account); the
 # owner then does not type it in. It is never used on a shared server (ADR-063).
+# Email and SMS through Brevo (doc 30, ADR-065). All from the environment; with no key the
+# channels are off. The sender email must be one verified in Brevo; the SMS sender is up to 11
+# letters or digits.
+BREVO_API_KEY = env("BREVO_API_KEY", "")
+BREVO_SENDER_EMAIL = env("BREVO_SENDER_EMAIL", "")
+BREVO_SENDER_NAME = env("BREVO_SENDER_NAME", "Alfa Calix POS")
+BREVO_SMS_SENDER = env("BREVO_SMS_SENDER", "")
+MESSAGING_SMS_DAILY_CAP = int(env("MESSAGING_SMS_DAILY_CAP", "30"))  # per business per day
 PAYSTACK_SECRET_KEY = env("PAYSTACK_SECRET_KEY", "")
 PAYSTACK_WEBHOOK_SECRET = env("PAYSTACK_WEBHOOK_SECRET", "")
 # The fake payment provider (tests and the demo). Never on in production settings.
@@ -89,6 +97,7 @@ INSTALLED_APPS = [
     "apps.migration",
     "apps.sales",
     "apps.payments",
+    "apps.messaging",
     "apps.pricing",
     "apps.labels",
     "apps.sync",

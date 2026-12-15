@@ -171,6 +171,7 @@ def _create_account(
         actor=actor,
         after=_account_snapshot(account),
     )
+    _tell_owners(account, "connected")
     return account
 
 
@@ -217,7 +218,35 @@ def _update_account(account, *, actor, display_name=None, status=None, credentia
             before=before,
             after={**after, "keys_replaced": replaced},
         )
+        _tell_owners(account, "keys_replaced" if replaced else "changed")
     return account
+
+
+ACCOUNT_WORDS = {
+    "connected": "A payment account was connected",
+    "keys_replaced": "The payment account's keys were replaced",
+    "changed": "The payment account was changed",
+}
+
+
+def _tell_owners(account, what):
+    """Email and SMS the people who manage the payment account (ADR-063's alert, ADR-065).
+    A message that cannot be queued never stops the change."""
+    from apps.messaging import services as messaging
+    from apps.organisations.models import Organisation
+
+    organisation = Organisation.objects.first()
+    business = (
+        (organisation.trading_name or organisation.legal_name) if organisation else "your business"
+    )
+    line = f"{ACCOUNT_WORDS[what]} at {business} ({account.mode} mode)."
+    messaging.notify_people_who_can(
+        "payments.account.manage",
+        kind="payment_account",
+        event_id=f"{account.pk}:{timezone.now().isoformat()}",
+        subject="Payment account changed",
+        text=f"{line} If this was not you, sign in to Alfa Calix POS and check Payments.",
+    )
 
 
 def _frozen(tenant_id):

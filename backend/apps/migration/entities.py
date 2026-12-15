@@ -1197,6 +1197,8 @@ ENTITIES = [
 EXCLUDED_MODELS = {
     "accounts.DeviceToken": "secret sign-in tokens: devices sign in again on the new system",
     "audit.AuditChainHead": "rebuilt on import from the last audit event",
+    "messaging.OutboundMessage": "emails and SMS waiting to go out or sent: operational, and a "
+    "moved business must not send them again",
     "migration.Arrival": "about a move onto this installation, not about the business",
     "migration.MoveReport": "about one move between two installations, kept by each of them",
     "approvals.ManagerPin": "PIN hashes, like passwords, never leave: managers set their PIN again",

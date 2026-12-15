@@ -30,7 +30,7 @@ On a **dedicated or local** server (`DEPLOYMENT_MODE` other than `shared`) the o
 - A moved account arrives switched off with no keys, as before; the new system decides how it gets its keys.
 
 ## What this does not do (stated plainly)
-- **No SMS or email alert.** The platform has no message channel yet. The in-app notice (one week, every owner) is the alert until it has one. A real alert should be added with that channel.
+- **Alert by email and SMS: added by ADR-065** (15 Dec 2026). A change to the payment account is emailed, and texted where there is a number, to everyone who manages it, when the server has a Brevo key. The in-app notice (one week, every owner) stays.
 - **A key typed into a page is still a secret in a browser.** The controls above make it much harder to steal or swap, not impossible. The strongest option remains a key the app never sees: a dedicated server's own key, or a provider connect flow if Paystack offers one (doc 28).
 - **One `PAYMENTS_KEY` protects every business on a shared server.** A compromise of the server and that key reaches all of them. This is the reason to give businesses that take real money a dedicated stack (doc 28, ADR-055).
 - **Rotating `PAYMENTS_KEY`** means owners enter their keys again; there is no re-encryption tool yet.

@@ -14,7 +14,8 @@ import { copyLine } from "./receipt-paper";
 import { ReceiptLogo, useReceiptContext } from "./receipt-logo";
 import { useReceiptOutput } from "./receipt-output";
 import { PaperReceipt, useReceiptPrinter } from "./receipt-printer";
-import { confirmedLine, hasAmount, receiptDate, receiptHeader, receiptText, saleTenders, shareReceipt } from "./receipt-text";
+import { shareReceiptPdf } from "./receipt-share";
+import { confirmedLine, hasAmount, receiptDate, receiptHeader, saleTenders } from "./receipt-text";
 
 const SYNC_TEXT = {
   pending: "Saved on this device. It will be sent to the server automatically.",
@@ -24,7 +25,12 @@ const SYNC_TEXT = {
 
 export { saleTenders };
 
-const SHARE_NOTE = { shared: "", copied: "Receipt copied. Paste it into WhatsApp or a message.", cancelled: "" };
+const SHARE_NOTE = {
+  shared: "",
+  cancelled: "",
+  saved: "Receipt saved as a PDF. Attach it in WhatsApp or a message.",
+  copied: "Receipt copied. Paste it into WhatsApp or a message.",
+};
 
 /** On-screen receipt for a sale recorded on this device. Follows its sync status. */
 export function Receipt({ sale: initial, onNewSale, primaryLabel = "New sale", copy = false }) {
@@ -56,9 +62,8 @@ export function Receipt({ sale: initial, onNewSale, primaryLabel = "New sale", c
 
   async function share() {
     setShareNote("");
-    const text = receiptText(sale, till.context ?? {}, { customerOwes: initial.customer_owes ?? null });
     try {
-      const outcome = await shareReceipt(text, { title: `Receipt ${sale.receipt_no}` });
+      const outcome = await shareReceiptPdf(sale, context, { customerOwes: initial.customer_owes ?? null });
       setShareNote(SHARE_NOTE[outcome]);
     } catch (error) {
       setShareNote(error.message);
