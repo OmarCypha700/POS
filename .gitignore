@@ -22,7 +22,7 @@ mobile/ios/App/build/
 # Environment and secrets
 .env
 .env.*
-!.env.example
+.env.example
 *.pem
 # Except the desktop pinning tests' certificates: public certificates only, no keys
 # (made by make_fixtures.py; CI checks no key is ever added).
@@ -46,6 +46,7 @@ Thumbs.db
 
 .claude/
 .github/
+.playwright-mcp/
 
 
 # Third-party programs downloaded for the local server (step 4B.2): not committed
