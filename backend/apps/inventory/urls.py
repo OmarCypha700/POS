@@ -2,6 +2,8 @@ from django.urls import path
 from rest_framework.routers import SimpleRouter
 
 from .api.views import (
+    ItemExportView,
+    ItemImportView,
     StockAdjustmentView,
     StockLevelViewSet,
     StockMovementViewSet,
@@ -16,6 +18,8 @@ router.register("stock-transfers", StockTransferViewSet, basename="stock-transfe
 router.register("stocktakes", StocktakeViewSet, basename="stocktake")
 
 urlpatterns = [
+    path("item-exports", ItemExportView.as_view(), name="item-export"),
+    path("item-imports", ItemImportView.as_view(), name="item-import"),
     path("stock-adjustments", StockAdjustmentView.as_view(), name="stock-adjustment"),
     *router.urls,
 ]

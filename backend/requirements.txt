@@ -6,6 +6,7 @@ drf-spectacular>=0.28
 django-cors-headers>=4.4
 dj-database-url>=2.2
 argon2-cffi>=23.1
+openpyxl>=3.1,<3.2  # item import and export as Excel files
 jsonschema>=4.23
 # Demo hosting (single process, no Docker): docs/10-DEMO-HOSTING.md
 whitenoise>=6.7

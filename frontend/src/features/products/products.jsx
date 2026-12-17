@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardCheck, History, ListPlus, Pencil, Plus, Search, Tags } from "lucide-react";
+import { ClipboardCheck, FileUp, History, ListPlus, Pencil, Plus, Search, Tags } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { DataTable } from "@/components/data-table";
@@ -18,6 +18,7 @@ import { api } from "@/services/api/client";
 
 import { Categories } from "./categories";
 import { CategorySelect } from "./category-select";
+import { ImportItems } from "./import-items";
 import { QuickAddProduct } from "./quick-add";
 import { StockFields } from "./stock-fields";
 import { hasSizes, needsDefaultName, parseCodes, variantLabel } from "./variant-logic";
@@ -252,6 +253,13 @@ export function Products() {
               Categories
             </Button>
           )}
+          {can("catalogue.product.create") && online && (
+            <Button variant="outline" className="flex-1 sm:flex-none" aria-expanded={panel === "import"}
+              onClick={() => setPanel((p) => (p === "import" ? null : "import"))}>
+              <FileUp aria-hidden="true" />
+              Import and export
+            </Button>
+          )}
           {can("catalogue.product.create") && (
             <Button className="flex-1 sm:flex-none" aria-expanded={panel === "add"}
               onClick={() => setPanel((p) => (p === "add" ? null : "add"))}>
@@ -272,6 +280,16 @@ export function Products() {
           branchId={branchId}
           branchName={branchName}
           onCreated={reload}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {panel === "import" && (
+        <ImportItems
+          canEdit={canEdit}
+          canStock={can("inventory.stock.adjust") && Boolean(branchId)}
+          branchId={branchId}
+          branchName={branchName}
+          onImported={reload}
           onClose={() => setPanel(null)}
         />
       )}

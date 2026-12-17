@@ -163,6 +163,9 @@ Each endpoint and the permission it needs; who holds it is in §1. `GET /api/v1/
 | GET | `/api/v1/goods-receipts` | `purchasing.supplier.view` |
 | POST | `/api/v1/goods-receipts` | `purchasing.goods.receive` |
 | GET | `/api/v1/goods-receipts/{pk}` | `purchasing.supplier.view` |
+| GET | `/api/v1/item-exports` | `catalogue.product.view` |
+| GET | `/api/v1/item-imports` | `catalogue.product.create` |
+| POST | `/api/v1/item-imports` | `catalogue.product.create` |
 | GET | `/api/v1/label-print-jobs` | `labels.label.print` |
 | POST | `/api/v1/label-print-jobs` | `labels.label.print` |
 | POST | `/api/v1/label-print-jobs/preview` | `labels.label.print` |

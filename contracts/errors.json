@@ -1,6 +1,12 @@
 {
   "description": "Stable error codes returned in the `code` field of RFC 9457 problem+json responses. Clients branch on these, never on `title` or `detail` text. Adding a code is backward-compatible; renaming or removing one is a breaking change.",
   "codes": {
+    "import_columns": "An item import file's first row must name the columns (at least name and price).",
+    "import_empty": "An item import file is empty or has no items.",
+    "import_has_errors": "Some rows of an item import need fixing; nothing was imported. The report is in the response.",
+    "import_unreadable": "An item import file could not be read as an Excel (.xlsx) workbook.",
+    "import_too_large": "An item import file is over 1 MB.",
+    "import_too_many": "An item import file has more than 2000 items.",
     "validation_error": "Request body failed validation; see `errors` for per-field messages.",
     "parse_error": "Request body is not valid JSON.",
     "not_authenticated": "No credentials supplied.",

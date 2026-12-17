@@ -1,5 +1,9 @@
+import base64
+
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_field
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
@@ -12,7 +16,7 @@ from apps.organisations.models import Branch
 from apps.platform_core.fields import ScopedPrimaryKeyRelatedField
 from apps.platform_core.policy import check, get_actor, scope_branch_ids
 
-from .. import services
+from .. import importer, services
 from ..models import (
     StockLevel,
     StockMovement,
@@ -620,3 +624,109 @@ class StocktakeViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
             actor=get_actor(request),
             reason=data.validated_data.get("reason", ""),
         )
+
+
+# ---------------------------------------------------------------- item import and export
+
+
+class ItemImportSerializer(serializers.Serializer):
+    csv = serializers.CharField(required=False, trim_whitespace=False)
+    xlsx = serializers.CharField(required=False, help_text="An Excel file, base64 encoded")
+    branch = ScopedPrimaryKeyRelatedField(Branch, required=False, allow_null=True)
+    dry_run = serializers.BooleanField(default=True)
+    existing_items = serializers.ChoiceField(
+        ["add", "update"],
+        default="add",
+        help_text="add: only new items. update: also change items found by SKU or barcode",
+    )
+
+    def validate(self, attrs):
+        if ("csv" in attrs) == ("xlsx" in attrs):
+            raise serializers.ValidationError("Send either csv or xlsx.")
+        return attrs
+
+
+def _file_response(table, fmt, name):
+    if fmt == "xlsx":
+        response = HttpResponse(importer.to_xlsx(table), content_type=importer.XLSX_TYPE)
+    else:
+        response = HttpResponse(importer.to_csv(table), content_type=importer.CSV_TYPE)
+        fmt = "csv"
+    response["Content-Disposition"] = f'attachment; filename="{name}.{fmt}"'
+    return response
+
+
+class ItemImportView(APIView):
+    """Bulk add items from a CSV or Excel file. With dry_run true (the default) it only checks
+    the file and reports; with dry_run false it creates every item, or none if any row is wrong."""
+
+    required_permissions = {
+        "GET": "catalogue.product.create",
+        "POST": "catalogue.product.create",
+    }
+
+    @extend_schema(request=ItemImportSerializer, responses={200: dict, 201: dict})
+    def post(self, request):
+        data = ItemImportSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        values = data.validated_data
+        if "xlsx" in values:
+            try:
+                raw = base64.b64decode(values["xlsx"], validate=True)
+            except ValueError:
+                raise serializers.ValidationError({"xlsx": "Not a valid file upload."}) from None
+            table = importer.table_from_xlsx(raw)
+        else:
+            table = importer.table_from_csv(values["csv"])
+        actor = get_actor(request)
+        branch = values.get("branch")
+        can_see_cost = check(actor, "catalogue.cost.view")
+        mode = values["existing_items"]
+        report = importer.check_rows(table, can_see_cost=can_see_cost, branch=branch, mode=mode)
+        if report["updated"] and not check(actor, "catalogue.product.edit"):
+            raise PermissionDenied("You cannot change existing products.")
+        if branch is not None and report["with_opening_stock"]:
+            if not check(actor, "inventory.stock.adjust", branch_id=branch.id):
+                raise PermissionDenied("You cannot set opening stock at this branch.")
+        if values["dry_run"]:
+            return Response(importer.plain_report(report))
+        report = importer.import_rows(
+            table, actor=actor, can_see_cost=can_see_cost, branch=branch, mode=mode
+        )
+        return Response(importer.plain_report(report), status=status.HTTP_201_CREATED)
+
+    @extend_schema(
+        parameters=[OpenApiParameter("file", str, enum=["csv", "xlsx"])],
+        responses={200: OpenApiTypes.BINARY},
+    )
+    def get(self, request):
+        """The template file: the columns and two example rows, as CSV or Excel."""
+        return _file_response(
+            importer.template_table(), request.query_params.get("file"), "items-template"
+        )
+
+
+class ItemExportView(APIView):
+    """Every active product in the import columns, as CSV or Excel, so the file can be edited
+    in a spreadsheet or used to set up another business."""
+
+    required_permissions = {"GET": "catalogue.product.view"}
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("file", str, enum=["csv", "xlsx"]),
+            OpenApiParameter("branch", str, description="Branch whose stock on hand is included"),
+        ],
+        responses={200: OpenApiTypes.BINARY},
+    )
+    def get(self, request):
+        actor = get_actor(request)
+        branch = None
+        if request.query_params.get("branch"):
+            branch = get_object_or_404(Branch, pk=request.query_params["branch"])
+            if not check(actor, "inventory.stock.view", branch_id=branch.id):
+                raise PermissionDenied("You cannot see stock at this branch.")
+        table = importer.export_table(
+            can_see_cost=check(actor, "catalogue.cost.view"), branch=branch
+        )
+        return _file_response(table, request.query_params.get("file"), "items")

@@ -1621,6 +1621,42 @@
       ]
     },
     {
+      "path": "/api/v1/item-exports",
+      "method": "GET",
+      "permission": "catalogue.product.view",
+      "allowed": [
+        "cashier",
+        "supervisor",
+        "stock_clerk",
+        "inventory_manager",
+        "branch_manager",
+        "general_manager",
+        "accountant",
+        "auditor",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/item-imports",
+      "method": "GET",
+      "permission": "catalogue.product.create",
+      "allowed": [
+        "inventory_manager",
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/item-imports",
+      "method": "POST",
+      "permission": "catalogue.product.create",
+      "allowed": [
+        "inventory_manager",
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
       "path": "/api/v1/label-print-jobs",
       "method": "GET",
       "permission": "labels.label.print",
