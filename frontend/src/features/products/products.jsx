@@ -245,7 +245,7 @@ export function Products() {
     <section className="grid gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-2xl font-semibold sm:text-[1.75rem]">Products and stock</h1>
-        <span className="flex w-full gap-2 sm:w-auto">
+        <span className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap">
           {canEdit && (
             <Button variant="outline" className="flex-1 sm:flex-none" aria-expanded={panel === "categories"}
               onClick={() => setPanel((p) => (p === "categories" ? null : "categories"))}>
