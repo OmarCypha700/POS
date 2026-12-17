@@ -45,7 +45,7 @@
 ## 4. A real Paystack QR (exit criterion 1, paying phase)
 
 1. Online, with Paystack **test** keys on the server and the payment account connected (doc 21).
-2. Tap a product, then **Online payment → QR code**. The QR appears on the till **and** on the customer screen, with "Scan to pay".
+2. Tap a product, then **Digital → QR code**. The QR appears on the till **and** on the customer screen, with "Scan to pay".
 3. Scan it from the customer screen with your phone. Pay with a Paystack test card or the test mobile money.
 4. The customer screen moves to **Paid** and the change, then **Thank you**.
 5. Note: was the QR large enough to scan from a normal customer distance? Any glare or blur?

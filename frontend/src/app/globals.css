@@ -16,6 +16,9 @@
    the item list room. */
 @custom-variant till-short (@media screen and (min-width: 48rem) and (min-height: 34rem) and (max-height: 46rem));
 
+/* A screen too short for a tall dialog (a phone on its side). */
+@custom-variant squat (@media screen and (max-height: 30rem));
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

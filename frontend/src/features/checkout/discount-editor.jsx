@@ -40,7 +40,7 @@ export function DiscountEditor({ id, label, current, currency, onApply, onCancel
           </Button>
         ))}
         <label htmlFor={id} className="sr-only">{label}</label>
-        <Input id={id} className="h-8 w-24" inputMode="decimal" value={value} autoFocus autoComplete="off"
+        <Input id={id} className="h-8 w-24 pointer-coarse:h-11" inputMode="decimal" value={value} autoFocus autoComplete="off"
           onChange={(e) => {
             setValue(e.target.value);
             setError("");

@@ -13,7 +13,7 @@ import { suggestedCash } from "./cart";
 import { changeMethod, removePayment, updatePayment } from "./payments";
 
 /** The ways of paying that happen outside the till and are recorded by hand. At the till
- * they are one button, "Online payment"; which one it was is a small choice under it. */
+ * they are one button, "Digital"; which one it was is a small choice under it. */
 export const ONLINE_METHODS = ["momo", "card", "bank_transfer"];
 const ONLINE_LABELS = { momo: "Mobile money", card: "Card", bank_transfer: "Bank transfer" };
 const selectClass = "h-10 w-full rounded-lg border bg-card pl-3 text-sm shadow-xs till-short:h-8";
@@ -25,8 +25,8 @@ const REFERENCE_HINT = {
 };
 
 /**
- * How the customer pays (step 3.1). Two buttons, Cash and Online payment (plus Credit for
- * staff allowed to sell on credit, step 3.3). With a payment account connected, Online payment
+ * How the customer pays (step 3.1). Two buttons, Cash and Digital (plus Credit for
+ * staff allowed to sell on credit, step 3.3). With a payment account connected, Digital
  * goes straight to the provider's flow (`provider`: available, open, locked, onOpen, onClose;
  * `providerSlot` is that flow). Without one, or offline, the cashier RECORDS a mobile money,
  * card or bank payment after checking it outside the app: nothing here verifies those.
@@ -91,7 +91,7 @@ export function PaymentPanel({
             >
               {[
                 ["cash", "Cash", "Cash"],
-                ["online", "Online payment", "Online payment"],
+                ["online", "Digital", "Digital payment"],
                 ...(takesCredit ? [["credit", "Credit", "Credit"]] : []),
               ].map(([kind, text, name]) => {
                 const pressed = kind === "online" ? ONLINE_METHODS.includes(row.method) : row.method === kind;
@@ -101,7 +101,7 @@ export function PaymentPanel({
                     type="button"
                     size="sm"
                     variant={pressed ? "default" : "outline"}
-                    className="h-auto min-h-8 px-2 leading-tight whitespace-normal till-short:min-h-7"
+                    className="h-auto min-h-8 px-2 leading-tight whitespace-normal pointer-coarse:min-h-11 till-short:min-h-7"
                     aria-pressed={pressed}
                     aria-label={name}
                     disabled={locked}
@@ -177,12 +177,12 @@ export function PaymentPanel({
             />
             {row.method === "cash" && single && (
               <div className="flex flex-wrap gap-1">
-                <Button type="button" size="sm" variant="secondary" className="px-2 text-xs till-short:h-7" disabled={nothingDue}
+                <Button type="button" size="sm" variant="secondary" className="px-2 text-xs pointer-coarse:h-11 till-short:h-7" disabled={nothingDue}
                   onClick={() => onChange(updatePayment(payments, row.key, { amount: total }))}>
                   Exact
                 </Button>
                 {suggestedCash(total, currency).map((amount) => (
-                  <Button key={amount} type="button" size="sm" variant="secondary" className="px-2 text-xs till-short:h-7"
+                  <Button key={amount} type="button" size="sm" variant="secondary" className="px-2 text-xs pointer-coarse:h-11 till-short:h-7"
                     onClick={() => onChange(updatePayment(payments, row.key, { amount }))}>
                     {formatMoney(amount, currency)}
                   </Button>

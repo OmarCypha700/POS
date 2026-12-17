@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronUp, Minus, Plus, Search, ShoppingBag, Split, Trash2 } from "lucide-react";
+import { ChevronUp, Minus, Plus, Search, ShoppingBag, Split, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -57,6 +57,7 @@ import {
 } from "./payments";
 import { Receipt } from "./receipt";
 import { useBarcodeScanner } from "./scanner";
+import { useCompactScreen, useSaleDialog } from "./use-sale-dialog";
 
 const STOCK_PILL = {
   ok: "bg-muted text-muted-foreground",
@@ -143,7 +144,12 @@ function Till({ above }) {
   // Phones (step: till bottom bar): while the sale panel is scrolled out of view, a bar at the
   // bottom of the screen keeps the total and a way to pay in reach.
   const formRef = useRef(null);
-  const [panelInView, setPanelInView] = useState(true);
+  // On a small screen the sale panel is a dialog that "Pay" opens (it is beside the products
+  // on a wide one).
+  const compact = useCompactScreen();
+  const [saleOpen, setSaleOpen] = useState(false);
+  const dialog = compact && saleOpen && !receipt;
+  useSaleDialog({ open: dialog, onClose: () => setSaleOpen(false), panelRef: formRef });
   const [touched, setTouched] = useState(null);
   const paymentRef = useRef(null);
   const permissions = till.context.permissions ?? [];
@@ -195,7 +201,7 @@ function Till({ above }) {
   const { loading: shiftLoading, shift: openShift } = useOpenShift();
   const { show: showShiftDialog } = useShiftUi();
   const notify = useNotify();
-  // Online payment goes straight to the provider when the business has a payment account and
+  // The Digital button goes straight to the provider when the business has a payment account and
   // this till is online and allowed to use it; otherwise it is recorded by hand.
   const [providerOpen, setProviderOpen] = useState(false);
   const [providerBusy, setProviderBusy] = useState(false);
@@ -280,6 +286,7 @@ function Till({ above }) {
     try {
       const sale = await sell(lines, payments, customer?.id ?? null, { saleDiscount, approvals, saleId });
       setReceipt(sale);
+      setSaleOpen(false);
       resetSale();
       setThanksTotal(totals.total);
       await dropResumed();
@@ -341,6 +348,7 @@ function Till({ above }) {
     await holdSale(repo, { context: till.context, cart: lines, customer, saleDiscount, total: totals.total });
     await dropResumed();
     resetSale();
+    setSaleOpen(false);
     setNotice("Sale held. Find it under Held sales.");
     setHeldVersion((n) => n + 1);
   }
@@ -371,17 +379,9 @@ function Till({ above }) {
     setTimeout(() => searchRef.current?.focus(), 0);
   }
 
-  useEffect(() => {
-    const form = formRef.current;
-    if (!form || typeof IntersectionObserver === "undefined") return undefined;
-    const observer = new IntersectionObserver(([entry]) => setPanelInView(entry.isIntersecting));
-    observer.observe(form);
-    return () => observer.disconnect();
-  }, [receipt]);
-
-  function goToPayment() {
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    formRef.current?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+  function openSale(withHeld = false) {
+    setSaleOpen(true);
+    if (withHeld) setShowHeld(true);
   }
 
   const approval = approvalAsk && (
@@ -400,7 +400,7 @@ function Till({ above }) {
   const columns = receipt
     ? ""
     : `md:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem] till:grid-rows-[minmax(0,1fr)] ${
-        lines.length > 0 ? "pb-24 md:pb-0" : ""
+        lines.length > 0 || heldCount > 0 ? "pb-24 md:pb-0" : ""
       }`;
 
   return (
@@ -416,6 +416,7 @@ function Till({ above }) {
         <h1 id="products-heading" className="sr-only">
           Products
         </h1>
+        {notice && !dialog && <p role="status" className="text-sm text-warning md:hidden">{notice}</p>}
         <Label htmlFor="product-search" className="sr-only">Search or scan</Label>
         <div className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
@@ -426,7 +427,7 @@ function Till({ above }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onSearchKey}
-            placeholder="Search or scan: name, SKU or barcode"
+            placeholder="Search or scan an item"
             autoComplete="off"
             autoFocus
           />
@@ -438,7 +439,7 @@ function Till({ above }) {
                 key={category.id ?? "all"}
                 type="button"
                 size="sm"
-                className="h-9 rounded-full px-4"
+                className="h-9 rounded-full px-4 pointer-coarse:h-11"
                 variant={shownCategory === category.id ? "default" : "outline"}
                 aria-pressed={shownCategory === category.id}
                 onClick={() => setCategoryId(category.id)}
@@ -492,21 +493,42 @@ function Till({ above }) {
       )}
       </div>
 
+      {!receipt && dialog && (
+        <button type="button" tabIndex={-1} aria-label="Close the sale" onClick={() => setSaleOpen(false)}
+          className="no-print fixed inset-0 z-40 animate-in cursor-default bg-foreground/40 duration-200 fade-in-0 md:hidden" />
+      )}
       {!receipt && (
-      <form ref={formRef} onSubmit={complete} aria-labelledby="cart-heading" className="flex scroll-mt-20 flex-col gap-3 self-start rounded-2xl border bg-card p-4 shadow-card max-md:overflow-clip md:sticky md:top-20 till:static till:h-full till:min-h-0 till:self-stretch till:gap-2.5 till:overflow-y-auto till:p-3.5 till-short:gap-1.5 till-short:p-3">
-        <div className="flex shrink-0 items-center justify-between gap-2">
-          <h2 id="cart-heading" className="flex items-baseline gap-2 text-lg font-semibold">
-            Current sale{" "}
+      <form ref={formRef} onSubmit={complete} aria-labelledby="cart-heading"
+        role={dialog ? "dialog" : undefined} aria-modal={dialog ? "true" : undefined} tabIndex={dialog ? -1 : undefined}
+        className={`flex scroll-mt-20 flex-col gap-3 self-start rounded-2xl border bg-card p-4 shadow-card max-md:pb-0 md:sticky md:top-20 till:static till:h-full till:min-h-0 till:self-stretch till:gap-2.5 till:overflow-y-auto till:p-3.5 till-short:gap-1.5 till-short:p-3 ${
+          saleOpen
+            ? "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-50 max-md:max-h-[94dvh] max-md:animate-in max-md:overflow-y-auto max-md:overscroll-contain max-md:rounded-b-none max-md:rounded-t-3xl max-md:border-x-0 max-md:border-b-0 max-md:duration-200 max-md:slide-in-from-bottom-8 squat:max-h-dvh squat:rounded-t-none outline-none"
+            : "max-md:hidden"
+        }`}>
+        {/* Phones: the title and the close button on one line, the item count and Held sales under
+            them. Wider screens keep the title and count on the left, Held sales on the right. */}
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 md:flex md:justify-between">
+          <div className="contents md:flex md:items-baseline md:gap-2">
+            <h2 id="cart-heading" className="text-lg font-semibold max-md:col-start-1 max-md:row-start-1">
+              Current sale
+            </h2>
             {lines.length > 0 && (
-              <span className="font-sans text-sm font-normal text-muted-foreground" data-testid="cart-count">
+              <span className="text-sm font-normal text-muted-foreground max-md:col-start-1 max-md:row-start-2" data-testid="cart-count">
                 {lines.length} {lines.length === 1 ? "item" : "items"}
               </span>
             )}
-          </h2>
-          <Button type="button" size="sm" variant="outline" onClick={() => setShowHeld((v) => !v)}
-            aria-expanded={showHeld}>
-            Held sales{heldCount > 0 ? ` (${heldCount})` : ""}
-          </Button>
+          </div>
+          <div className="contents md:flex md:items-center md:gap-1.5">
+            <Button type="button" size="sm" variant="outline" onClick={() => setShowHeld((v) => !v)}
+              aria-expanded={showHeld} className="max-md:col-start-2 max-md:row-start-2">
+              Held sales{heldCount > 0 ? ` (${heldCount})` : ""}
+            </Button>
+            <Button type="button" size="icon-sm" variant="ghost" aria-label="Close the sale"
+              className="justify-self-end md:hidden max-md:col-start-2 max-md:row-start-1"
+              onClick={() => setSaleOpen(false)}>
+              <X aria-hidden="true" />
+            </Button>
+          </div>
         </div>
         {showHeld && (
           <div className="shrink-0 till:max-h-48 till:overflow-y-auto">
@@ -525,7 +547,7 @@ function Till({ above }) {
           ref={linesRef}
           aria-label="Items in this sale"
           tabIndex={lines.length > 4 ? 0 : undefined}
-          className={`relative -mx-1 grid max-h-[18.5rem] shrink-0 content-start gap-2 overflow-y-auto overscroll-contain px-1 [scrollbar-width:thin] ${
+          className={`relative -mx-1 grid max-h-[18.5rem] max-md:max-h-none shrink-0 content-start gap-2 overflow-y-auto overscroll-contain px-1 [scrollbar-width:thin] ${
             lines.length > 0 ? "till:max-h-none till:min-h-[5.5rem] till:flex-1 till:basis-0" : "till:hidden"
           }`}
         >
@@ -555,7 +577,7 @@ function Till({ above }) {
                   <label htmlFor={id} className="sr-only">Quantity of {line.item.name}</label>
                   <Input
                     id={id}
-                    className="h-8 w-16 text-center tabular-nums"
+                    className="h-8 w-16 text-center tabular-nums pointer-coarse:h-11"
                     inputMode="decimal"
                     value={line.quantity}
                     aria-invalid={!isValidQuantity(line.quantity)}
@@ -707,10 +729,10 @@ function Till({ above }) {
         </div>
         {/* Phones: the total and the buttons that finish the sale stay pinned at the bottom of the
             panel while it is on screen. Wider screens show them in the normal flow, stacked. */}
-        <div className="grid shrink-0 gap-3 till:sticky till:bottom-0 till:gap-2 till:bg-card max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:-mb-4 max-md:border-t max-md:bg-[inherit] max-md:px-4 max-md:pt-3 max-md:pb-4">
-          <p className="flex items-baseline justify-between gap-3 rounded-xl bg-highlight/15 px-4 py-3 ring-1 ring-highlight/40 ring-inset md:hidden">
+        <div className="grid shrink-0 gap-3 till:sticky till:bottom-0 till:gap-2 till:bg-card max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-[inherit] max-md:px-4 max-md:pt-3 max-md:pb-[max(1rem,env(safe-area-inset-bottom))] squat:max-md:pt-2 squat:max-md:pb-2">
+          <p className="flex items-baseline justify-between gap-3 rounded-xl bg-highlight/15 px-4 py-3 ring-1 ring-highlight/40 ring-inset squat:py-1 md:hidden">
             <span className="font-medium">Total</span>
-            <span className="text-3xl font-semibold tracking-tight tabular-nums">
+            <span className="text-2xl font-semibold tracking-tight tabular-nums squat:text-xl">
               {formatMoney(totals.total, currency)}
             </span>
           </p>
@@ -736,7 +758,7 @@ function Till({ above }) {
               type="button"
               size="lg"
               variant="outline"
-              className="gap-1.5 px-3 text-sm till-short:h-10"
+              className="gap-1.5 px-3 text-sm till-short:h-10 squat:h-11"
               aria-label="Split payment"
               title="Split payment: add another way to pay"
               disabled={!canSplit(lines.length, totals.total)}
@@ -745,14 +767,14 @@ function Till({ above }) {
               <Split aria-hidden="true" />
               Split
             </Button>
-            <Button type="submit" size="lg" className="min-w-0 flex-1 px-3 leading-tight whitespace-normal till-short:h-10 till-short:text-sm" disabled={!canComplete}>
+            <Button type="submit" size="lg" className="min-w-0 flex-1 px-3 leading-tight whitespace-normal till-short:h-10 till-short:text-sm squat:h-11" disabled={!canComplete}>
               {busy ? "Saving…" : discountOver ? "Ask a manager and complete" : "Complete sale"}
             </Button>
             <Button
               type="button"
               size="lg"
               variant="outline"
-              className="px-3 text-sm till-short:h-10"
+              className="px-3 text-sm till-short:h-10 squat:h-11"
               aria-label="Hold sale"
               disabled={lines.length === 0 || busy || hasConfirmedPayment(payments)}
               title={hasConfirmedPayment(payments) ? "A payment confirmed by the provider is on this sale: complete it." : "Hold sale"}
@@ -765,26 +787,34 @@ function Till({ above }) {
       </form>
       )}
 
-      {!receipt && lines.length > 0 && !panelInView && (
+      {!receipt && !dialog && (lines.length > 0 || heldCount > 0) && (
         <div
           role="region"
           aria-label="Sale total"
-          className="no-print fixed inset-x-0 bottom-0 z-40 animate-in border-t bg-card px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lift duration-200 fade-in-0 slide-in-from-bottom-4 md:hidden"
+          className="no-print fixed inset-x-0 bottom-0 z-30 animate-in border-t bg-card px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] shadow-lift duration-200 fade-in-0 slide-in-from-bottom-4 md:hidden"
         >
           <div className="mx-auto flex max-w-xl items-center gap-3">
-            <div className="grid min-w-0 flex-1">
-              <span className="text-xs text-muted-foreground">
-                Total, {lines.length} {lines.length === 1 ? "item" : "items"}
-              </span>
-              <span className="truncate text-2xl leading-tight font-semibold tracking-tight tabular-nums"
-                data-testid="bar-total">
-                {formatMoney(totals.total, currency)}
-              </span>
-            </div>
-            <Button type="button" size="lg" onClick={goToPayment}>
-              <ChevronUp aria-hidden="true" />
-              Pay
-            </Button>
+            {lines.length > 0 ? (
+              <>
+                <button type="button" onClick={() => openSale()} className="grid min-w-0 flex-1 cursor-pointer justify-items-start text-left">
+                  <span className="text-xs text-muted-foreground">
+                    Total, {lines.length} {lines.length === 1 ? "item" : "items"}
+                  </span>
+                  <span className="truncate text-xl leading-tight font-semibold tracking-tight tabular-nums"
+                    data-testid="bar-total">
+                    {formatMoney(totals.total, currency)}
+                  </span>
+                </button>
+                <Button type="button" size="lg" onClick={() => openSale()}>
+                  <ChevronUp aria-hidden="true" />
+                  Pay
+                </Button>
+              </>
+            ) : (
+              <Button type="button" size="lg" variant="outline" className="w-full" onClick={() => openSale(true)}>
+                Held sales ({heldCount})
+              </Button>
+            )}
           </div>
         </div>
       )}

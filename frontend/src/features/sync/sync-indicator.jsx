@@ -48,6 +48,8 @@ export function SyncIndicator() {
   // The browser can be online while the server is unreachable (server down, bad Wi-Fi).
   const unreachable = online && status.lastError === "network_error";
   const connection = !online ? "Offline" : unreachable ? "Can't reach the server" : "Online";
+  // The same, short enough for a phone's header.
+  const shortConnection = !online ? "Offline" : unreachable ? "No server" : "Online";
 
   const stale =
     status.waiting > 0 &&
@@ -62,22 +64,28 @@ export function SyncIndicator() {
       aria-live="polite"
       className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm sm:gap-x-3"
       data-testid="sync-indicator"
+      title={`${connection}. ${message}`}
     >
       {/* The words wrap among themselves, so Sync now stays at the end of the first line. */}
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
+      <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-x-2 gap-y-1 sm:flex-wrap sm:gap-x-3">
         <span
-          className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ${
+          className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap ${
             good ? "bg-success/12 text-success" : "bg-highlight/20 text-highlight-foreground dark:text-highlight"
           }`}
         >
           {good ? <Cloud aria-hidden="true" className="size-3.5" /> : <CloudOff aria-hidden="true" className="size-3.5" />}
-          {connection}
+          <span className="max-sm:sr-only">{connection}</span>
+          <span aria-hidden="true" className="sm:hidden">{shortConnection}</span>
         </span>
-        <span className={allSent ? "text-muted-foreground" : "font-medium"}>{message}</span>
+        {/* On a phone "Everything sent" is left out (the pill says online; Sync now is beside it),
+            and anything else is one line that is cut with an ellipsis, not wrapped. */}
+        <span className={`min-w-0 max-sm:truncate ${allSent ? "text-muted-foreground max-sm:sr-only" : "font-medium"}`}>
+          {message}
+        </span>
         {status.needsAttention > 0 && (
           <Link
             href="/attention/"
-            className="inline-flex h-7 items-center gap-1 rounded-full bg-destructive/10 px-2.5 text-xs font-medium text-destructive hover:bg-destructive/15"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-destructive/10 px-2.5 text-xs font-medium whitespace-nowrap text-destructive hover:bg-destructive/15"
           >
             {status.needsAttention} need{status.needsAttention === 1 ? "s" : ""} attention
           </Link>

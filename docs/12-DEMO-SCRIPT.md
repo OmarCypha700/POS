@@ -30,7 +30,7 @@ Accounts (all share the demo password): `owner@demo.test`, `manager@demo.test`, 
 - Tap **Milo 400g** twice and type `6001002` + Enter in the search box (a barcode scanner does the same). Peak Milk is added.
 - Tap **GHS 100.00** (or type it): the change is shown. **Complete sale**.
 - The receipt switches to **"Sent to the server."** within a couple of seconds. **Print** works with any printer the computer has.
-- **Other payment methods (step 3.1):** add **Milo 400g**, press **Online payment** (then **Paid by** shows Mobile money; the amount owed is filled in), change it to `20`, type a reference, press **Split** (cash 15.00 is added for the rest), change the cash to `20`. Change shows **GHS 5.00**. The receipt lists both payments and stars the MoMo line: *recorded by the cashier, not verified by this app*. Point out that the app never checks MoMo or card payments; the cashier must look at the confirmation message or the card machine.
+- **Other payment methods (step 3.1):** add **Milo 400g**, press **Digital** (then **Paid by** shows Mobile money; the amount owed is filled in), change it to `20`, type a reference, press **Split** (cash 15.00 is added for the rest), change the cash to `20`. Change shows **GHS 5.00**. The receipt lists both payments and stars the MoMo line: *recorded by the cashier, not verified by this app*. Point out that the app never checks MoMo or card payments; the cashier must look at the confirmation message or the card machine.
 
 ## 3. Keep selling with no internet (3 min)
 
@@ -219,7 +219,7 @@ The demo uses the **fake provider**: no real money moves, and its answers depend
 
 Fake provider customer numbers: ending in **1** pays (after about 5 seconds), **0** declines, **8** pays a different amount, **9** never answers, and a payment from a number ending in **3** pays but its refund is refused.
 
-- As the cashier at Till 1, ring up a sale. Under the payments, press **Online payment**: with a payment account connected and the till online it goes straight to the provider (no extra button); with none, or offline, it records MoMo, card or bank by hand as before (**Record it by hand instead** is always there). Type 0241234561 and press **Ask the customer to pay**. The till waits ("Waiting for the customer to approve on their phone…"), then shows **Paid, confirmed by the provider.** The payment becomes a locked row for exactly what the provider confirmed; complete the sale.
+- As the cashier at Till 1, ring up a sale. Under the payments, press **Digital**: with a payment account connected and the till online it goes straight to the provider (no extra button); with none, or offline, it records MoMo, card or bank by hand as before (**Record it by hand instead** is always there). Type 0241234561 and press **Ask the customer to pay**. The till waits ("Waiting for the customer to approve on their phone…"), then shows **Paid, confirmed by the provider.** The payment becomes a locked row for exactly what the provider confirmed; complete the sale.
 - Try 0241234560 (declined: nothing is counted) and 0241234568 ("The provider confirmed a different amount. It is not counted: a manager will check it.").
 - Choose **QR code** instead and press **Show the QR code**: the customer scans it and pays on their own phone. (The fake provider's page goes nowhere; with a real test account it opens the provider's checkout.)
 - Try 0241234569 and wait: "No answer yet. Take the payment another way." Press **Take payment another way**, take cash and complete the sale. The sale is never blocked.
