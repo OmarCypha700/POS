@@ -1,5 +1,7 @@
 "use client";
 
+import { TableScreenSkeleton } from "@/components/skeleton-screens";
+import { SkeletonTable } from "@/components/skeleton";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -89,7 +91,7 @@ export function AuditLog() {
 
   const loading = page.query !== query || loadingMore;
   const error = page.query === query ? page.error : "";
-  if (!till.context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!till.context) return <TableScreenSkeleton filters selects={1} columns={5} />;
   if (!online) {
     return (
       <section className="grid gap-2">
@@ -137,7 +139,7 @@ export function AuditLog() {
           <EventTable day={day} events={events} />
         </div>
       ))}
-      {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {loading && <SkeletonTable rows={5} columns={4} />}
       {page.next && !loading && (
         <Button variant="outline" className="w-fit" onClick={more}>
           Show older

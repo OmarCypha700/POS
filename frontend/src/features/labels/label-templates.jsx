@@ -1,7 +1,9 @@
 "use client";
 
+import { Archive, ArchiveRestore, Copy, FileText, MoreHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { ActionMenu } from "@/components/action-menu";
 import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -104,22 +106,23 @@ export function Templates({ onChanged, canPrint = false }) {
                   <Button type="button" size="sm" variant="outline" onClick={() => setEditing(editing === t.id ? null : t.id)}>
                     Change
                   </Button>
-                  <Button type="button" size="sm" variant="outline" onClick={() => copy(t)}>
-                    Copy
-                  </Button>
-                  {canPrint && t.is_active && (
-                    <Button type="button" size="sm" variant="outline" disabled={testing === t.id} onClick={() => testPage(t)}>
-                      {testing === t.id ? "Making…" : "Test page"}
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
+                  <ActionMenu
+                    ariaLabel={`More for ${t.name}`}
+                    icon={MoreHorizontal}
+                    chevron={false}
                     variant="ghost"
-                    onClick={() => act(api.patch(`/api/v1/label-templates/${t.id}`, { is_active: !t.is_active }))}
-                  >
-                    {t.is_active ? "Archive" : "Bring back"}
-                  </Button>
+                    size="icon-sm"
+                    items={[
+                      { label: "Copy", icon: Copy, onClick: () => copy(t) },
+                      canPrint && t.is_active && { label: testing === t.id ? "Making…" : "Test page", icon: FileText, disabled: testing === t.id, onClick: () => testPage(t) },
+                      {
+                        label: t.is_active ? "Archive" : "Bring back",
+                        icon: t.is_active ? Archive : ArchiveRestore,
+                        separatorBefore: true,
+                        onClick: () => act(api.patch(`/api/v1/label-templates/${t.id}`, { is_active: !t.is_active })),
+                      },
+                    ]}
+                  />
                 </span>
               </li>
             ))}

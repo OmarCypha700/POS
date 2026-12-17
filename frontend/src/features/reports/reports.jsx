@@ -1,5 +1,6 @@
 "use client";
 
+import { ReportScreenSkeleton } from "@/components/skeleton-screens";
 import { useEffect, useMemo, useState } from "react";
 
 import { BarList, ColumnTrend, StatGrid, StatTile } from "@/components/data-viz";
@@ -104,7 +105,7 @@ export function ReportBrowser({
     }
   }
 
-  if (!till.context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!till.context) return <ReportScreenSkeleton />;
   if (!reports.length) {
     return <p className="text-sm text-muted-foreground">{noAccess}</p>;
   }
@@ -201,7 +202,7 @@ export function ReportBrowser({
       )}
       </div>
       <FormError>{download.error}</FormError>
-      {loading && !data && !state.error && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {loading && !data && !state.error && <ReportScreenSkeleton withHeading={false} />}
       {state.error && <FormError>{state.error}</FormError>}
       {data && visuals.headline.length > 0 && (
         <StatGrid className={loading ? "opacity-60" : ""}>

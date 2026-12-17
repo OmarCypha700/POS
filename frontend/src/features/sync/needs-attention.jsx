@@ -1,5 +1,6 @@
 "use client";
 
+import { ListScreenSkeleton } from "@/components/skeleton-screens";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -101,7 +102,7 @@ export function NeedsAttention() {
     };
   }, [engine, status?.needsAttention]);
 
-  if (entries === null) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (entries === null) return <ListScreenSkeleton />;
 
   return (
     <section className="grid gap-4">

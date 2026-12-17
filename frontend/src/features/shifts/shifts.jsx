@@ -1,5 +1,7 @@
 "use client";
 
+import { DetailScreenSkeleton, TableScreenSkeleton } from "@/components/skeleton-screens";
+import { SkeletonTable } from "@/components/skeleton";
 import Big from "big.js";
 import { useEffect, useState } from "react";
 
@@ -69,7 +71,7 @@ function DeviceShifts() {
     };
   }, [repo, till.context?.register_id, shiftVersion, status?.waiting]);
 
-  if (!rows) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!rows) return <TableScreenSkeleton tabs={2} />;
   if (!rows.length) return <p className="text-sm text-muted-foreground">No shifts on this till yet. Open one from Checkout.</p>;
   const expected = (s) => s.server_expected_cash ?? s.expected_cash;
   const difference = (s) => s.server_difference ?? s.difference;
@@ -160,7 +162,7 @@ function ServerShifts() {
           </Button>
         ))}
       </div>
-      {state.loading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {state.loading && <SkeletonTable rows={5} columns={4} />}
       <FormError>{state.error}</FormError>
       {state.items && (
         <DataTable
@@ -245,7 +247,7 @@ function ShiftDetail({ id }) {
       cancelled = true;
     };
   }, [id]);
-  if (state.loading) return <p className="text-muted-foreground">Loading…</p>;
+  if (state.loading) return <DetailScreenSkeleton />;
   if (state.error) return <FormError>{state.error}</FormError>;
   const { shift } = state;
   const currency = shift.currency;

@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonList } from "@/components/skeleton";
 import { useEffect, useState } from "react";
 
 import { FormError } from "@/components/form-field";
@@ -59,7 +60,7 @@ export function ChooseRegister() {
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-2">
-        {registers === null && !error && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {registers === null && !error && <SkeletonList rows={2} />}
         {registers?.map((register) => (
           <Button
             key={register.id}

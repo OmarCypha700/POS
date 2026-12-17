@@ -1,5 +1,6 @@
 "use client";
 
+import { TableScreenSkeleton } from "@/components/skeleton-screens";
 import { useEffect, useState } from "react";
 
 import { DataTable } from "@/components/data-table";
@@ -34,10 +35,10 @@ export function MoveReport() {
   }, [online, allowed]);
 
   // Who is signed in isn't known until the till has loaded.
-  if (till.loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (till.loading) return <TableScreenSkeleton filters selects={2} columns={5} />;
   if (!allowed) return <p className="text-sm text-muted-foreground">Only the owner can see the move report.</p>;
   if (!online && !state.report) return <p className="text-sm text-muted-foreground">Connect to see the move report.</p>;
-  if (state.loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (state.loading) return <TableScreenSkeleton filters selects={2} columns={5} />;
   if (state.error) return <FormError>{state.error}</FormError>;
   if (!state.report) return <p className="text-sm text-muted-foreground">This business has not been moved.</p>;
   return <Report report={state.report} />;

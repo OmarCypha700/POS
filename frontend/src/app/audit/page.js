@@ -1,3 +1,4 @@
+import { TableScreenSkeleton } from "@/components/skeleton-screens";
 import { Suspense } from "react";
 
 import { AuditLog } from "@/features/audit/audit-log";
@@ -9,7 +10,7 @@ export default function AuditPage() {
   return (
     <SignedInShell>
       {/* The filters come from the address bar, known only in the browser. */}
-      <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+      <Suspense fallback={<TableScreenSkeleton filters selects={1} columns={5} />}>
         <AuditLog />
       </Suspense>
     </SignedInShell>

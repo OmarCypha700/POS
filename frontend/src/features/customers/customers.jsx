@@ -1,5 +1,7 @@
 "use client";
 
+import { DetailScreenSkeleton, TableScreenSkeleton } from "@/components/skeleton-screens";
+import { SkeletonTable } from "@/components/skeleton";
 import Big from "big.js";
 import { Eye } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -30,7 +32,7 @@ export function Customers() {
   const { till } = useSync();
   const [openId, setOpenId] = useState(null);
   const permissions = till.context?.permissions ?? [];
-  if (!till.context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!till.context) return <TableScreenSkeleton buttons={1} filters selects={1} />;
   if (openId) return <CustomerDetail id={openId} onBack={() => setOpenId(null)} permissions={permissions} />;
   return <CustomerList onOpen={setOpenId} permissions={permissions} />;
 }
@@ -99,7 +101,7 @@ function CustomerList({ onOpen, permissions }) {
       </div>
 
       {rows === null ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <SkeletonTable rows={6} columns={4} />
       ) : (
         <DataTable
           label="Customers"
@@ -237,7 +239,7 @@ function CustomerDetail({ id, onBack, permissions }) {
     // Refetched after this page records something and after each successful sync.
   }, [repo, id, online, isLocal, loaded, changed, status?.lastSuccessAt]);
 
-  if (customer === null) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (customer === null) return <DetailScreenSkeleton />;
   if (customer === false) {
     return (
       <section className="grid gap-2">

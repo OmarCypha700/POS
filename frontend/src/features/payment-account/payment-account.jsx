@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonCard } from "@/components/skeleton";
 import { useCallback, useEffect, useState } from "react";
 
 import { FormError } from "@/components/form-field";
@@ -360,7 +361,7 @@ export function PaymentAccount() {
       </div>
       {!online && <p className="text-sm text-muted-foreground">Connect to the internet to manage the account.</p>}
       <FormError>{error}</FormError>
-      {accounts === null && online && !error && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {accounts === null && online && !error && <SkeletonCard lines={4} />}
       {accounts?.length === 0 && <p className="text-sm">No payment account is connected yet.</p>}
       {accounts?.map((account) => (
         <AccountCard key={account.id} account={account} fields={fieldsFor(account.provider)} onChanged={refresh} />

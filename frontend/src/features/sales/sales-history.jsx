@@ -1,5 +1,7 @@
 "use client";
 
+import { SkeletonCard, SkeletonTable } from "@/components/skeleton";
+import { DetailScreenSkeleton } from "@/components/skeleton-screens";
 import { Eye, History, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -154,7 +156,7 @@ function SaleCorrections({ source, fromServer, onClose, receipt = null, onList =
     load();
   }, [load, status]);
 
-  if (local === null) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (local === null) return <SkeletonCard lines={3} />;
   const sale = returnableSale(source, { local, fromServer });
   if (mode && typeof mode === "object") {
     return (
@@ -238,7 +240,7 @@ function DeviceSales() {
       />
     );
   }
-  if (sales === null) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (sales === null) return <SkeletonTable rows={4} columns={4} />;
   const flags = (sale) => (
     <span className="flex flex-wrap items-center gap-1">
       <SyncBadge status={sale.sync_status} />
@@ -317,7 +319,7 @@ function ServerSales({ onOpen }) {
     };
   }, [online]);
 
-  if (state.loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (state.loading) return <DetailScreenSkeleton rows={3} />;
   if (state.error) return <FormError>{state.error}</FormError>;
   const till = (sale) => state.names.get(sale.register) ?? "Register";
   return (

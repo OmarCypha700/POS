@@ -1,5 +1,6 @@
 "use client";
 
+import { TableScreenSkeleton } from "@/components/skeleton-screens";
 import { Eye, LockOpen, UserCheck, UserX } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -92,7 +93,7 @@ export function Staff() {
     );
   }
   if (data.error) return <FormError>{data.error}</FormError>;
-  if (data.loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (data.loading) return <TableScreenSkeleton buttons={1} />;
 
   const myId = sessionStore.getSession()?.membership_id;
   const me = data.members.find((m) => m.id === myId) ?? { id: myId, assignments: [] };

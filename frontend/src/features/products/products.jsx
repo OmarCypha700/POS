@@ -1,9 +1,12 @@
 "use client";
 
-import { ClipboardCheck, FileUp, History, ListPlus, Pencil, Plus, Search, Tags } from "lucide-react";
+import { SkeletonTable } from "@/components/skeleton";
+import { ClipboardCheck, Download, FileUp, History, ListPlus, MoreHorizontal, Pencil, Plus, Search, Tags } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { ActionMenu } from "@/components/action-menu";
 import { DataTable } from "@/components/data-table";
+import { Dialog } from "@/components/dialog";
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +21,7 @@ import { api } from "@/services/api/client";
 
 import { Categories } from "./categories";
 import { CategorySelect } from "./category-select";
+import { downloadFile } from "./download-file";
 import { ImportItems } from "./import-items";
 import { QuickAddProduct } from "./quick-add";
 import { StockFields } from "./stock-fields";
@@ -42,7 +46,8 @@ export function Products() {
   const [categories, setCategories] = useState([]);
   const [state, setState] = useState({ loading: true });
   const [version, setVersion] = useState(0);
-  const [panel, setPanel] = useState(null); // null | "add" | "categories"
+  const [panel, setPanel] = useState(null); // null | "add" | "categories" | "import"
+  const [fileError, setFileError] = useState("");
   const [open, setOpen] = useState(null); // { key, mode: "edit" | "size" | "count" }
   const reload = useCallback(() => {
     setVersion((v) => v + 1);
@@ -105,6 +110,16 @@ export function Products() {
   }
 
   const canEdit = can("catalogue.product.edit");
+  const canImport = can("catalogue.product.create") && online;
+  const stockQuery = can("inventory.stock.adjust") && branchId ? `&branch=${branchId}` : "";
+  async function save(path, name) {
+    setFileError("");
+    try {
+      await downloadFile(path, name);
+    } catch (err) {
+      setFileError(errorMessage(err));
+    }
+  }
   const canCost = can("catalogue.cost.view");
   const canHistory = can("audit.event.view");
   const rows = (state.products ?? []).map((product) => ({ key: product.id, product, variant: null }));
@@ -245,21 +260,7 @@ export function Products() {
     <section className="grid gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-2xl font-semibold sm:text-[1.75rem]">Products and stock</h1>
-        <span className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap">
-          {canEdit && (
-            <Button variant="outline" className="flex-1 sm:flex-none" aria-expanded={panel === "categories"}
-              onClick={() => setPanel((p) => (p === "categories" ? null : "categories"))}>
-              <Tags aria-hidden="true" />
-              Categories
-            </Button>
-          )}
-          {can("catalogue.product.create") && online && (
-            <Button variant="outline" className="flex-1 sm:flex-none" aria-expanded={panel === "import"}
-              onClick={() => setPanel((p) => (p === "import" ? null : "import"))}>
-              <FileUp aria-hidden="true" />
-              Import and export
-            </Button>
-          )}
+        <span className="flex w-full gap-2 sm:w-auto">
           {can("catalogue.product.create") && (
             <Button className="flex-1 sm:flex-none" aria-expanded={panel === "add"}
               onClick={() => setPanel((p) => (p === "add" ? null : "add"))}>
@@ -267,6 +268,20 @@ export function Products() {
               Add a product
             </Button>
           )}
+          <ActionMenu
+            label="More"
+            ariaLabel="More product actions"
+            icon={MoreHorizontal}
+            chevron={false}
+            items={[
+              canEdit && { label: "Categories", icon: Tags, onClick: () => setPanel((p) => (p === "categories" ? null : "categories")) },
+              canImport && { label: "Import from a file…", icon: FileUp, onClick: () => setPanel("import") },
+              canImport && { group: "Export all products", label: "Excel (.xlsx)", icon: Download, separatorBefore: true, onClick: () => save(`/api/v1/item-exports?file=xlsx${stockQuery}`, "items.xlsx") },
+              canImport && { group: "Export all products", label: "CSV (.csv)", icon: Download, onClick: () => save(`/api/v1/item-exports?file=csv${stockQuery}`, "items.csv") },
+              canImport && { group: "Blank import template", label: "Excel (.xlsx)", icon: Download, separatorBefore: true, onClick: () => save("/api/v1/item-imports?file=xlsx", "items-template.xlsx") },
+              canImport && { group: "Blank import template", label: "CSV (.csv)", icon: Download, onClick: () => save("/api/v1/item-imports?file=csv", "items-template.csv") },
+            ]}
+          />
         </span>
       </div>
       {/* Step 7.2: after a price edit, labels that now show an old price (doc 22 §5.3). */}
@@ -283,7 +298,9 @@ export function Products() {
           onClose={() => setPanel(null)}
         />
       )}
-      {panel === "import" && (
+      <FormError>{fileError}</FormError>
+      <Dialog open={panel === "import"} onClose={() => setPanel((p) => (p === "import" ? null : p))} title="Import products from a file"
+        description="Add many products at once from an Excel or CSV file." className="max-h-[92dvh] w-[min(40rem,calc(100vw-1.5rem))] overflow-y-auto">
         <ImportItems
           canEdit={canEdit}
           canStock={can("inventory.stock.adjust") && Boolean(branchId)}
@@ -292,7 +309,7 @@ export function Products() {
           onImported={reload}
           onClose={() => setPanel(null)}
         />
-      )}
+      </Dialog>
       {panel === "categories" && <Categories categories={categories} onChanged={reload} />}
       <div className="grid grid-cols-2 gap-2 sm:flex">
         <div className="relative col-span-2 sm:flex-1">
@@ -337,7 +354,7 @@ export function Products() {
           ))}
         </select>
       </div>
-      {state.loading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {state.loading && <SkeletonTable rows={6} columns={4} />}
       {state.error && <FormError>{state.error}</FormError>}
       {state.products && (
         <>

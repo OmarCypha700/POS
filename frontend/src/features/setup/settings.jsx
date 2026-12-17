@@ -1,5 +1,6 @@
 "use client";
 
+import { CardsScreenSkeleton } from "@/components/skeleton-screens";
 import { CircleCheck, CircleHelp, CircleX } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -40,7 +41,7 @@ const LIMIT_LABELS = {
 /** Settings (step 3.6): business details for receipts and plan usage. Online only. */
 export function Settings() {
   const { till, online } = useSync();
-  if (!till.context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!till.context) return <CardsScreenSkeleton cards={4} />;
   const permissions = till.context.permissions ?? [];
   return (
     <section className="grid gap-4">

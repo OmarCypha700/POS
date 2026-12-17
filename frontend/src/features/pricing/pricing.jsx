@@ -1,5 +1,6 @@
 "use client";
 
+import { CardsScreenSkeleton } from "@/components/skeleton-screens";
 import { useCallback, useEffect, useState } from "react";
 
 import { DataTable } from "@/components/data-table";
@@ -57,7 +58,7 @@ export function Pricing() {
     };
   }, [online, changed]);
 
-  if (!context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!context) return <CardsScreenSkeleton cards={2} />;
   const currency = context.currency ?? "GHS";
   return (
     <section className="grid gap-4">

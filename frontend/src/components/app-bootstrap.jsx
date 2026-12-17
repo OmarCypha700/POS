@@ -1,5 +1,6 @@
 "use client";
 
+import { AppSkeleton } from "@/components/skeleton-screens";
 import { useEffect, useState } from "react";
 
 // Loaded with the app, so the browser's early "can be installed" offer is not missed.
@@ -31,5 +32,5 @@ export function AppBootstrap({ children }) {
       </p>
     );
   }
-  return <p className="p-6 text-sm text-muted-foreground">Loading…</p>;
+  return <AppSkeleton />;
 }

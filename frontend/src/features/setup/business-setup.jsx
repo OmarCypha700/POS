@@ -1,5 +1,6 @@
 "use client";
 
+import { CardsScreenSkeleton } from "@/components/skeleton-screens";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
@@ -53,7 +54,7 @@ export function BusinessSetup() {
     };
   }, [router, version]);
 
-  if (state.loading) return <p className="p-6 text-sm text-muted-foreground">Loading…</p>;
+  if (state.loading) return <CardsScreenSkeleton cards={2} />;
   if (state.error) return <FormError>{state.error}</FormError>;
 
   const { me, branches, registers, subscription } = state;

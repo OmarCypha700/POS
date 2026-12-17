@@ -1,5 +1,7 @@
 "use client";
 
+import { SkeletonTable } from "@/components/skeleton";
+import { DetailScreenSkeleton } from "@/components/skeleton-screens";
 import { Eye, PackageCheck, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -145,7 +147,7 @@ function Transfers({ branches, can, homeBranch }) {
           <TransferList rows={done} can={can} onChanged={reload} empty="No finished transfers yet." />
         </>
       )}
-      {state.loading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {state.loading && <SkeletonTable rows={5} columns={4} />}
     </div>
   );
 }
@@ -469,7 +471,7 @@ function Stocktakes({ branches, can, homeBranch, currency }) {
         <StartStocktake branches={branches} homeBranch={homeBranch} onStarted={(t) => setOpenId(t.id)} />
       )}
       <FormError>{error}</FormError>
-      {rows === null && !error && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {rows === null && !error && <SkeletonTable rows={5} columns={4} />}
       {rows && (
         <DataTable
           label="Stocktakes"
@@ -565,7 +567,7 @@ function StocktakeSheet({ id, can, currency, onClose }) {
     load().catch(() => {});
   }, [load]);
 
-  if (!take) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!take) return <DetailScreenSkeleton rows={6} />;
   const counting = take.status === "counting";
   const waiting = take.status === "waiting_approval";
   const totals = take.totals;

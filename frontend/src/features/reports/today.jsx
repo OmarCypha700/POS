@@ -1,5 +1,7 @@
 "use client";
 
+import { TodayScreenSkeleton } from "@/components/skeleton-screens";
+import { SkeletonStats } from "@/components/skeleton";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -29,7 +31,7 @@ export function Today() {
   const permissions = till.context?.permissions ?? [];
   const canViewBusiness = permissions.includes("reporting.summary.view");
 
-  if (!till.context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!till.context) return <TodayScreenSkeleton />;
   const today = businessDate(new Date(), timeZone);
 
   return (
@@ -145,7 +147,7 @@ function ServerSummary({ date, currency, deviceId, status }) {
       </CardHeader>
       <CardContent>
         {data === null ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <SkeletonStats count={4} />
         ) : data.error ? (
           <FormError>{data.error}</FormError>
         ) : (

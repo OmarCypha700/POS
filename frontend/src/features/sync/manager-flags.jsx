@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonList } from "@/components/skeleton";
 import { useCallback, useEffect, useState } from "react";
 
 import { FormError } from "@/components/form-field";
@@ -96,7 +97,7 @@ export function ManagerFlags() {
         mark the flag resolved.
       </p>
       {!online && <p className="text-sm text-muted-foreground">Needs an internet connection.</p>}
-      {online && state.loading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {online && state.loading && <SkeletonList rows={2} />}
       {state.error && <FormError>{state.error}</FormError>}
       {state.items?.length === 0 && (
         <p className="rounded-xl border border-dashed border-input bg-card/60 px-4 py-10 text-center text-sm text-muted-foreground">No open flags.</p>

@@ -1,5 +1,6 @@
 "use client";
 
+import { CardsScreenSkeleton } from "@/components/skeleton-screens";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -50,7 +51,7 @@ export function ApprovalRules() {
     };
   }, [online]);
 
-  if (!till.context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!till.context) return <CardsScreenSkeleton cards={2} />;
   if (!online) {
     return (
       <section className="grid gap-2">
@@ -60,7 +61,7 @@ export function ApprovalRules() {
     );
   }
   if (error) return <FormError>{error}</FormError>;
-  if (!rules) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!rules) return <CardsScreenSkeleton cards={2} />;
 
   const replace = (saved) => setRules((rows) => rows.map((r) => (r.action === saved.action ? saved : r)));
   return (

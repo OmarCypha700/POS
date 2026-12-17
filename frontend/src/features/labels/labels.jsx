@@ -1,5 +1,6 @@
 "use client";
 
+import { CardsScreenSkeleton } from "@/components/skeleton-screens";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { DataTable } from "@/components/data-table";
@@ -99,7 +100,7 @@ export function Labels() {
     };
   }, [online, branch, version]);
 
-  if (!context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!context) return <CardsScreenSkeleton cards={3} />;
   if (!online) {
     return (
       <p className="rounded-xl border border-dashed border-input bg-card/60 px-4 py-10 text-center text-sm text-muted-foreground">

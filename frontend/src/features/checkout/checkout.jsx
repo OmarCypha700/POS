@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckoutScreenSkeleton } from "@/components/skeleton-screens";
 import { ChevronUp, Minus, Plus, Search, ShoppingBag, Split, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -90,7 +91,7 @@ export function Checkout() {
     if (till.context && !sells) router.replace(stockOnly ? "/stock/" : "/dashboard/");
   }, [till.context, sells, stockOnly, router]);
 
-  if (till.loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (till.loading) return <CheckoutScreenSkeleton />;
   if (till.error) return <FormError>Could not load this device&apos;s details.</FormError>;
   if (!sells) return null;
   if (!till.context.register_id) return <ChooseRegister />;

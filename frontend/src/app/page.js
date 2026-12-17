@@ -1,5 +1,6 @@
 "use client";
 
+import { AppSkeleton } from "@/components/skeleton-screens";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
@@ -11,5 +12,5 @@ export default function Home() {
   useEffect(() => {
     router.replace(auth.isSignedIn() ? "/checkout/" : "/login/");
   }, [router]);
-  return <p className="p-6 text-sm text-muted-foreground">Loading…</p>;
+  return <AppSkeleton />;
 }

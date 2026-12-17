@@ -1,5 +1,7 @@
 "use client";
 
+import { TableScreenSkeleton } from "@/components/skeleton-screens";
+import { SkeletonTable } from "@/components/skeleton";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -44,7 +46,7 @@ export function Approvals() {
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
-  if (!till.context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!till.context) return <TableScreenSkeleton rows={4} />;
   return (
     <section className="grid gap-4">
       <h1 className="text-2xl font-semibold sm:text-[1.75rem]">Approvals</h1>
@@ -89,7 +91,7 @@ function Waiting({ version, onDecided }) {
   return (
     <div className="grid gap-2" aria-labelledby="waiting-heading">
       <h2 id="waiting-heading" className="font-semibold">Waiting for you</h2>
-      {state.loading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {state.loading && <SkeletonTable rows={3} columns={4} />}
       <FormError>{state.error}</FormError>
       {state.items && (
         <DataTable

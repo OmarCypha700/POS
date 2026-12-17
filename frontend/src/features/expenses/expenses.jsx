@@ -1,5 +1,6 @@
 "use client";
 
+import { FormTableScreenSkeleton } from "@/components/skeleton-screens";
 import { useCallback, useEffect, useState } from "react";
 
 import { DataTable } from "@/components/data-table";
@@ -52,7 +53,7 @@ export function Expenses() {
     };
   }, [canManage, online, changed]);
 
-  if (!till.context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!till.context) return <FormTableScreenSkeleton />;
   const currency = till.context.currency;
 
   return (

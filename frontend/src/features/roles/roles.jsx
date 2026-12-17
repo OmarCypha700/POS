@@ -1,5 +1,6 @@
 "use client";
 
+import { TableScreenSkeleton } from "@/components/skeleton-screens";
 import Link from "next/link";
 import { Copy, Eye, Pencil, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -101,7 +102,7 @@ export function Roles() {
     );
   }
   if (data.error) return <FormError>{data.error}</FormError>;
-  if (data.loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (data.loading) return <TableScreenSkeleton buttons={1} columns={3} />;
 
   const builtIn = data.roles.filter((r) => r.is_template);
   const custom = data.roles.filter((r) => !r.is_template);

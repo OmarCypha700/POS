@@ -1,5 +1,6 @@
 "use client";
 
+import { ProfileScreenSkeleton } from "@/components/skeleton-screens";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ApprovalPinCard } from "@/features/approvals/approvals";
 import { TwoStepCard } from "@/features/auth/two-step";
@@ -12,7 +13,7 @@ import { useSync } from "@/features/sync/sync-provider";
 export function Profile() {
   const { till, online } = useSync();
   const context = till.context;
-  if (!context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!context) return <ProfileScreenSkeleton />;
   const permissions = context.permissions ?? [];
   const details = [
     ["Name", context.user_name],

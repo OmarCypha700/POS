@@ -3,11 +3,13 @@
 import { Download, Upload } from "lucide-react";
 import { useState } from "react";
 
+import { ActionMenu } from "@/components/action-menu";
 import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { errorMessage } from "@/lib/errors";
 import { api } from "@/services/api/client";
+
+import { downloadFile } from "./download-file";
 
 import { importButtonLabel, importDone, importSummary } from "./import-logic";
 
@@ -75,18 +77,10 @@ export function ImportItems({ canEdit, canStock, branchId, branchName, onImporte
     if (text) await run(text, true, next);
   }
 
-  async function download(path, name) {
+  async function save(path, name) {
     setError("");
     try {
-      const response = await api.getRaw(path);
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = name;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      await downloadFile(path, name);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -95,17 +89,16 @@ export function ImportItems({ canEdit, canStock, branchId, branchName, onImporte
 
   const clean = report && report.errors.length === 0;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Import and export products</CardTitle>
-        <CardDescription>
-          Use an Excel (.xlsx) or CSV file. The first row names the columns (a downloaded product list can be edited and used as is). Columns: name and price are needed; category, unit, sku,
+    <div className="grid gap-4">
+      <details className="rounded-lg bg-muted/50 px-3 py-2 text-muted-foreground">
+        <summary className="cursor-pointer font-medium text-foreground">What should the file contain?</summary>
+        <p className="mt-2">
+          The first row names the columns (a downloaded product list can be edited and used as is). Name and price are needed; category, unit, sku,
           barcodes (separate several with ;), cost_price, track_stock (yes or no) and opening_stock are optional.
-          {canStock ? ` Opening stock is counted at ${branchName} (only for products with no stock history there).` : ""} The file is checked first, and nothing is
-          saved unless every row is fine.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
+          {canStock ? ` Opening stock is counted at ${branchName}, only for products with no stock history there.` : ""} The file is checked first, and
+          nothing is saved unless every row is fine.
+        </p>
+      </details>
         {canEdit && (
           <fieldset className="grid gap-1 text-sm">
             <legend className="font-medium">What should the file do?</legend>
@@ -120,30 +113,26 @@ export function ImportItems({ canEdit, canStock, branchId, branchName, onImporte
           </fieldset>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium">
+          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 text-sm font-medium shadow-xs hover:bg-muted pointer-coarse:min-h-11">
             <Upload aria-hidden="true" className="size-4" />
             {fileName || "Choose an Excel or CSV file"}
             <input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               className="sr-only" onChange={chooseFile} disabled={busy} />
           </label>
+          <ActionMenu
+            label="Get a template"
+            icon={Download}
+            variant="ghost"
+            align="start"
+            items={[
+              { group: "Blank template", label: "Excel (.xlsx)", onClick: () => save("/api/v1/item-imports?file=xlsx", "items-template.xlsx") },
+              { group: "Blank template", label: "CSV (.csv)", onClick: () => save("/api/v1/item-imports?file=csv", "items-template.csv") },
+              { group: "Your products, to edit", label: "Excel (.xlsx)", separatorBefore: true, onClick: () => save(`/api/v1/item-exports?file=xlsx${stockQuery}`, "items.xlsx") },
+              { group: "Your products, to edit", label: "CSV (.csv)", onClick: () => save(`/api/v1/item-exports?file=csv${stockQuery}`, "items.csv") },
+            ]}
+          />
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-muted-foreground">Template:</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => download("/api/v1/item-imports?file=xlsx", "items-template.xlsx")}>
-            <Download aria-hidden="true" />Excel
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => download("/api/v1/item-imports?file=csv", "items-template.csv")}>
-            <Download aria-hidden="true" />CSV
-          </Button>
-          <span className="ml-2 text-muted-foreground">All your products in this format:</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => download(`/api/v1/item-exports?file=xlsx${stockQuery}`, "items.xlsx")}>
-            <Download aria-hidden="true" />Excel
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => download(`/api/v1/item-exports?file=csv${stockQuery}`, "items.csv")}>
-            <Download aria-hidden="true" />CSV
-          </Button>
-        </div>
-        <FormError message={error} />
+        <FormError>{error}</FormError>
         {done && (
           <p role="status">
             {importDone(done)}
@@ -181,13 +170,12 @@ export function ImportItems({ canEdit, canStock, branchId, branchName, onImporte
             )}
           </div>
         )}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>Close</Button>
           <Button type="button" disabled={!clean || busy || !(report.created + report.updated)} onClick={() => run(text, false)}>
             {busy ? "Working…" : clean ? importButtonLabel(report) : "Import"}
           </Button>
-          <Button type="button" variant="outline" onClick={onClose}>Close</Button>
         </div>
-      </CardContent>
-    </Card>
+    </div>
   );
 }

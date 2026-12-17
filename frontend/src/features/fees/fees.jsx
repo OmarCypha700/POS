@@ -1,5 +1,6 @@
 "use client";
 
+import { CardsScreenSkeleton } from "@/components/skeleton-screens";
 import { CalendarOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -53,7 +54,7 @@ export function Fees() {
     };
   }, [online, changed]);
 
-  if (!till.context) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!till.context) return <CardsScreenSkeleton cards={3} />;
   return (
     <section className="grid gap-4">
       <div>
