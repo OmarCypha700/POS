@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { v7 as uuidv7 } from "uuid";
 
 import { FormError } from "@/components/form-field";
+import { ScanButton } from "@/components/scan-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -247,19 +248,17 @@ function Till({ above }) {
   }, [payments.length]);
 
   // A scanner works wherever the focus is on the till (step 4.8), not only in the search box.
-  useBarcodeScanner(
-    async (code) => {
-      const scanned = await findByBarcode(repo, code, { branchId });
-      if (!scanned) {
-        setNotice(`No product has the barcode ${code}.`);
-        return;
-      }
-      if (receipt) setReceipt(null); // scanning after a sale starts the next one
-      add(scanned);
-      setNotice("");
-    },
-    { enabled: !approvalAsk },
-  );
+  const onCodeScanned = async (code) => {
+    const scanned = await findByBarcode(repo, code, { branchId });
+    if (!scanned) {
+      setNotice(`No product has the barcode ${code}.`);
+      return;
+    }
+    if (receipt) setReceipt(null); // scanning after a sale starts the next one
+    add(scanned);
+    setNotice("");
+  };
+  useBarcodeScanner(onCodeScanned, { enabled: !approvalAsk });
 
   async function onSearchKey(event) {
     if (event.key !== "Enter") return;
@@ -424,7 +423,7 @@ function Till({ above }) {
           <Input
             id="product-search"
             ref={searchRef}
-            className="h-12 rounded-xl pl-11 text-base md:text-base"
+            className="h-12 rounded-xl pl-11 pr-12 text-base md:text-base"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onSearchKey}
@@ -432,6 +431,7 @@ function Till({ above }) {
             autoComplete="off"
             autoFocus
           />
+          <ScanButton onScan={onCodeScanned} className="absolute top-1/2 right-2 -translate-y-1/2" />
         </div>
         {categories.length > 0 && (
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="group" aria-label="Categories">

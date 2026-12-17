@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog } from "@/components/dialog";
 import { CardsScreenSkeleton } from "@/components/skeleton-screens";
 import { CalendarOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -267,20 +268,18 @@ function ScheduleList({ schedules, ways, currency, today, onChanged }) {
                   },
                 ]
           }
-          panel={(s) =>
-            ending === s.id ? (
-              <EndSchedule
-                s={s}
-                today={today}
-                onClose={() => setEnding(null)}
-                onSaved={() => {
-                  setEnding(null);
-                  onChanged();
-                }}
-              />
-            ) : null
-          }
         />
+        {ending && schedules.find((x) => x.id === ending) && (
+          <EndSchedule
+            s={schedules.find((x) => x.id === ending)}
+            today={today}
+            onClose={() => setEnding(null)}
+            onSaved={() => {
+              setEnding(null);
+              onChanged();
+            }}
+          />
+        )}
       </CardContent>
     </Card>
   );
@@ -305,19 +304,23 @@ function EndSchedule({ s, today, onClose, onSaved }) {
   }
 
   return (
-    <div className="flex flex-wrap items-end gap-2">
-      <div className="grid gap-1">
-        <Label htmlFor={`end-${s.id}`}>Last day it applies</Label>
-        <Input id={`end-${s.id}`} type="date" min={s.effective_from} value={end} onChange={(e) => setEnd(e.target.value)} />
+    <Dialog open onClose={onClose} title="End this fee schedule">
+      <div className="grid gap-3">
+        <div className="grid gap-1.5">
+          <Label htmlFor={`end-${s.id}`}>Last day it applies</Label>
+          <Input id={`end-${s.id}`} type="date" min={s.effective_from} value={end} onChange={(e) => setEnd(e.target.value)} />
+        </div>
+        <FormError>{error}</FormError>
+        <div className="flex gap-2">
+          <Button type="button" onClick={saveEnd} disabled={busy || !end}>
+            {busy ? "Saving…" : "Save"}
+          </Button>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+        </div>
       </div>
-      <Button type="button" size="sm" onClick={saveEnd} disabled={busy || !end}>
-        {busy ? "Saving…" : "Save"}
-      </Button>
-      <Button type="button" size="sm" variant="ghost" onClick={onClose} disabled={busy}>
-        Cancel
-      </Button>
-      <FormError>{error}</FormError>
-    </div>
+    </Dialog>
   );
 }
 

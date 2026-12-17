@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog } from "@/components/dialog";
 import { SkeletonTable } from "@/components/skeleton";
 import { DetailScreenSkeleton } from "@/components/skeleton-screens";
 import { Eye, PackageCheck, Undo2 } from "lucide-react";
@@ -210,13 +211,6 @@ function NewTransfer({ branches, homeBranch, onSent }) {
     setOpen(false);
     onSent(transfer);
   });
-  if (!open) {
-    return (
-      <Button size="sm" className="justify-self-start" onClick={() => setOpen(true)}>
-        Send stock to another branch
-      </Button>
-    );
-  }
   const addRow = (product) =>
     setRows((r) =>
       r.some((x) => x.variant === product.variant_id)
@@ -233,8 +227,12 @@ function NewTransfer({ branches, homeBranch, onSent }) {
     );
   };
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-xl border bg-card shadow-card p-3" aria-label="New transfer">
-      <h2 className="font-medium">Send stock</h2>
+    <>
+      <Button size="sm" className="justify-self-start" onClick={() => setOpen(true)}>
+        Send stock to another branch
+      </Button>
+      <Dialog open={open} onClose={() => setOpen(false)} title="Send stock to another branch" className="w-[min(34rem,calc(100vw-1.5rem))]">
+    <form onSubmit={submit} className="grid gap-3" aria-label="New transfer">
       <div className="flex flex-wrap gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor="transfer-from">From</Label>
@@ -280,6 +278,8 @@ function NewTransfer({ branches, homeBranch, onSent }) {
         The stock leaves this branch now and shows as in transit until the other branch receives it.
       </p>
     </form>
+      </Dialog>
+    </>
   );
 }
 
@@ -298,7 +298,13 @@ function TransferList({ rows, can, onChanged, empty }) {
       {t.lines.some(missing) && <span className="ml-1 text-xs font-medium text-destructive">Items missing</span>}
     </>
   );
+  const selected = at ? (rows.filter((t) => t.id === at.id && t.status === "sent").map((transfer) => ({ transfer, mode: at.mode }))[0] ?? null) : null;
+  const done = () => {
+    setAt(null);
+    onChanged();
+  };
   return (
+    <>
     <DataTable
       label="Transfers"
       pageSize={10}
@@ -374,19 +380,19 @@ function TransferList({ rows, can, onChanged, empty }) {
                   ].filter(Boolean)
           : undefined
       }
-      panel={(t) => {
-        if (at?.id !== t.id || t.status !== "sent") return null;
-        return at.mode === "receive" ? (
-          <ReceiveForm transfer={t} onDone={onChanged} />
-        ) : (
-          <CancelTransfer transfer={t} onDone={onChanged} />
-        );
-      }}
     />
+      {selected && (
+        selected.mode === "receive" ? (
+          <ReceiveForm transfer={selected.transfer} onDone={done} onClose={() => setAt(null)} />
+        ) : (
+          <CancelTransfer transfer={selected.transfer} onDone={done} onClose={() => setAt(null)} />
+        )
+      )}
+    </>
   );
 }
 
-function ReceiveForm({ transfer, onDone }) {
+function ReceiveForm({ transfer, onDone, onClose }) {
   const [entered, setEntered] = useState({});
   const [note, setNote] = useState("");
   const { run, error, busy, setError } = useAction(onDone);
@@ -401,8 +407,9 @@ function ReceiveForm({ transfer, onDone }) {
     );
   };
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-md bg-muted/40 p-3" aria-label={`Receive ${transfer.number}`}>
-      <p className="text-xs text-muted-foreground">Count what arrived. Leave a line blank if it all arrived.</p>
+    <Dialog open onClose={onClose} title={`Receive ${transfer.number}`} description="Count what arrived. Leave a line blank if it all arrived."
+      className="w-[min(34rem,calc(100vw-1.5rem))]">
+    <form onSubmit={submit} className="grid gap-3" aria-label={`Receive ${transfer.number}`}>
       {transfer.lines.map((l) => (
         <FormField key={l.id} id={`recv-${l.id}`} label={`${productLabel(l)} (sent ${formatQuantity(l.quantity_sent)})`}
           inputMode="decimal" placeholder={formatQuantity(l.quantity_sent)} value={entered[l.id] ?? ""}
@@ -411,18 +418,21 @@ function ReceiveForm({ transfer, onDone }) {
       <FormField id={`recv-note-${transfer.id}`} label={plan.short.length ? "What happened to the missing items?" : "Note (optional)"}
         value={note} onChange={(e) => setNote(e.target.value)} required={plan.short.length > 0} />
       <FormError>{error}</FormError>
-      <Button type="submit" size="sm" disabled={busy} className="justify-self-start">
-        {busy ? "Saving…" : "Receive into stock"}
-      </Button>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Receive into stock"}</Button>
+        <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+      </div>
     </form>
+    </Dialog>
   );
 }
 
-function CancelTransfer({ transfer, onDone }) {
+function CancelTransfer({ transfer, onDone, onClose }) {
   const [reason, setReason] = useState("");
   const { run, error, busy } = useAction(onDone);
   return (
-    <form className="grid gap-3 rounded-md bg-muted/40 p-3"
+    <Dialog open onClose={onClose} title={`Call back ${transfer.number}`}>
+    <form className="grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
         run(() => api.post(`/api/v1/stock-transfers/${transfer.id}/cancel`, { reason }));
@@ -430,10 +440,12 @@ function CancelTransfer({ transfer, onDone }) {
       <FormField id={`cancel-${transfer.id}`} label="Why is it called back?" value={reason}
         onChange={(e) => setReason(e.target.value)} required hint="The stock goes back into the sending branch." />
       <FormError>{error}</FormError>
-      <Button type="submit" size="sm" variant="outline" disabled={busy} className="justify-self-start">
-        {busy ? "Saving…" : "Call back the transfer"}
-      </Button>
+      <div className="flex gap-2">
+        <Button type="submit" variant="outline" disabled={busy}>{busy ? "Saving…" : "Call back the transfer"}</Button>
+        <Button type="button" variant="ghost" onClick={onClose}>Keep it</Button>
+      </div>
     </form>
+    </Dialog>
   );
 }
 

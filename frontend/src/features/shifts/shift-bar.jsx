@@ -420,24 +420,28 @@ export function OpenDrawer() {
   return (
     <section aria-label="Cash drawer" className="no-print grid gap-2 rounded-xl border bg-card shadow-card p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" variant={open ? "default" : "outline"} aria-expanded={open}
-          onClick={() => { setOpen(!open); setMessage(""); setError(""); }}>
+        <Button type="button" size="sm" variant="outline" aria-haspopup="dialog"
+          onClick={() => { setOpen(true); setMessage(""); setError(""); }}>
           Open drawer
         </Button>
         {message && <span role="status" className="text-muted-foreground">{message}</span>}
       </div>
-      {open && (
-        <form onSubmit={submit} className="flex flex-wrap items-end gap-2 border-t pt-2" aria-label="Open drawer without a sale">
-          <div className="grid flex-1 gap-1">
+      <Dialog open={open} onClose={() => setOpen(false)} title="Open the drawer without a sale"
+        description="Opening the drawer without a sale is recorded with your name.">
+        <form onSubmit={submit} className="grid gap-3" aria-label="Open drawer without a sale">
+          <div className="grid gap-1.5">
             <Label htmlFor="drawer-note">Why (optional)</Label>
             <Input id="drawer-note" value={note} maxLength={REASON_MAX} placeholder="e.g. change for a customer"
               onChange={(e) => setNote(e.target.value)} autoComplete="off" autoFocus />
           </div>
-          <Button type="submit" disabled={busy}>{busy ? "Opening…" : "Open the drawer"}</Button>
+          <FormError>{error}</FormError>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy}>{busy ? "Opening…" : "Open the drawer"}</Button>
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+          </div>
         </form>
-      )}
-      {open && <p className="text-muted-foreground">Opening the drawer without a sale is recorded with your name.</p>}
-      <FormError>{error}</FormError>
+      </Dialog>
+      <FormError>{!open && error}</FormError>
     </section>
   );
 }

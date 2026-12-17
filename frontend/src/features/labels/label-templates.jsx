@@ -4,6 +4,7 @@ import { Archive, ArchiveRestore, Copy, FileText, MoreHorizontal } from "lucide-
 import { useEffect, useState } from "react";
 
 import { ActionMenu } from "@/components/action-menu";
+import { Dialog } from "@/components/dialog";
 import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -130,15 +131,17 @@ export function Templates({ onChanged, canPrint = false }) {
         )}
         {testPdf && <PdfView pdf={testPdf} />}
         {shown && (
-          <TemplateForm
-            key={`${shown.id}-${shown.version}`}
-            template={shown}
-            onSaved={() => {
-              setEditing(null);
-              changed();
-            }}
-            onCancel={() => setEditing(null)}
-          />
+          <Dialog open onClose={() => setEditing(null)} title={`Change ${shown.name}`} className="w-[min(40rem,calc(100vw-1.5rem))]">
+            <TemplateForm
+              key={`${shown.id}-${shown.version}`}
+              template={shown}
+              onSaved={() => {
+                setEditing(null);
+                changed();
+              }}
+              onCancel={() => setEditing(null)}
+            />
+          </Dialog>
         )}
       </CardContent>
     </Card>
@@ -172,7 +175,7 @@ function TemplateForm({ template, onSaved, onCancel }) {
 
   const mm = (key, label) => <MmField key={key} id={`tpl-${key}`} label={label} value={form[key]} onChange={set(key)} />;
   return (
-    <form onSubmit={save} className="grid gap-4 rounded-md bg-muted/40 p-3" aria-label={`Change ${template.name}`}>
+    <form onSubmit={save} className="grid gap-4" aria-label={`Change ${template.name}`}>
       <div className="grid gap-1">
         <Label htmlFor="tpl-name">Name</Label>
         <Input id="tpl-name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />

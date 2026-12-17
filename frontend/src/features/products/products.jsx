@@ -240,12 +240,22 @@ export function Products() {
     ].filter(Boolean);
   };
 
-  const form = (row) => {
-    if (open?.key !== row.key) return null;
-    const { product, variant } = row;
+  // The row whose edit, size or count form is open: a product, or one of its sizes.
+  const openRow = (() => {
+    if (!open) return null;
+    for (const product of state.products ?? []) {
+      if (product.id === open.key) return { key: product.id, product, variant: null };
+      const variant = product.variants?.find((v) => v.id === open.key);
+      if (variant) return { key: variant.id, product, variant };
+    }
+    return null;
+  })();
+  const rowFormTitle = { edit: "Edit", size: "Add a size", count: "Count stock" }[open?.mode] ?? "";
+  const rowForm = () => {
+    const { product, variant } = openRow;
     if (open.mode === "count") {
-      const id = variantId(row);
-      return <CountStock variantId={id} label={nameOf(row)} branchId={branchId} onHand={state.onHand.get(id) ?? null} onDone={done} />;
+      const id = variantId(openRow);
+      return <CountStock variantId={id} label={nameOf(openRow)} branchId={branchId} onHand={state.onHand.get(id) ?? null} onDone={done} />;
     }
     if (open.mode === "size") return <AddSize product={product} canCost={canCost} onDone={done} />;
     return variant ? (
@@ -286,7 +296,8 @@ export function Products() {
       </div>
       {/* Step 7.2: after a price edit, labels that now show an old price (doc 22 §5.3). */}
       <StaleLabelsNotice check={version} />
-      {panel === "add" && (
+      <Dialog open={panel === "add"} onClose={() => setPanel((p) => (p === "add" ? null : p))} title="Add a product"
+        description="Tills receive new products the next time they sync." className="w-[min(36rem,calc(100vw-1.5rem))]">
         <QuickAddProduct
           categories={categories}
           canCost={canCost}
@@ -297,7 +308,7 @@ export function Products() {
           onCreated={reload}
           onClose={() => setPanel(null)}
         />
-      )}
+      </Dialog>
       <FormError>{fileError}</FormError>
       <Dialog open={panel === "import"} onClose={() => setPanel((p) => (p === "import" ? null : p))} title="Import products from a file"
         description="Add many products at once from an Excel or CSV file." className="max-h-[92dvh] w-[min(40rem,calc(100vw-1.5rem))] overflow-y-auto">
@@ -310,7 +321,14 @@ export function Products() {
           onClose={() => setPanel(null)}
         />
       </Dialog>
-      {panel === "categories" && <Categories categories={categories} onChanged={reload} />}
+      <Dialog open={panel === "categories"} onClose={() => setPanel((p) => (p === "categories" ? null : p))} title="Categories"
+        description="Shown as buttons on the till, in this order." className="w-[min(34rem,calc(100vw-1.5rem))]">
+        <Categories bare categories={categories} onChanged={reload} />
+      </Dialog>
+      <Dialog open={Boolean(openRow)} onClose={() => setOpen(null)} title={rowFormTitle} description={openRow ? nameOf(openRow) : undefined}
+        className="w-[min(36rem,calc(100vw-1.5rem))]">
+        {openRow && rowForm()}
+      </Dialog>
       <div className="grid grid-cols-2 gap-2 sm:flex">
         <div className="relative col-span-2 sm:flex-1">
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -364,7 +382,6 @@ export function Products() {
             rows={rows}
             rowKey={(row) => row.key}
             actions={actions}
-            panel={form}
             subRows={(row) => (hasSizes(row.product) ? row.product.variants.map((v) => ({ key: v.id, product: row.product, variant: v })) : [])}
             subRowsLabel={(row) => `Sizes of ${row.product.name}`}
             pageSize={25}
@@ -445,7 +462,7 @@ function EditProduct({ product, categories, canCost, onDone }) {
   }, onDone);
   const p = product.id;
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
       <FormField id={`name-${p}`} name="name" label="Name" defaultValue={product.name} required />
       {!sized && (
         <FormField id={`price-${p}`} name="price" label="Selling price" inputMode="decimal"
@@ -455,7 +472,7 @@ function EditProduct({ product, categories, canCost, onDone }) {
       {!sized && (
         <>
           <FormField id={`sku-${p}`} name="sku" label="SKU" defaultValue={product.sku ?? ""} />
-          <FormField id={`codes-${p}`} name="barcodes" label="Barcodes" defaultValue={product.barcodes.join(", ")} />
+          <FormField id={`codes-${p}`} scan name="barcodes" label="Barcodes" defaultValue={product.barcodes.join(", ")} />
           {canCost && (
             <FormField id={`cost-${p}`} name="cost_price" label="Cost price" inputMode="decimal"
               defaultValue={product.cost_price ? formatAmount(product.cost_price, product.currency) : ""} />
@@ -497,7 +514,7 @@ function AddSize({ product, canCost, onDone }) {
   }, onDone);
   const p = product.id;
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-2" aria-label={`Add a size of ${product.name}`}>
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" aria-label={`Add a size of ${product.name}`}>
       {nameFirst && (
         <FormField id={`first-${p}`} name="default_name" label={`Size ${product.name} is sold in now`}
           placeholder="e.g. 330ml" hint={`Its price, stock and barcodes stay as they are (${formatMoney(product.price, product.currency)}).`}
@@ -506,7 +523,7 @@ function AddSize({ product, canCost, onDone }) {
       <FormField id={`size-${p}`} name="name" label="New size or option" placeholder="e.g. 500ml" required />
       <FormField id={`size-price-${p}`} name="price" label="Selling price" inputMode="decimal" required />
       <FormField id={`size-sku-${p}`} name="sku" label="SKU (optional)" />
-      <FormField id={`size-codes-${p}`} name="barcodes" label="Barcodes (optional)" hint="Separate several with commas" />
+      <FormField id={`size-codes-${p}`} scan name="barcodes" label="Barcodes (optional)" hint="Separate several with commas" />
       {canCost && <FormField id={`size-cost-${p}`} name="cost_price" label="Cost price (optional)" inputMode="decimal" />}
       <div className="sm:col-span-2">
         <FormError>{error}</FormError>
@@ -531,13 +548,13 @@ function EditSize({ product, variant, canCost, onDone }) {
   }, onDone);
   const v = variant.id;
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-2"
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2"
       aria-label={`Edit ${variantLabel(product, variant)}`}>
       <FormField id={`vname-${v}`} name="name" label="Size or option" defaultValue={variant.name} required />
       <FormField id={`vprice-${v}`} name="price" label="Selling price" inputMode="decimal"
         defaultValue={formatAmount(variant.price, variant.currency)} required />
       <FormField id={`vsku-${v}`} name="sku" label="SKU" defaultValue={variant.sku ?? ""} />
-      <FormField id={`vcodes-${v}`} name="barcodes" label="Barcodes" defaultValue={variant.barcodes.join(", ")} />
+      <FormField id={`vcodes-${v}`} scan name="barcodes" label="Barcodes" defaultValue={variant.barcodes.join(", ")} />
       {canCost && (
         <FormField id={`vcost-${v}`} name="cost_price" label="Cost price" inputMode="decimal"
           defaultValue={variant.cost_price ? formatAmount(variant.cost_price, variant.currency) : ""} />
@@ -584,7 +601,7 @@ function CountStock({ variantId, label, branchId, onHand, onDone }) {
   const p = variantId;
   return (
     <form onSubmit={submit} aria-label={`Count stock of ${label}`}
-      className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-[10rem_10rem_1fr_auto] sm:items-end">
+      className="grid gap-3 sm:grid-cols-2">
       <FormField id={`count-${p}`} name="counted" label="Counted quantity" inputMode="decimal"
         hint={onHand === null ? "First count becomes opening stock" : `Recorded: ${formatQuantity(onHand)}`} required />
       <div className="grid gap-1.5">
@@ -599,10 +616,10 @@ function CountStock({ variantId, label, branchId, onHand, onDone }) {
         </select>
       </div>
       <FormField id={`note-${p}`} name="note" label="Note (optional)" placeholder="e.g. water damage in the store room" />
-      <Button type="submit" size="sm" disabled={busy}>
+      <Button type="submit" disabled={busy} className="sm:col-span-2">
         {busy ? "Saving…" : "Save count"}
       </Button>
-      <div className="sm:col-span-4">
+      <div className="sm:col-span-2">
         <FormError>{error}</FormError>
       </div>
     </form>

@@ -5,7 +5,6 @@ import { useRef, useState } from "react";
 
 import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { errorMessage } from "@/lib/errors";
 import { api } from "@/services/api/client";
 
@@ -17,7 +16,7 @@ const codes = (v) => (blankToNull(v) ? String(v).split(",").map((c) => c.trim())
 
 /**
  * Add a product fast (step 3.2): name, price, category and opening stock are all most shops
- * need. SKU, barcodes and cost are under "More details". After saving, the form stays open
+ * need. SKU, barcodes and cost are under "More details". Shown in a dialog. After saving, the form stays open
  * with the same category so the next product can be typed straight away.
  */
 export function QuickAddProduct({ categories, canCost, canStock, canEditCategories, branchId, branchName, onCreated, onClose }) {
@@ -82,12 +81,6 @@ export function QuickAddProduct({ categories, canCost, canStock, canEditCategori
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Add a product</CardTitle>
-        <CardDescription>Tills receive new products the next time they sync.</CardDescription>
-      </CardHeader>
-      <CardContent>
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
           <FormField id="new-name" name="name" label="Name" required ref={nameRef} autoComplete="off" autoFocus />
           <FormField id="new-price" name="price" label="Selling price" inputMode="decimal" required autoComplete="off" />
@@ -118,7 +111,7 @@ export function QuickAddProduct({ categories, canCost, canStock, canEditCategori
             <summary className="cursor-pointer text-sm text-muted-foreground">More details (SKU, barcodes{canCost ? ", cost" : ""})</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <FormField id="new-sku" name="sku" label="SKU (optional)" autoComplete="off" />
-              <FormField id="new-barcodes" name="barcodes" label="Barcodes (optional)" hint="Separate several with commas" autoComplete="off" />
+              <FormField id="new-barcodes" scan name="barcodes" label="Barcodes (optional)" hint="Separate several with commas" autoComplete="off" />
               {canCost && <FormField id="new-cost" name="cost_price" label="Cost price (optional)" inputMode="decimal" autoComplete="off" />}
             </div>
           </details>
@@ -144,7 +137,5 @@ export function QuickAddProduct({ categories, canCost, canStock, canEditCategori
             )}
           </div>
         </form>
-      </CardContent>
-    </Card>
   );
 }

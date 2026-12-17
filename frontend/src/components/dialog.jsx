@@ -40,7 +40,7 @@ export function Dialog({ open, onClose, title, description, children, className 
         if (e.target === ref.current) ref.current.close();
       }}
       className={cn(
-        "no-print m-auto w-[min(28rem,calc(100vw-1.5rem))] rounded-2xl border bg-card p-0 text-card-foreground shadow-xl backdrop:bg-black/40 open:grid max-md:mb-0 max-md:rounded-b-none dark:backdrop:bg-black/60",
+        "no-print m-auto max-h-[92dvh] w-[min(28rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border bg-card p-0 text-card-foreground shadow-xl backdrop:bg-black/40 open:grid max-md:mb-0 max-md:rounded-b-none dark:backdrop:bg-black/60",
         "[overscroll-behavior:contain] backdrop:[overscroll-behavior:contain]",
         className,
       )}

@@ -30,6 +30,7 @@ export function Categories({
   title = "Categories",
   description = "Shown as buttons on the till, in this order.",
   placeholder = "e.g. Drinks",
+  bare = false, // inside a dialog that already has the title
 }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -76,13 +77,8 @@ export function Categories({
     });
   }
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-3">
+  const content = (
+    <>
         {active.length > 0 && (
           <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-card" aria-label={title}>
             {active.map((category, index) => (
@@ -137,7 +133,16 @@ export function Categories({
           </details>
         )}
         <FormError>{error}</FormError>
-      </CardContent>
+    </>
+  );
+  if (bare) return <div className="grid gap-3">{content}</div>;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3">{content}</CardContent>
     </Card>
   );
 }

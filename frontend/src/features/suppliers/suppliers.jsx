@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog } from "@/components/dialog";
 import { Ban, CheckCheck, Eye, PackageCheck, Send } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -182,15 +183,13 @@ function NewSupplier({ ctx }) {
     setOpen(false);
     ctx.reload();
   });
-  if (!open) {
-    return (
+  return (
+    <>
       <Button size="sm" className="justify-self-start" onClick={() => setOpen(true)}>
         Add a supplier
       </Button>
-    );
-  }
-  return (
-    <form className="grid gap-3 rounded-xl border bg-card shadow-card p-3 sm:grid-cols-2" aria-label="New supplier"
+      <Dialog open={open} onClose={() => setOpen(false)} title="Add a supplier" className="w-[min(34rem,calc(100vw-1.5rem))]">
+    <form className="grid gap-3 sm:grid-cols-2" aria-label="New supplier"
       onSubmit={(e) => {
         e.preventDefault();
         const v = Object.fromEntries(new FormData(e.currentTarget));
@@ -214,6 +213,8 @@ function NewSupplier({ ctx }) {
         <Button type="button" size="sm" variant="outline" onClick={() => setOpen(false)}>Close</Button>
       </div>
     </form>
+      </Dialog>
+    </>
   );
 }
 
@@ -414,13 +415,6 @@ function NewOrder({ ctx }) {
     setOpen(false);
     ctx.reload();
   });
-  if (!open) {
-    return (
-      <Button size="sm" className="justify-self-start" onClick={() => setOpen(true)} disabled={!ctx.suppliers.length}>
-        New purchase order
-      </Button>
-    );
-  }
   const submit = (e) => {
     e.preventDefault();
     if (!supplier) return setError("Choose the supplier.");
@@ -431,8 +425,12 @@ function NewOrder({ ctx }) {
     );
   };
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-xl border bg-card shadow-card p-3" aria-label="New purchase order">
-      <h2 className="font-medium">New purchase order</h2>
+    <>
+      <Button size="sm" className="justify-self-start" onClick={() => setOpen(true)} disabled={!ctx.suppliers.length}>
+        New purchase order
+      </Button>
+      <Dialog open={open} onClose={() => setOpen(false)} title="New purchase order" className="w-[min(40rem,calc(100vw-1.5rem))]">
+    <form onSubmit={submit} className="grid gap-3" aria-label="New purchase order">
       <SupplierBranch ctx={ctx} supplier={supplier} setSupplier={setSupplier} branch={branchId} setBranch={setBranch} idPrefix="po" />
       <LineEditor rows={rows} setRows={setRows} needCost={false} idPrefix="po" currency={ctx.currency} />
       <FormField id="po-note" label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
@@ -445,6 +443,8 @@ function NewOrder({ ctx }) {
         A purchase order moves no stock and no money. Send it to the supplier as you usually do, then mark it sent.
       </p>
     </form>
+      </Dialog>
+    </>
   );
 }
 
@@ -458,6 +458,7 @@ function OrderTable({ orders, ctx }) {
     ctx.reload();
   });
   const manage = ctx.can("purchasing.order.manage");
+  const selected = at ? orders.find((o) => o.id === at.id) : null;
   const toggle = (id, mode) => setAt((c) => (c?.id === id && c.mode === mode ? null : { id, mode }));
   const post = (o, verb, body) => act.run(() => api.post(`/api/v1/purchase-orders/${o.id}/${verb}`, body));
   return (
@@ -553,25 +554,28 @@ function OrderTable({ orders, ctx }) {
             },
           ].filter(Boolean);
         }}
-        panel={(o) => {
-          if (at?.id !== o.id) return null;
-          if (at.mode === "receive") return <ReceiveGoods ctx={ctx} order={o} onDone={() => setAt(null)} />;
-          return (
-            <form key={at.mode} className="flex flex-wrap items-end gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                post(o, at.mode, { reason: new FormData(e.currentTarget).get("reason") });
-              }}>
-              <FormField id={`po-reason-${o.id}`} name="reason"
-                label={at.mode === "close" ? "Why is the rest no longer expected?" : "Why cancel? (optional)"}
-                required={at.mode === "close"} />
-              <Button type="submit" size="sm" variant="outline" disabled={act.busy}>
+      />
+      {selected && at.mode === "receive" && <ReceiveGoods ctx={ctx} order={selected} onDone={() => setAt(null)} />}
+      {selected && at.mode !== "receive" && (
+        <Dialog open onClose={() => setAt(null)} title={at.mode === "close" ? "Close the order" : "Cancel the order"} description={selected.number}>
+          <form key={at.mode} className="grid gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              post(selected, at.mode, { reason: new FormData(e.currentTarget).get("reason") });
+            }}>
+            <FormField id={`po-reason-${selected.id}`} name="reason"
+              label={at.mode === "close" ? "Why is the rest no longer expected?" : "Why cancel? (optional)"}
+              required={at.mode === "close"} autoFocus />
+            <FormError>{act.error}</FormError>
+            <div className="flex gap-2">
+              <Button type="submit" variant="outline" disabled={act.busy}>
                 {at.mode === "close" ? "Close the order" : "Cancel the order"}
               </Button>
-            </form>
-          );
-        }}
-      />
+              <Button type="button" variant="ghost" onClick={() => setAt(null)}>Keep it</Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -583,14 +587,14 @@ function Receipts({ ctx }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="grid gap-4">
-      {ctx.can("purchasing.goods.receive") &&
-        (open ? (
-          <ReceiveGoods ctx={ctx} onDone={() => setOpen(false)} />
-        ) : (
+      {ctx.can("purchasing.goods.receive") && (
+        <>
           <Button size="sm" className="justify-self-start" onClick={() => setOpen(true)} disabled={!ctx.suppliers.length}>
             Receive goods without an order
           </Button>
-        ))}
+          {open && <ReceiveGoods ctx={ctx} onDone={() => setOpen(false)} />}
+        </>
+      )}
       {list.error && <FormError>{list.error}</FormError>}
       {list.rows && (
         <DataTable
@@ -676,13 +680,15 @@ function ReceiveGoods({ ctx, order = null, onDone }) {
   });
   if (done) {
     return (
-      <div className="grid gap-2 rounded-md bg-muted/40 p-3 text-sm" role="status">
-        <p>
-          {done.number} recorded: {formatMoney(done.total, done.currency)} added to what you owe {done.supplier_name}, and the
-          stock is in {done.branch_name}.
-        </p>
-        <Button size="sm" variant="outline" className="justify-self-start" onClick={onDone}>Done</Button>
-      </div>
+      <Dialog open onClose={onDone} title="Goods received">
+        <div className="grid gap-3" role="status">
+          <p>
+            {done.number} recorded: {formatMoney(done.total, done.currency)} added to what you owe {done.supplier_name}, and the
+            stock is in {done.branch_name}.
+          </p>
+          <Button className="justify-self-start" onClick={onDone}>Done</Button>
+        </div>
+      </Dialog>
     );
   }
   const submit = (e) => {
@@ -700,8 +706,8 @@ function ReceiveGoods({ ctx, order = null, onDone }) {
     );
   };
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-xl border bg-card shadow-card p-3" aria-label="Receive goods">
-      <h2 className="font-medium">{order ? `Receive goods for ${order.number}` : "Receive goods"}</h2>
+    <Dialog open onClose={onDone} title={order ? `Receive goods for ${order.number}` : "Receive goods"} className="w-[min(44rem,calc(100vw-1.5rem))]">
+    <form onSubmit={submit} className="grid gap-3" aria-label="Receive goods">
       {order ? (
         <p className="text-sm text-muted-foreground">
           From {order.supplier_name} into {order.branch_name}. Change the quantities to what actually arrived; leave the cost
@@ -726,5 +732,6 @@ function ReceiveGoods({ ctx, order = null, onDone }) {
         This adds the stock and what you owe the supplier together. Each product&apos;s cost price becomes the cost you type.
       </p>
     </form>
+    </Dialog>
   );
 }

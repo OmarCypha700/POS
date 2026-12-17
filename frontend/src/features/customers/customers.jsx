@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog } from "@/components/dialog";
 import { DetailScreenSkeleton, TableScreenSkeleton } from "@/components/skeleton-screens";
 import { SkeletonTable } from "@/components/skeleton";
 import Big from "big.js";
@@ -164,13 +165,8 @@ function AddCustomer({ onSave, onCancel, currency }) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>New customer</CardTitle>
-        <CardDescription>Works offline. Two customers may share a phone number; a manager is told.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={submit} className="grid max-w-md gap-3">
+    <Dialog open onClose={onCancel} title="New customer" description="Works offline. Two customers may share a phone number; a manager is told.">
+        <form onSubmit={submit} className="grid gap-3">
           <FormField id="customer-name" label="Name" value={name} maxLength={120} required autoFocus
             onChange={(e) => setName(e.target.value)} />
           <FormField id="customer-phone" label="Phone (optional)" value={phone} inputMode="tel" maxLength={30}
@@ -184,8 +180,8 @@ function AddCustomer({ onSave, onCancel, currency }) {
             <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
           </div>
         </form>
-      </CardContent>
-    </Card>
+      
+    </Dialog>
   );
 }
 
@@ -488,13 +484,8 @@ function EditCustomer({ customer, currency, onDone }) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Edit details</CardTitle>
-        <CardDescription>Needs a connection. What the customer owes cannot be edited here.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={submit} className="grid max-w-md gap-3">
+    <Dialog open onClose={() => onDone(null)} title="Edit details" description="Needs a connection. What the customer owes cannot be edited here.">
+        <form onSubmit={submit} className="grid gap-3">
           <FormField id="edit-name" label="Name" value={name} maxLength={120} required
             onChange={(e) => setName(e.target.value)} />
           <FormField id="edit-phone" label="Phone (optional)" value={phone} inputMode="tel" maxLength={30}
@@ -511,7 +502,7 @@ function EditCustomer({ customer, currency, onDone }) {
             <Button type="button" variant="ghost" onClick={() => onDone(null)}>Cancel</Button>
           </div>
         </form>
-      </CardContent>
-    </Card>
+      
+    </Dialog>
   );
 }

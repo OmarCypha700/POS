@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog } from "@/components/dialog";
 import { TableScreenSkeleton } from "@/components/skeleton-screens";
 import { Eye, LockOpen, UserCheck, UserX } from "lucide-react";
 import Link from "next/link";
@@ -471,12 +472,12 @@ function AddStaff({ ctx, onDone }) {
             {added}
           </p>
         )}
-        {!open ? (
-          <Button className="w-fit" onClick={() => setOpen(true)}>
-            Add a person
-          </Button>
-        ) : (
-          <form onSubmit={submit} className="grid max-w-md gap-3">
+        <Button className="w-fit" onClick={() => setOpen(true)}>
+          Add a person
+        </Button>
+        <Dialog open={open} onClose={() => setOpen(false)} title="Add a person"
+          description="They sign in with their phone number or email and the password you set here.">
+          <form onSubmit={submit} className="grid gap-3">
             <FormField id="staff-name" label="Name" value={fields.name} onChange={set("name")} autoComplete="off" />
             <FormField
               id="staff-identifier"
@@ -514,7 +515,7 @@ function AddStaff({ ctx, onDone }) {
               </Button>
             </div>
           </form>
-        )}
+        </Dialog>
       </CardContent>
     </Card>
   );
