@@ -235,7 +235,8 @@ def _find_existing(values, mode, by_sku, by_code):
         return None, "The SKU and barcodes belong to different items in your catalogue."
     variant, what = next(iter(found.values()))
     if not variant.is_default:
-        return None, f"The {what} belongs to a size of '{variant.product.name}'; edit sizes on screen."
+        name = variant.product.name
+        return None, f"The {what} belongs to a variant of '{name}'; edit variants on screen."
     return variant, None
 
 
@@ -449,6 +450,7 @@ def import_rows(table, *, actor, can_see_cost, branch=None, mode="add"):
     categories = {c.name.lower(): c for c in Category.objects.all()}
     for name in report["new_categories"]:
         categories[name.lower()] = catalogue.create_category(actor=actor, name=name)
+    typed_skus = [item["sku"] for item in report["items"] if item["sku"]]
     for item in report["items"]:
         if item["action"] == "update":
             _apply_update(item, actor=actor, branch=branch, categories=categories)
@@ -460,6 +462,7 @@ def import_rows(table, *, actor, can_see_cost, branch=None, mode="add"):
                 price=item["price"],
                 unit=item["unit"] or "each",
                 sku=item["sku"],
+                reserved_skus=typed_skus,
                 barcodes=item["barcodes"],
                 cost_price=item["cost_price"],
                 track_stock=item["track_stock"] is not False,

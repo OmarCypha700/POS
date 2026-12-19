@@ -53,9 +53,10 @@ export function createDexieRepository(db) {
       await table("meta").put({ key, value });
     },
 
-    async applyServerChanges(changes, cursor) {
+    async applyServerChanges(changes, cursor, { replace = [] } = {}) {
       const stores = [...new Set(Object.values(PULL_STORE_MAP)), "meta"];
       await db.transaction("rw", stores, async () => {
+        for (const store of replace) await table(store).clear();
         for (const [key, store] of Object.entries(PULL_STORE_MAP)) {
           const rows = changes[key] || [];
           if (rows.length) await table(store).bulkPut(rows);

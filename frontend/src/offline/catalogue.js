@@ -1,10 +1,14 @@
+import { variantLabel } from "@/features/products/variant-logic";
+
 /**
  * Read-only views of the local catalogue for the till. Work fully offline.
  *
  * @typedef {object} SellableItem
  * @property {string} product_id
  * @property {string} variant_id
- * @property {string} name
+ * @property {string} name                the product's name, then the variant's if it has one
+ * @property {string} product_name
+ * @property {string} variant_name        "" for a product without variants
  * @property {string} unit
  * @property {string|null} category_id
  * @property {string|null} sku
@@ -19,7 +23,10 @@ function toItem(product, variant, stock) {
   return {
     product_id: product.id,
     variant_id: variant.id,
-    name: variant.name ? `${product.name} ${variant.name}` : product.name,
+    name: variantLabel(product, variant),
+    product_name: product.name,
+    variant_name: variant.name ?? "",
+    sort_order: variant.sort_order ?? 0,
     unit: product.unit,
     category_id: product.category_id ?? null,
     sku: variant.sku,
@@ -76,8 +83,9 @@ export async function sellableItems(repo, { branchId = null, search = "", catego
     if (!product?.is_active || !variant.is_active || variant.price == null) continue;
     if (categoryId && !term && product.category_id !== categoryId) continue;
     if (term) {
+      // "Multifruit" and "don simon multi" both find that variant.
       const matches =
-        product.name.toLowerCase().includes(term) ||
+        variantLabel(product, variant).toLowerCase().includes(term) ||
         (variant.sku && variant.sku.toLowerCase() === term) ||
         variant.id === barcodeVariant;
       if (!matches) continue;

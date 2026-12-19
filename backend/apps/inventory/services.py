@@ -114,6 +114,21 @@ def adjust_stock(
         delta = counted - current
     else:
         delta = validate_quantity(quantity_change, field="Quantity change", allow_zero=False)
+    # A first count of none moves nothing, but is worth keeping: without a level the till
+    # cannot tell an empty shelf from one never counted.
+    if delta == 0 and not StockLevel.objects.filter(variant=variant, branch=branch).exists():
+        hold_change_counter()  # counter before stock level, as in record_movement
+        level = StockLevel.objects.create(variant=variant, branch=branch, on_hand=Decimal("0"))
+        audit.record(
+            action="stock.opening_set",
+            target_type="variant",
+            target_id=variant.id,
+            actor=actor,
+            branch=branch,
+            after={"on_hand": str(level.on_hand)},
+            reason=note,
+        )
+        return None, level
     if delta == 0:
         raise DomainError(
             "The count matches the recorded stock; nothing to adjust.", code="no_change"

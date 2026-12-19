@@ -228,6 +228,7 @@ Each endpoint and the permission it needs; who holds it is in §1. `GET /api/v1/
 | PATCH | `/api/v1/products/{pk}` | `catalogue.product.edit` |
 | POST | `/api/v1/products/{pk}/price` | `catalogue.product.edit` |
 | GET | `/api/v1/products/{pk}/prices` | `catalogue.product.view` |
+| POST | `/api/v1/products/{pk}/variant-order` | `catalogue.product.edit` |
 | POST | `/api/v1/products/{pk}/variants` | `catalogue.product.edit` |
 | PATCH | `/api/v1/products/{pk}/variants/{variant_id}` | `catalogue.product.edit` |
 | GET | `/api/v1/purchase-orders` | `purchasing.supplier.view` |

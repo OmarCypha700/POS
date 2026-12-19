@@ -154,7 +154,7 @@ export function priceChangeText(row, format) {
 export const FIELD_LABELS = {
   business_name: "Business name",
   product_name: "Product name",
-  variant: "Size or option",
+  variant: "Variant",
   price: "Price",
   unit: "Unit",
   sku: "SKU",

@@ -2,6 +2,9 @@
 
 import pytest
 
+from apps.customers.models import Customer
+from apps.platform_core.context import tenant_context
+
 from .sync_helpers import Till, product
 
 pytestmark = pytest.mark.django_db
@@ -30,12 +33,13 @@ def test_bootstrap_contains_everything_the_till_needs(biz):
         barcodes=["555"],
         cost_price="10.00",
     )
-    snap = biz.client.get("/api/v1/sync/bootstrap").json()
+    office = biz.add_staff("general_manager")  # a device that is not a till
+    snap = office.get("/api/v1/sync/bootstrap").json()
     changes = snap["changes"]
     assert [x["name"] for x in changes["products"]] == ["Peak Milk"]
     variant = changes["variants"][0]
     assert variant["price"] == "12.5000" and variant["price_version_id"] == p["price_version_id"]
-    assert variant["cost_price"] == "10.0000"  # owner may see cost
+    assert variant["cost_price"] == "10.0000"  # a manager may see cost
     assert [b["code"] for b in changes["barcodes"]] == ["555"]
     assert changes["stock_levels"][0]["on_hand"] == "6.000"
     assert snap["has_more"] is False and snap["cursor"] > 0
@@ -115,3 +119,47 @@ def test_stock_change_from_a_sale_reaches_other_devices(biz):
     till.push_one(till.sale([(p, 3)]))
     stock = pull(cashier, cursor)["changes"]["stock_levels"]
     assert [s["on_hand"] for s in stock] == ["7.000"]
+
+
+def make_till(client, biz):
+    resp = client.post(
+        "/api/v1/devices/current/register", {"register": biz.register_id}, format="json"
+    )
+    assert resp.status_code == 200, resp.json()
+
+
+def test_a_till_gets_the_same_whoever_is_signed_in(biz):
+    product(biz.client, "Tea", "3.00", stock=5, branch=biz.branch_id, cost_price="2.00")
+    # The device that signed the business up is already its first till.
+    cashier = biz.add_staff("cashier", "register", [biz.register_id])
+    make_till(cashier, biz)
+    with tenant_context(biz.tenant_id):
+        Customer.objects.create(name="Akua", phone="0240000001")
+
+    for person in (biz.client, cashier):
+        snap = pull(person)
+        assert snap["scope"] == f"till:{biz.branch_id}"
+        assert snap["changes"]["variants"][0]["cost_price"] is None  # the owner too
+        assert [c["name"] for c in snap["changes"]["customers"]] == ["Akua"]
+
+
+def test_a_device_whose_scope_changes_downloads_again(biz):
+    product(biz.client, "Tea", "3.00", cost_price="2.00")
+    office = biz.add_staff("general_manager")
+    before = pull(office)
+    url = f"/api/v1/sync/pull?cursor={before['cursor']}&scope={before['scope']}"
+    assert office.get(url).status_code == 200
+
+    make_till(office, biz)  # a back-office device becomes a till
+    resp = office.get(url)
+    assert resp.status_code == 409 and resp.json()["code"] == "resync_required"
+    # A till running the previous app sends no scope, and carries on.
+    assert pull(office, before["cursor"])["scope"] == f"till:{biz.branch_id}"
+
+
+def test_another_person_on_a_device_that_is_not_a_till_downloads_again(biz):
+    product(biz.client, "Tea", "3.00", cost_price="2.00")
+    before = pull(biz.add_staff("general_manager"))
+    cashier = biz.add_staff("cashier")
+    resp = cashier.get(f"/api/v1/sync/pull?cursor={before['cursor']}&scope={before['scope']}")
+    assert resp.status_code == 409 and resp.json()["code"] == "resync_required"

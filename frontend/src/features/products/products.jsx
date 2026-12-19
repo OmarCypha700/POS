@@ -1,7 +1,7 @@
 "use client";
 
 import { SkeletonTable } from "@/components/skeleton";
-import { ClipboardCheck, Download, FileUp, History, ListPlus, MoreHorizontal, Pencil, Plus, Search, Tags } from "lucide-react";
+import { ArrowUpDown, ClipboardCheck, Download, FileUp, History, ListPlus, MoreHorizontal, Pencil, Plus, Search, Tags } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { ActionMenu } from "@/components/action-menu";
@@ -25,7 +25,8 @@ import { downloadFile } from "./download-file";
 import { ImportItems } from "./import-items";
 import { QuickAddProduct } from "./quick-add";
 import { StockFields } from "./stock-fields";
-import { hasSizes, needsDefaultName, parseCodes, variantLabel } from "./variant-logic";
+import { compareVariants, hasSizes, needsDefaultName, parseCodes, variantLabel } from "./variant-logic";
+import { ReorderVariants } from "./reorder-variants";
 
 /**
  * Products, prices and stock counts for managers. Changes are made on the server (online
@@ -167,7 +168,7 @@ export function Products() {
             <span className="font-medium">{variant ? variant.name : product.name}</span>
             {!forSale && <span className={`ml-2 ${pill} bg-muted text-muted-foreground`}>Not for sale</span>}
             <span className="block text-xs text-muted-foreground">
-              {sized && <span className="mr-2">{product.variants.length} sizes</span>}
+              {sized && <span className="mr-2">{product.variants.length} variants</span>}
               {sku && <span className="mr-2 font-mono">{sku}</span>}
               {!variant && categoryNames.get(product.category) && (
                 <span className="lg:hidden">{categoryNames.get(product.category)}</span>
@@ -224,14 +225,18 @@ export function Products() {
       canEdit && { label: "Edit", name: `Edit ${name}`, icon: Pencil, active: is("edit"), onClick: () => toggle(key, "edit") },
       // Shown but off where it cannot apply, so the icons line up from row to row.
       can("inventory.stock.adjust") && Boolean(branchId) && {
-        label: !product.track_stock ? "Stock is not counted" : !variant && sized ? "Count each size" : "Count stock",
+        label: !product.track_stock ? "Stock is not counted" : !variant && sized ? "Count each variant" : "Count stock",
         name: `Count stock of ${name}`, icon: ClipboardCheck, active: is("count"),
         disabled: !product.track_stock || (!variant && sized),
         onClick: () => toggle(key, "count"),
       },
       canEdit && !variant && {
-        label: "Add a size", name: `Add a size of ${name}`, icon: ListPlus, active: is("size"),
+        label: "Add a variant", name: `Add a variant of ${name}`, icon: ListPlus, active: is("size"),
         onClick: () => toggle(key, "size"),
+      },
+      canEdit && !variant && sized && {
+        label: "Reorder variants", name: `Reorder variants of ${name}`, icon: ArrowUpDown, active: is("order"),
+        onClick: () => toggle(key, "order"),
       },
       canHistory && {
         label: "History", name: `History of ${name}`, icon: History,
@@ -240,7 +245,7 @@ export function Products() {
     ].filter(Boolean);
   };
 
-  // The row whose edit, size or count form is open: a product, or one of its sizes.
+  // The row whose edit, variant or count form is open: a product, or one of its variants.
   const openRow = (() => {
     if (!open) return null;
     for (const product of state.products ?? []) {
@@ -250,13 +255,14 @@ export function Products() {
     }
     return null;
   })();
-  const rowFormTitle = { edit: "Edit", size: "Add a size", count: "Count stock" }[open?.mode] ?? "";
+  const rowFormTitle = { edit: "Edit", size: "Add a variant", count: "Count stock", order: "Reorder variants" }[open?.mode] ?? "";
   const rowForm = () => {
     const { product, variant } = openRow;
     if (open.mode === "count") {
       const id = variantId(openRow);
       return <CountStock variantId={id} label={nameOf(openRow)} branchId={branchId} onHand={state.onHand.get(id) ?? null} onDone={done} />;
     }
+    if (open.mode === "order") return <ReorderVariants product={product} onDone={done} />;
     if (open.mode === "size") return <AddSize product={product} canCost={canCost} onDone={done} />;
     return variant ? (
       <EditSize product={product} variant={variant} canCost={canCost} onDone={done} />
@@ -303,6 +309,7 @@ export function Products() {
           canCost={canCost}
           canStock={can("inventory.stock.adjust") && Boolean(branchId)}
           canEditCategories={canEdit}
+          canAddVariants={canEdit}
           branchId={branchId}
           branchName={branchName}
           onCreated={reload}
@@ -382,8 +389,8 @@ export function Products() {
             rows={rows}
             rowKey={(row) => row.key}
             actions={actions}
-            subRows={(row) => (hasSizes(row.product) ? row.product.variants.map((v) => ({ key: v.id, product: row.product, variant: v })) : [])}
-            subRowsLabel={(row) => `Sizes of ${row.product.name}`}
+            subRows={(row) => (hasSizes(row.product) ? [...row.product.variants].sort(compareVariants).map((v) => ({ key: v.id, product: row.product, variant: v })) : [])}
+            subRowsLabel={(row) => `Variants of ${row.product.name}`}
             pageSize={25}
             pageKey={`${search}|${categoryFilter}`}
             empty={filtered ? "No products found. Try another name or category." : "No products yet. Add your first one above."}
@@ -449,7 +456,7 @@ function EditProduct({ product, categories, canCost, onDone }) {
       track_stock: counted,
       category: categoryId,
       is_active: values.is_active === "on",
-      // With sizes, price, SKU, barcodes and cost belong to each size.
+      // With variants, price, SKU, barcodes and cost belong to each one.
       ...(sized
         ? {}
         : {
@@ -486,7 +493,7 @@ function EditProduct({ product, categories, canCost, onDone }) {
       </label>
       {sized && (
         <p className="text-xs text-muted-foreground sm:col-span-2">
-          Prices, SKUs, barcodes and costs are set on each size.
+          Prices, SKUs, barcodes and costs are set on each variant.
         </p>
       )}
       <div className="sm:col-span-2">
@@ -499,7 +506,7 @@ function EditProduct({ product, categories, canCost, onDone }) {
   );
 }
 
-/** Another size or option, with its own price, SKU, barcodes, cost and stock (step 4.8). */
+/** Another variant (size, flavour), with its own price, SKU, barcodes, cost and stock (step 4.8). */
 function AddSize({ product, canCost, onDone }) {
   const nameFirst = needsDefaultName(product);
   const { submit, error, busy } = useSubmit(async (values) => {
@@ -514,22 +521,22 @@ function AddSize({ product, canCost, onDone }) {
   }, onDone);
   const p = product.id;
   return (
-    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" aria-label={`Add a size of ${product.name}`}>
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" aria-label={`Add a variant of ${product.name}`}>
       {nameFirst && (
-        <FormField id={`first-${p}`} name="default_name" label={`Size ${product.name} is sold in now`}
-          placeholder="e.g. 330ml" hint={`Its price, stock and barcodes stay as they are (${formatMoney(product.price, product.currency)}).`}
+        <FormField id={`first-${p}`} name="default_name" label={`Name of the ${product.name} sold now`}
+          placeholder="e.g. 330ml or Multifruit" hint={`Its price, stock and barcodes stay as they are (${formatMoney(product.price, product.currency)}).`}
           required />
       )}
-      <FormField id={`size-${p}`} name="name" label="New size or option" placeholder="e.g. 500ml" required />
+      <FormField id={`size-${p}`} name="name" label="New variant" placeholder="e.g. 500ml or Mango" required />
       <FormField id={`size-price-${p}`} name="price" label="Selling price" inputMode="decimal" required />
-      <FormField id={`size-sku-${p}`} name="sku" label="SKU (optional)" />
+      <FormField id={`size-sku-${p}`} name="sku" label="SKU (optional)" hint="Leave empty to make one automatically" />
       <FormField id={`size-codes-${p}`} scan name="barcodes" label="Barcodes (optional)" hint="Separate several with commas" />
       {canCost && <FormField id={`size-cost-${p}`} name="cost_price" label="Cost price (optional)" inputMode="decimal" />}
       <div className="sm:col-span-2">
         <FormError>{error}</FormError>
       </div>
       <Button type="submit" size="sm" disabled={busy} className="sm:justify-self-start">
-        {busy ? "Adding…" : "Add size"}
+        {busy ? "Adding…" : "Add variant"}
       </Button>
     </form>
   );
@@ -550,7 +557,7 @@ function EditSize({ product, variant, canCost, onDone }) {
   return (
     <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2"
       aria-label={`Edit ${variantLabel(product, variant)}`}>
-      <FormField id={`vname-${v}`} name="name" label="Size or option" defaultValue={variant.name} required />
+      <FormField id={`vname-${v}`} name="name" label="Variant name" defaultValue={variant.name} required />
       <FormField id={`vprice-${v}`} name="price" label="Selling price" inputMode="decimal"
         defaultValue={formatAmount(variant.price, variant.currency)} required />
       <FormField id={`vsku-${v}`} name="sku" label="SKU" defaultValue={variant.sku ?? ""} />
@@ -561,7 +568,7 @@ function EditSize({ product, variant, canCost, onDone }) {
       )}
       {variant.is_default ? (
         <p className="self-end text-xs text-muted-foreground">
-          The first size is for sale while the product is.
+          The first variant is for sale while the product is.
         </p>
       ) : (
         <label className="flex items-center gap-2 self-end text-sm">

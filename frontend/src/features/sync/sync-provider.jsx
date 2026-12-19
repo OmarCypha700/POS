@@ -24,13 +24,25 @@ const TILL_CONTEXT_KEY = "till_context";
 // permissions), so a change reaches a till that is never reloaded. Sync now does it at once.
 const TILL_REFRESH_MS = 5 * 60_000;
 
+// Every page mounts its own provider, so the last answer is kept here: a change of page
+// then starts from what this person may see, not from nothing. Never shown to anyone else.
+let remembered = null; // { key, till }
+
+const signInKey = () => {
+  const session = sessionStore.getSession();
+  return `${session?.tenant_id}:${session?.membership_id}`;
+};
+
 /** Who and where this device is, cached so the till also starts while offline. */
 async function loadTillContext(repo) {
+  const membershipId = sessionStore.getSession()?.membership_id;
   try {
     const me = await auth.me();
     // Step 9.4: null again if the move was undone, and on the new server.
     await repo.setMeta("moved_to", me.moved_to || null);
     const context = {
+      // Whose permissions these are: a shared till must not give them to the next person.
+      membership_id: membershipId,
       device_id: me.device.id,
       register_id: me.device.register_id,
       register_code: me.device.register_code,
@@ -87,7 +99,9 @@ async function loadTillContext(repo) {
     return { context, me };
   } catch (error) {
     const cached = await repo.getMeta(TILL_CONTEXT_KEY);
-    if (cached && (error.status === 0 || error.status >= 500)) return { context: cached, me: null };
+    // One saved before it carried a name is accepted; the next online start replaces it.
+    const theirs = cached && (!cached.membership_id || cached.membership_id === membershipId);
+    if (theirs && (error.status === 0 || error.status >= 500)) return { context: cached, me: null };
     throw error;
   }
 }
@@ -112,7 +126,7 @@ export function SyncProvider({ children, onSignedOut }) {
   const [scheduler, setScheduler] = useState(null);
   const [status, setStatus] = useState(null);
   const [online, setOnline] = useState(onlineNow);
-  const [till, setTill] = useState({ loading: true });
+  const [till, setTill] = useState(() => (remembered?.key === signInKey() ? remembered.till : { loading: true }));
   const [tillVersion, setTillVersion] = useState(0);
   // Bumped after anything that changes the open shift's figures, so the shift bar refreshes.
   const [shiftVersion, setShiftVersion] = useState(0);
@@ -123,12 +137,17 @@ export function SyncProvider({ children, onSignedOut }) {
     loadTillContext(repo).then(
       (result) => {
         if (cancelled) return;
-        setTill({ loading: false, ...result });
+        const loaded = { loading: false, ...result };
+        remembered = { key: signInKey(), till: loaded };
+        setTill(loaded);
         engine.status().then(setStatus, () => {}); // shows a move at once
       },
       (error) => {
         if (cancelled) return;
-        if (error.status === 401) onSignedOut?.();
+        if (error.status === 401) {
+          remembered = null;
+          onSignedOut?.();
+        }
         // A failed refresh keeps the rules the till already has.
         else setTill((prev) => (prev.context ? prev : { loading: false, error }));
       },

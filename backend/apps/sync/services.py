@@ -686,13 +686,10 @@ def current_cursor():
     return counter.value if counter else 0
 
 
-def _stock_branches(device, membership):
-    """A till pulls stock for its register's branch; other devices for the branches the
-    member may view. None = all branches; empty set = none."""
+def _stock_branches(membership):
+    """The branches whose stock a member may view. None = all; empty set = none."""
     if not check(membership, "inventory.stock.view"):
         return set()
-    if device.register_id:
-        return {device.register.branch_id}
     return scope_branch_ids(membership, "inventory.stock.view")
 
 
@@ -750,6 +747,7 @@ def _serialize_variant(v, show_cost):
         "name": v.name,
         "sku": v.sku,
         "is_default": v.is_default,
+        "sort_order": v.sort_order,
         "is_active": v.is_active,
         "price": str(price.amount) if price else None,
         "price_version_id": str(price.id) if price else None,
@@ -779,7 +777,25 @@ def _serialize_stock(s):
     }
 
 
-def pull(*, device, membership, cursor, limit):
+def _pull_scope(device, membership):
+    """What this device is sent, and a name for that choice. A till is shared, so what it
+    downloads depends on the till and never on who is signed in: no cost prices, every
+    customer, its own branch's stock. Another device gets what the person may see.
+
+    The name matters because one cursor covers everything: rows left out are skipped for
+    good, so a device whose scope changes has to download again."""
+    if device.register_id:
+        branch_id = device.register.branch_id
+        return f"till:{branch_id}", False, True, {branch_id}
+    show_cost = check(membership, "catalogue.cost.view")
+    show_customers = check(membership, "customers.customer.view")
+    branches = _stock_branches(membership)
+    stock = "all" if branches is None else ",".join(sorted(str(b) for b in branches))
+    scope = f"member:{int(show_cost)}:{int(show_customers)}:{stock}"
+    return scope, show_cost, show_customers, branches
+
+
+def pull(*, device, membership, cursor, limit, scope=None):
     """Changes with server_version > cursor, oldest first, at most `limit` in total.
     Returns the next cursor and whether more remain."""
     # Read the head FIRST and only return rows up to it. A change committed while this pull
@@ -793,18 +809,19 @@ def pull(*, device, membership, cursor, limit):
             code="resync_required",
             extra={"server_cursor": head},
         )
+    current_scope, show_cost, show_customers, branches = _pull_scope(device, membership)
+    if scope and scope != current_scope:
+        raise ConflictError(
+            "What this device may hold has changed. Download everything again.",
+            code="resync_required",
+            extra={"server_cursor": head},
+        )
     window = {"server_version__gt": cursor, "server_version__lte": head}
-    show_cost = check(membership, "catalogue.cost.view")
-    branches = _stock_branches(device, membership)
     stock_qs = StockLevel.objects.filter(**window)
     if branches is not None:
         stock_qs = stock_qs.filter(branch_id__in=branches)
 
-    customer_qs = (
-        Customer.objects.filter(**window)
-        if check(membership, "customers.customer.view")
-        else Customer.objects.none()
-    )
+    customer_qs = Customer.objects.filter(**window) if show_customers else Customer.objects.none()
     sources = [
         ("customers", customer_qs, _serialize_customer),
         ("categories", Category.objects.filter(**window), _serialize_category),
@@ -845,6 +862,7 @@ def pull(*, device, membership, cursor, limit):
         state.save()
     return {
         "cursor": next_cursor,
+        "scope": current_scope,
         "has_more": has_more,
         "server_time": timezone.now(),
         "changes": changes,

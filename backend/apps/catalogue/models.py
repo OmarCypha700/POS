@@ -62,6 +62,8 @@ class Variant(VersionedModel, TenantOwnedModel):
     sku = models.CharField(max_length=64, null=True, blank=True)  # noqa: DJ001
     is_default = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
+    # Where it comes among the product's variants; 0 until someone orders them.
+    sort_order = models.PositiveIntegerField(default=0)
     cost_price = MoneyField(null=True, blank=True)  # hidden without catalogue.cost.view
     current_price = models.ForeignKey(
         "PriceVersion", on_delete=models.PROTECT, null=True, blank=True, related_name="+"

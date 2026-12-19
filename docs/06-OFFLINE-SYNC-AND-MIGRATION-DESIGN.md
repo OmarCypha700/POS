@@ -111,7 +111,8 @@ A failure in one event does not roll back others; ordering dependencies (e.g. a 
 
 - Every insert/update to a pull-visible table sets `server_version = nextval('change_seq')`.
 - **Visibility gap problem:** concurrent transactions may commit out of sequence order, so a reader could see 105 before 104 commits and skip 104. Mitigation: pull only returns rows with `server_version` below a **safe watermark** — the smallest `change_seq` value held by any in-flight writer, tracked by recording `(xid, seq)` in a small `sync_pending_change` table and clearing it on commit, or by using `pg_snapshot_xmin(pg_current_snapshot())` against a stored xid. The exact mechanism is decided in spike S4 with a concurrency test.
-- Pull returns changes for entities the device is scoped to (tenant, branch/register scope, permissions — e.g. a cashier device does not receive cost prices).
+- Pull returns changes for entities the device is scoped to. A **till** (a device with a register) is shared, so what it receives depends on the till and never on who is signed in: its own branch's stock, every customer, and **no cost prices**. Any other device receives what the signed-in person may see.
+- One cursor covers everything, so rows left out of a pull are skipped for good. Each pull therefore names its **scope**; a device sends back the scope it holds, and if it differs (the device became a till, moved branch, or someone with other permissions signed in) the server answers `resync_required`. The device downloads again and replaces its catalogue only once the new one has arrived. Unsent records are never touched.
 - Deletions/archives are returned as tombstones.
 - `bootstrap` returns a full snapshot plus the cursor at snapshot time for new devices or recovery.
 

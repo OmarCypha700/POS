@@ -36,9 +36,9 @@ describe("local database upgrades", () => {
 
       const repo = createDexieRepository(openTenantDb(tenant));
       expect((await repo.get("products", "p1")).name).toBe("Milo");
-      // Versions 3 (categories), 4 (customers) and 5 (expense categories) forget the cursor
-      // so the next sync downloads everything.
-      expect(await repo.getMeta("pull_cursor")).toBe(fromVersion < 5 ? undefined : 42);
+      // Version 10 forgets the cursor (what a till may hold changed), so the next sync
+      // downloads everything.
+      expect(await repo.getMeta("pull_cursor")).toBeUndefined();
       expect(await repo.count("customers")).toBe(0);
       expect(await repo.count("expenses")).toBe(0);
       expect(await repo.count("categories")).toBe(0);
@@ -80,7 +80,7 @@ describe("local database upgrades", () => {
     await repo.close();
   });
 
-  it("keeps unsent expenses and the pull cursor when upgrading from version 5, and adds shifts", async () => {
+  it("keeps unsent expenses when upgrading from version 5, and adds shifts", async () => {
     const tenant = uniqueTenant();
     const old = openTenantDb(tenant, { upTo: 5 });
     await old.table("meta").put({ key: "pull_cursor", value: "42" });
@@ -91,7 +91,7 @@ describe("local database upgrades", () => {
     old.close();
 
     const repo = createDexieRepository(openTenantDb(tenant));
-    expect(await repo.getMeta("pull_cursor")).toBe("42");
+    expect(await repo.getMeta("pull_cursor")).toBeUndefined(); // version 10
     expect(await repo.count("expenses")).toBe(1);
     expect((await repo.query("outbox"))[0].state).toBe("pending");
     await repo.put("shifts", { id: "s1", register_id: "r1", status: "open", opened_at: "x" });
@@ -110,7 +110,7 @@ describe("local database upgrades", () => {
     old.close();
 
     const repo = createDexieRepository(openTenantDb(tenant));
-    expect(await repo.getMeta("pull_cursor")).toBe("42");
+    expect(await repo.getMeta("pull_cursor")).toBeUndefined(); // version 10
     expect(await repo.count("shifts")).toBe(1);
     expect((await repo.query("outbox"))[0].state).toBe("pending");
     await repo.put("held_sales", { id: "h1", register_id: "r1", held_at: "x" });

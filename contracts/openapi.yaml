@@ -1893,6 +1893,94 @@ paths:
               schema:
                 $ref: '#/components/schemas/Receipt'
           description: ''
+  /api/v1/item-exports:
+    get:
+      operationId: api_v1_item_exports_retrieve
+      description: |-
+        Every active product in the import columns, as CSV or Excel, so the file can be edited
+        in a spreadsheet or used to set up another business.
+      parameters:
+      - in: query
+        name: branch
+        schema:
+          type: string
+        description: Branch whose stock on hand is included
+      - in: query
+        name: file
+        schema:
+          type: string
+          enum:
+          - csv
+          - xlsx
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/item-imports:
+    get:
+      operationId: api_v1_item_imports_retrieve
+      description: 'The template file: the columns and two example rows, as CSV or
+        Excel.'
+      parameters:
+      - in: query
+        name: file
+        schema:
+          type: string
+          enum:
+          - csv
+          - xlsx
+      tags:
+      - api
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+          description: ''
+    post:
+      operationId: api_v1_item_imports_create
+      description: |-
+        Bulk add items from a CSV or Excel file. With dry_run true (the default) it only checks
+        the file and reports; with dry_run false it creates every item, or none if any row is wrong.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ItemImportRequest'
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/label-print-jobs:
     get:
       operationId: api_v1_label_print_jobs_list
@@ -3380,7 +3468,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProductWriteRequest'
+              $ref: '#/components/schemas/ProductCreateRequest'
         required: true
       security:
       - deviceToken: []
@@ -3506,10 +3594,40 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedPriceVersionList'
           description: ''
+  /api/v1/products/{id}/variant-order:
+    post:
+      operationId: api_v1_products_variant_order_create
+      description: The order the variants are listed in, here and on the till.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this product.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VariantOrderRequest'
+        required: true
+      security:
+      - deviceToken: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
   /api/v1/products/{id}/variants:
     post:
       operationId: api_v1_products_variants_create
-      description: Add a size or option (step 4.8).
+      description: Add a variant (step 4.8).
       parameters:
       - in: path
         name: id
@@ -3539,8 +3657,7 @@ paths:
   /api/v1/products/{id}/variants/{variant_id}:
     patch:
       operationId: api_v1_products_variants_partial_update
-      description: 'Edit one size or option: name, SKU, barcodes, cost, price, for
-        sale.'
+      description: 'Edit one variant: name, SKU, barcodes, cost, price, for sale.'
       parameters:
       - in: path
         name: id
@@ -5339,6 +5456,11 @@ paths:
         schema:
           type: integer
         description: 1-1000
+      - in: query
+        name: scope
+        schema:
+          type: string
+        description: The `scope` last received; `resync_required` if it has changed
       tags:
       - api
       security:
@@ -6850,6 +6972,14 @@ components:
         * `duplicate` - duplicate
         * `rejected` - rejected
         * `held` - held
+    ExistingItemsEnum:
+      enum:
+      - add
+      - update
+      type: string
+      description: |-
+        * `add` - add
+        * `update` - update
     Expense:
       type: object
       properties:
@@ -7251,6 +7381,32 @@ components:
       - business_types
       - deployment_mode
       - signup_open
+    ItemImportRequest:
+      type: object
+      properties:
+        csv:
+          type: string
+          minLength: 1
+        xlsx:
+          type: string
+          minLength: 1
+          description: An Excel file, base64 encoded
+        branch:
+          type: string
+          format: uuid
+          nullable: true
+        dry_run:
+          type: boolean
+          default: true
+        existing_items:
+          allOf:
+          - $ref: '#/components/schemas/ExistingItemsEnum'
+          default: add
+          description: |-
+            add: only new items. update: also change items found by SKU or barcode
+
+            * `add` - add
+            * `update` - update
     KeyField:
       type: object
       properties:
@@ -7751,6 +7907,36 @@ components:
       - name
       - product
       - variant
+    NewVariantRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        sku:
+          type: string
+          nullable: true
+          maxLength: 64
+        barcodes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+          maxItems: 20
+        cost_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+          nullable: true
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+      required:
+      - name
+      - price
     OfflineKey:
       type: object
       properties:
@@ -9927,8 +10113,11 @@ components:
       - updated_at
       - variant_id
       - variants
-    ProductWriteRequest:
+    ProductCreateRequest:
       type: object
+      description: |-
+        A new product, optionally with variants: the product's own price, SKU, barcodes and cost
+        are then the first variant's, named `variant_name`.
       properties:
         name:
           type: string
@@ -9968,6 +10157,13 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,14}(?:\.\d{0,4})?$
+        variant_name:
+          type: string
+          maxLength: 100
+        more_variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/NewVariantRequest'
       required:
       - name
       - price
@@ -10318,6 +10514,8 @@ components:
       properties:
         cursor:
           type: integer
+        scope:
+          type: string
         has_more:
           type: boolean
         server_time:
@@ -10329,6 +10527,7 @@ components:
       - changes
       - cursor
       - has_more
+      - scope
       - server_time
     PurchaseOrderStatusEnum:
       enum:
@@ -11764,7 +11963,9 @@ components:
       type: object
       properties:
         movement:
-          $ref: '#/components/schemas/StockMovement'
+          allOf:
+          - $ref: '#/components/schemas/StockMovement'
+          nullable: true
         level:
           $ref: '#/components/schemas/StockLevel'
       required:
@@ -12643,7 +12844,7 @@ components:
       - variant_name
     Variant:
       type: object
-      description: One size or option of a product (step 4.8).
+      description: One variant (size, flavour) of a product (step 4.8).
       properties:
         id:
           type: string
@@ -12658,6 +12859,9 @@ components:
           nullable: true
         is_default:
           type: boolean
+          readOnly: true
+        sort_order:
+          type: integer
           readOnly: true
         is_active:
           type: boolean
@@ -12698,6 +12902,7 @@ components:
       - price_version_id
       - server_version
       - sku
+      - sort_order
     VariantCreateRequest:
       type: object
       properties:
@@ -12731,6 +12936,18 @@ components:
       required:
       - name
       - price
+    VariantOrderRequest:
+      type: object
+      properties:
+        variants:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 50
+          minItems: 1
+      required:
+      - variants
     VerificationSourceEnum:
       enum:
       - signed_webhook

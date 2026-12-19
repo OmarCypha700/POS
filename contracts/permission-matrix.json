@@ -2316,6 +2316,16 @@
       ]
     },
     {
+      "path": "/api/v1/products/{pk}/variant-order",
+      "method": "POST",
+      "permission": "catalogue.product.edit",
+      "allowed": [
+        "inventory_manager",
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
       "path": "/api/v1/products/{pk}/variants",
       "method": "POST",
       "permission": "catalogue.product.edit",

@@ -89,6 +89,7 @@ _CHANGES = inline_serializer(
     "PullResponse",
     {
         "cursor": serializers.IntegerField(),
+        "scope": serializers.CharField(),
         "has_more": serializers.BooleanField(),
         "server_time": serializers.DateTimeField(),
         "changes": inline_serializer(
@@ -119,6 +120,11 @@ class PullView(APIView):
                 "cursor", int, description="Last cursor received; 0 or omitted = from the start"
             ),
             OpenApiParameter("limit", int, description=f"1-{settings.SYNC_MAX_PULL}"),
+            OpenApiParameter(
+                "scope",
+                str,
+                description="The `scope` last received; `resync_required` if it has changed",
+            ),
         ],
         responses=_CHANGES,
     )
@@ -140,6 +146,7 @@ class PullView(APIView):
                 membership=get_actor(request),
                 cursor=cursor,
                 limit=limit,
+                scope=request.query_params.get("scope"),
             )
         )
 

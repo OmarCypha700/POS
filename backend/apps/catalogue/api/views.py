@@ -33,7 +33,7 @@ def can_see_cost(request):
 
 
 class VariantSerializer(serializers.ModelSerializer):
-    """One size or option of a product (step 4.8)."""
+    """One variant (size, flavour) of a product (step 4.8)."""
 
     barcodes = serializers.SerializerMethodField()
     price = serializers.SerializerMethodField()
@@ -48,6 +48,7 @@ class VariantSerializer(serializers.ModelSerializer):
             "name",
             "sku",
             "is_default",
+            "sort_order",
             "is_active",
             "barcodes",
             "price",
@@ -145,7 +146,7 @@ class ProductSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(VariantSerializer(many=True))
     def get_variants(self, product):
-        rows = sorted(product.variants.all(), key=lambda v: (not v.is_default, v.name.lower()))
+        rows = sorted(product.variants.all(), key=services.variant_order)
         return VariantSerializer(rows, many=True, context=self.context).data
 
 
@@ -173,6 +174,28 @@ class VariantCreateSerializer(serializers.Serializer):
     )
     cost_price = serializers.DecimalField(required=False, allow_null=True, **MONEY)
     price = serializers.DecimalField(**MONEY)
+
+
+class NewVariantSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100)
+    sku = serializers.CharField(max_length=64, required=False, allow_null=True, allow_blank=True)
+    barcodes = serializers.ListField(
+        child=serializers.CharField(max_length=64), required=False, max_length=20
+    )
+    cost_price = serializers.DecimalField(required=False, allow_null=True, **MONEY)
+    price = serializers.DecimalField(**MONEY)
+
+
+class ProductCreateSerializer(ProductWriteSerializer):
+    """A new product, optionally with variants: the product's own price, SKU, barcodes and cost
+    are then the first variant's, named `variant_name`."""
+
+    variant_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    more_variants = NewVariantSerializer(many=True, required=False, max_length=49)
+
+
+class VariantOrderSerializer(serializers.Serializer):
+    variants = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=50)
 
 
 class VariantUpdateSerializer(serializers.Serializer):
@@ -237,6 +260,7 @@ class ProductViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         "price": "catalogue.product.edit",
         "variants": "catalogue.product.edit",
         "variant": "catalogue.product.edit",
+        "variant_order": "catalogue.product.edit",
         "give_barcodes": "catalogue.product.edit",
     }
 
@@ -285,12 +309,22 @@ class ProductViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
 
-    @extend_schema(request=ProductWriteSerializer, responses={201: ProductSerializer})
+    @extend_schema(request=ProductCreateSerializer, responses={201: ProductSerializer})
     def create(self, request):
-        data = ProductWriteSerializer(data=request.data)
+        data = ProductCreateSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        self._require_cost_permission(data.validated_data)
-        product = services.create_product(actor=get_actor(request), **data.validated_data)
+        values = dict(data.validated_data)
+        variant_name = values.pop("variant_name", None)
+        more = values.pop("more_variants", [])
+        for row in [values, *more]:
+            self._require_cost_permission(row)
+        actor = get_actor(request)
+        # Adding variants needs the same permission here as on an existing product.
+        if more and not check(actor, "catalogue.product.edit"):
+            raise PermissionDenied("You cannot add variants.")
+        product = services.create_product_with_variants(
+            actor=actor, variant_name=variant_name, more_variants=more, **values
+        )
         return self._respond(product, status.HTTP_201_CREATED)
 
     @extend_schema(request=ProductWriteSerializer, responses=ProductSerializer)
@@ -326,7 +360,7 @@ class ProductViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
     @extend_schema(request=VariantCreateSerializer, responses={201: ProductSerializer})
     @action(detail=True, methods=["post"])
     def variants(self, request, pk=None):
-        """Add a size or option (step 4.8)."""
+        """Add a variant (step 4.8)."""
         product = self.get_object()
         data = VariantCreateSerializer(data=request.data)
         data.is_valid(raise_exception=True)
@@ -341,11 +375,11 @@ class ProductViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
     )
     @action(detail=True, methods=["patch"], url_path=r"variants/(?P<variant_id>[^/.]+)")
     def variant(self, request, pk=None, variant_id=None):
-        """Edit one size or option: name, SKU, barcodes, cost, price, for sale."""
+        """Edit one variant: name, SKU, barcodes, cost, price, for sale."""
         product = self.get_object()
         variant = Variant.objects.filter(product=product, pk=_uuid_or_none(variant_id)).first()
         if variant is None:
-            raise NotFound("No such size or option.")
+            raise NotFound("No such variant.")
         data = VariantUpdateSerializer(data=request.data, partial=True)
         data.is_valid(raise_exception=True)
         values = dict(data.validated_data)
@@ -356,6 +390,18 @@ class ProductViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         services.update_variant(variant, actor=actor, **values)
         if price is not None:
             services.change_variant_price(variant, actor=actor, amount=price)
+        return self._respond(product)
+
+    @extend_schema(request=VariantOrderSerializer, responses=ProductSerializer)
+    @action(detail=True, methods=["post"], url_path="variant-order")
+    def variant_order(self, request, pk=None):
+        """The order the variants are listed in, here and on the till."""
+        product = self.get_object()
+        data = VariantOrderSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.reorder_variants(
+            product, actor=get_actor(request), variant_ids=data.validated_data["variants"]
+        )
         return self._respond(product)
 
     @extend_schema(request=GiveBarcodesSerializer, responses=GIVEN_BARCODES)

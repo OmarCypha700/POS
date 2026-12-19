@@ -1,7 +1,11 @@
 """Catalogue commands. Each change is audited in the same transaction; product count is a
 plan limit (limits.products)."""
 
+import re
+import unicodedata
+
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.audit import services as audit
@@ -141,6 +145,24 @@ def _ensure_unique_sku(sku, exclude_variant_id=None):
         )
 
 
+def _sku_words(text, count, length):
+    plain = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode()
+    return [word[:length] for word in re.findall(r"[A-Z0-9]+", plain.upper())[:count]]
+
+
+def generate_sku(name, variant_name="", reserved=()):
+    """A readable SKU made from the names, for when none was typed: "Don Simon" + "Delight"
+    gives DON-SIMO-DELIGH, then DON-SIMO-DELIGH-2 if that is taken. `reserved` are SKUs about
+    to be used by other items being saved at the same time."""
+    base = "-".join(_sku_words(name, 3, 4) + _sku_words(variant_name, 2, 6)) or "ITEM"
+    taken = {str(sku).upper() for sku in reserved if sku}
+    sku, number = base, 1
+    while sku in taken or Variant.objects.filter(sku__iexact=sku).exists():
+        number += 1
+        sku = f"{base}-{number}"
+    return sku
+
+
 def set_barcodes(variant, codes):
     """Make `codes` the variant's active barcodes. Codes are reused, never deleted.
 
@@ -186,13 +208,15 @@ def create_product(
     cost_price=None,
     track_stock=True,
     category=None,
+    variant_name="",  # only shapes a generated SKU; add_variant names the variant
+    reserved_skus=(),
 ):
     subscriptions.check_limit("limits.products", Product.objects.filter(is_active=True).count())
     currency = _currency()
     price = validate_money(price, currency, field="Price")
     if cost_price is not None:
         cost_price = validate_money(cost_price, currency, field="Cost price")
-    sku = sku or None
+    sku = sku or generate_sku(name, variant_name, reserved_skus)
     _ensure_unique_sku(sku)
 
     product = Product.objects.create(
@@ -212,6 +236,26 @@ def create_product(
         actor=actor,
         after={**_product_snapshot(product, variant), "price": format_money(price, currency)},
     )
+    return product
+
+
+@transaction.atomic
+def create_product_with_variants(*, actor, variant_name, more_variants, **fields):
+    """A new product sold in several variants, saved all together or not at all. `fields` and
+    `variant_name` describe the first variant, `more_variants` the others."""
+    typed = [fields.get("sku"), *(values.get("sku") for values in more_variants)]
+    product = create_product(
+        actor=actor,
+        variant_name=variant_name if more_variants else "",
+        reserved_skus=typed,
+        **fields,
+    )
+    if more_variants:  # keep the order they were typed in
+        first = default_variant(product)
+        first.sort_order = 1
+        first.save()
+    for values in more_variants:
+        add_variant(product, actor=actor, default_name=variant_name, reserved_skus=typed, **values)
     return product
 
 
@@ -351,7 +395,7 @@ def _ensure_unique_variant_name(product, name, exclude_id=None):
         qs = qs.exclude(pk=exclude_id)
     if qs.exists():
         raise ConflictError(
-            f"{product.name} already has a size or option called '{name}'.",
+            f"{product.name} already has a variant called '{name}'.",
             code="duplicate_variant",
         )
 
@@ -380,6 +424,7 @@ def add_variant(
     barcodes=(),
     cost_price=None,
     default_name=None,
+    reserved_skus=(),
 ):
     """Another size or option of a product, with its own price, SKU, barcodes, cost and stock
     (step 4.8). Variants count towards the products limit as one product (D15). Once a
@@ -387,22 +432,22 @@ def add_variant(
     apart: `default_name` names the existing one when it has none yet."""
     if Variant.objects.filter(product=product).count() >= MAX_VARIANTS:
         raise DomainError(
-            f"A product can have up to {MAX_VARIANTS} sizes or options.", code="too_many_variants"
+            f"A product can have up to {MAX_VARIANTS} variants.", code="too_many_variants"
         )
     name = _clean_variant_name(name)
     if not name:
-        raise DomainError("Name the size or option, e.g. 500ml.", code="variant_name_required")
+        raise DomainError("Name the variant, e.g. 500ml or Mango.", code="variant_name_required")
     default = default_variant(product)
     if not default.name:
         default_name = _clean_variant_name(default_name)
         if not default_name:
             raise DomainError(
-                f"Name the size {product.name} is sold in now as well, e.g. 330ml.",
+                f"Name the variant of {product.name} sold now as well, e.g. 330ml.",
                 code="variant_name_required",
                 extra={"field": "default_name"},
             )
         if default_name.lower() == name.lower():
-            raise ConflictError("The two sizes need different names.", code="duplicate_variant")
+            raise ConflictError("The two variants need different names.", code="duplicate_variant")
         before = _variant_snapshot(default)
         default.name = default_name
         default.save()
@@ -419,10 +464,17 @@ def add_variant(
     price = validate_money(price, currency, field="Price")
     if cost_price is not None:
         cost_price = validate_money(cost_price, currency, field="Cost price")
-    sku = sku or None
+    sku = sku or generate_sku(product.name, name, reserved_skus)
     _ensure_unique_sku(sku)
+    # Last, once the variants have been put in an order.
+    last = max(Variant.objects.filter(product=product).values_list("sort_order", flat=True))
     variant = Variant.objects.create(
-        product=product, name=name, sku=sku, cost_price=cost_price, is_default=False
+        product=product,
+        name=name,
+        sku=sku,
+        cost_price=cost_price,
+        is_default=False,
+        sort_order=last + 1 if last else 0,
     )
     set_barcodes(variant, barcodes)
     _new_price(variant, price, currency, actor)
@@ -437,6 +489,57 @@ def add_variant(
 
 
 @transaction.atomic
+def reorder_variants(product, *, actor, variant_ids):
+    """Put a product's variants in the order given, as the till then lists them."""
+    variants = {v.id: v for v in Variant.objects.filter(product=product)}
+    if len(variant_ids) != len(variants) or set(variant_ids) != set(variants):
+        raise DomainError(
+            f"The variants of {product.name} have changed. Reload and try again.",
+            code="variants_changed",
+        )
+    before = [v.name for v in sorted(variants.values(), key=variant_order)]
+    for position, variant_id in enumerate(variant_ids, start=1):
+        variant = variants[variant_id]
+        if variant.sort_order != position:
+            variant.sort_order = position
+            variant.save()  # never bulk_update: tills pull what has a new version
+    audit.record(
+        action="variant.reordered",
+        target_type="product",
+        target_id=product.id,
+        actor=actor,
+        before={"order": before},
+        after={"order": [variants[i].name for i in variant_ids]},
+    )
+
+
+def variant_order(variant):
+    return (variant.sort_order, not variant.is_default, variant.name.lower())
+
+
+@transaction.atomic
+def fill_missing_skus():
+    """Give every variant of the current business that has no SKU one made from the names.
+    Returns [(label, sku)]."""
+    filled = []
+    missing = Variant.objects.filter(Q(sku__isnull=True) | Q(sku="")).select_related("product")
+    for variant in missing.order_by("product__name", "sort_order", "name"):
+        alone = Variant.objects.filter(product=variant.product).count() == 1
+        before = _variant_snapshot(variant)
+        variant.sku = generate_sku(variant.product.name, "" if alone else variant.name)
+        variant.save()
+        audit.record(
+            action="variant.updated",
+            target_type="product",
+            target_id=variant.product_id,
+            before=before,
+            after=_variant_snapshot(variant),
+        )
+        filled.append((str(variant), variant.sku))
+    return filled
+
+
+@transaction.atomic
 def update_variant(
     variant, *, actor, name=..., sku=..., barcodes=..., cost_price=..., is_active=...
 ):
@@ -448,7 +551,7 @@ def update_variant(
     if name is not ...:
         name = _clean_variant_name(name)
         if not name and Variant.objects.filter(product=product).exclude(pk=variant.pk).exists():
-            raise DomainError("Each size or option needs a name.", code="variant_name_required")
+            raise DomainError("Each variant needs a name.", code="variant_name_required")
         if name:
             _ensure_unique_variant_name(product, name, exclude_id=variant.id)
         variant.name = name

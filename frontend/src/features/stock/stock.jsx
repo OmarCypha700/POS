@@ -455,6 +455,7 @@ function Stocktakes({ branches, can, homeBranch, currency }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [openId, setOpenId] = useState(null);
+  const [showCancelled, setShowCancelled] = useState(false);
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   useEffect(() => {
@@ -477,6 +478,9 @@ function Stocktakes({ branches, can, homeBranch, currency }) {
         }} />
     );
   }
+  // Thrown-away counts are kept for the record, but out of the way unless asked for.
+  const cancelledCount = rows?.filter((t) => t.status === "cancelled").length ?? 0;
+  const shown = rows && (showCancelled ? rows : rows.filter((t) => t.status !== "cancelled"));
   return (
     <div className="grid gap-4">
       {can("inventory.stock.adjust") && (
@@ -484,11 +488,20 @@ function Stocktakes({ branches, can, homeBranch, currency }) {
       )}
       <FormError>{error}</FormError>
       {rows === null && !error && <SkeletonTable rows={5} columns={4} />}
+      {cancelledCount > 0 && (
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 justify-self-end text-sm">
+          <input type="checkbox" role="switch" className="peer sr-only" checked={showCancelled}
+            onChange={(e) => setShowCancelled(e.target.checked)} />
+          <span aria-hidden="true"
+            className="relative h-5 w-9 shrink-0 rounded-full bg-input transition-colors peer-checked:bg-primary peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50 after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-background after:shadow-sm after:transition-transform peer-checked:after:translate-x-4" />
+          Show cancelled ({cancelledCount})
+        </label>
+      )}
       {rows && (
         <DataTable
           label="Stocktakes"
           pageSize={25}
-          empty="No stocktakes yet."
+          empty={cancelledCount > 0 ? "No stocktakes apart from cancelled ones." : "No stocktakes yet."}
           onRowClick={(t) => setOpenId(t.id)}
           columns={[
             {
@@ -531,7 +544,7 @@ function Stocktakes({ branches, can, homeBranch, currency }) {
               cell: (t) => `${when(t.created_at)} by ${t.started_by_name}`,
             },
           ]}
-          rows={rows}
+          rows={shown}
           rowKey={(t) => t.id}
           actions={(t) => [{ label: "Open", name: `Open ${t.number}`, icon: Eye, primary: true, onClick: () => setOpenId(t.id) }]}
         />

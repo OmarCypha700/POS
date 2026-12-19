@@ -18,8 +18,10 @@
  * @property {(stores: string[]) => Promise<void>} clear
  * @property {(key: string) => Promise<any>} getMeta
  * @property {(key: string, value: any) => Promise<void>} setMeta
- * @property {(changes: Record<string, object[]>, cursor: number) => Promise<void>}
- *   applyServerChanges  Writes pulled rows and the new cursor in one transaction.
+ * @property {(changes: Record<string, object[]>, cursor: number,
+ *   options?: { replace?: string[] }) => Promise<void>}
+ *   applyServerChanges  Writes pulled rows and the new cursor in one transaction, emptying
+ *   the `replace` stores first.
  * @property {() => Promise<void>} close
  *
  * Outbox (step 2.4) uses the same generic methods on the `outbox` store; its rules live in

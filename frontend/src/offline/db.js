@@ -192,6 +192,32 @@ export const TENANT_DB_VERSIONS = [
       approval_keys: "id, membership_id",
     },
   },
+  {
+    // A till now downloads the same things whoever is signed in: no cost prices, every
+    // customer. Devices hold rows chosen for one person, so the cursor is forgotten and the
+    // next sync downloads everything again. Sales and the outbox are not touched.
+    version: 10,
+    stores: {
+      meta: "key",
+      categories: "id, sort_order, server_version",
+      products: "id, name, category_id, server_version",
+      variants: "id, product_id, sku, server_version",
+      barcodes: "id, &code, variant_id, server_version",
+      stock_levels: "id, [variant_id+branch_id], variant_id, branch_id, server_version",
+      sales: "id, &device_seq, created_at, sync_status",
+      outbox: "event_id, &idempotency_key, state, device_seq, created_at",
+      customers: "id, name, phone, server_version",
+      customer_entries: "id, customer_id, event_id, created_at",
+      expense_categories: "id, sort_order, server_version",
+      expenses: "id, created_at, sync_status",
+      shifts: "id, register_id, status, opened_at",
+      cash_movements: "id, shift_id, created_at",
+      held_sales: "id, register_id, held_at",
+      reversals: "id, sale_id, created_at, sync_status",
+      approval_keys: "id, membership_id",
+    },
+    upgrade: (tx) => tx.table("meta").delete("pull_cursor"),
+  },
 ];
 
 /** Server-owned data a resync may wipe and download again. Never anything made here. */

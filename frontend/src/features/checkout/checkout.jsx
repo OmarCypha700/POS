@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog } from "@/components/dialog";
 import { CheckoutScreenSkeleton } from "@/components/skeleton-screens";
 import { ChevronUp, Minus, Plus, Search, ShoppingBag, Split, Trash2, X } from "lucide-react";
 import Link from "next/link";
@@ -47,6 +48,7 @@ import { ChooseRegister } from "./choose-register";
 import { DiscountEditor } from "./discount-editor";
 import { HeldSales, useHeldCount } from "./held-sales";
 import { PaymentPanel } from "./payment-panel";
+import { allOutOfStock, priceRange, productTiles } from "./product-tiles";
 import { ProviderPayment } from "./provider-payment";
 import { gatewayAvailable } from "./provider-payment-logic";
 import {
@@ -74,6 +76,40 @@ function StockLeft({ onHand }) {
     <span data-level={level} className={`rounded-full px-2 py-0.5 text-xs whitespace-nowrap tabular-nums ${STOCK_PILL[level]}`}>
       {level === "out" ? "Out of stock" : `${formatQuantity(onHand)} left`}
     </span>
+  );
+}
+
+/** The variants of one product, to choose from. Out-of-stock ones are greyed, but can still be
+ * sold: the count on record may be wrong or out of date (doc 11 D4). */
+function VariantPicker({ tile, currency, onPick, onClose }) {
+  return (
+    <Dialog open={Boolean(tile)} onClose={onClose} title={tile?.name ?? ""} description="Choose one to add to the sale.">
+      {/* Edge to edge, told apart by dividers rather than a card each. */}
+      <ul className="-mx-4 grid divide-y border-y" aria-label={`Variants of ${tile?.name}`}>
+        {tile?.options.map((item, i) => {
+          const out = allOutOfStock([item]);
+          return (
+            <li key={item.variant_id}>
+              <button
+                type="button"
+                data-autofocus={i === 0 ? true : undefined}
+                data-out={out ? true : undefined}
+                onClick={() => onPick(item)}
+                className={`flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted focus-visible:-outline-offset-2 ${
+                  out ? "bg-muted/60 text-muted-foreground" : ""
+                }`}
+              >
+                <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{item.variant_name || item.name}</span>
+                <span className="flex shrink-0 flex-col items-end gap-1">
+                  <span className="font-semibold tabular-nums">{formatMoney(item.price, currency)}</span>
+                  {item.track_stock && item.on_hand !== null && <StockLeft onHand={item.on_hand} />}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Dialog>
   );
 }
 
@@ -120,6 +156,10 @@ function Till({ above }) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
+  // One tile per product; `picking` is the product whose variants are being chosen from.
+  const tiles = useMemo(() => productTiles(items), [items]);
+  const [picking, setPicking] = useState(null);
+  const pickingTile = tiles.find((t) => t.product_id === picking && t.options.length > 1) ?? null;
   const [categoryId, setCategoryId] = useState(null);
   const [cart, setCart] = useState([]);
   const [payments, setPayments] = useState(initialPayments);
@@ -255,17 +295,24 @@ function Till({ above }) {
       return;
     }
     if (receipt) setReceipt(null); // scanning after a sale starts the next one
+    setPicking(null); // the barcode already says which variant
     add(scanned);
     setNotice("");
   };
   useBarcodeScanner(onCodeScanned, { enabled: !approvalAsk });
+
+  /** Tapping a tile: add it, or ask which variant first. */
+  function choose(tile) {
+    if (tile.options.length > 1) setPicking(tile.product_id);
+    else add(tile.options[0]);
+  }
 
   async function onSearchKey(event) {
     if (event.key !== "Enter") return;
     event.preventDefault();
     const scanned = await findByBarcode(repo, query, { branchId });
     if (scanned) add(scanned);
-    else if (items.length === 1) add(items[0]);
+    else if (tiles.length === 1) choose(tiles[0]);
     else return;
     setQuery("");
   }
@@ -406,6 +453,16 @@ function Till({ above }) {
   return (
     <div className={`grid gap-5 till:min-h-0 till:flex-1 ${columns}`}>
       {approval}
+      <VariantPicker
+        tile={pickingTile}
+        currency={currency}
+        onClose={() => setPicking(null)}
+        onPick={(item) => {
+          add(item);
+          setPicking(null);
+          setQuery("");
+        }}
+      />
       {/* On wider screens this column scrolls and the sale panel beside it holds still. */}
       <div className="grid min-w-0 content-start gap-4 till:min-h-0 till:overflow-y-auto till:px-1 till:pb-1 till:[scrollbar-width:thin]">
       {above}
@@ -455,21 +512,39 @@ function Till({ above }) {
         )}
         {/* As many tiles a row as fit, so folding the sidebar away shows more of them. */}
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5" aria-label="Products">
-          {items.map((item) => (
-            <li key={item.variant_id}>
-              <button
-                type="button"
-                onClick={() => add(item)}
-                className="group flex h-full min-h-24 w-full flex-col items-start gap-3 rounded-2xl border bg-card p-3 text-left text-sm shadow-card transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-primary/35 hover:shadow-lift active:translate-y-0 active:scale-[0.98]"
-              >
-                <span className="line-clamp-2 leading-snug font-medium">{item.name}</span>
-                <span className="mt-auto flex w-full flex-wrap items-end justify-between gap-x-2 gap-y-1">
-                  <span className="text-base font-semibold tabular-nums">{formatMoney(item.price, currency)}</span>
-                  {item.track_stock && item.on_hand !== null && <StockLeft onHand={item.on_hand} />}
-                </span>
-              </button>
-            </li>
-          ))}
+          {tiles.map((tile) => {
+            const [first] = tile.options;
+            const grouped = tile.options.length > 1;
+            const out = grouped && allOutOfStock(tile.options);
+            return (
+              <li key={tile.product_id}>
+                <button
+                  type="button"
+                  onClick={() => choose(tile)}
+                  aria-haspopup={grouped ? "dialog" : undefined}
+                  className={`group flex h-full min-h-24 w-full flex-col items-start gap-3 rounded-2xl border p-3 text-left text-sm shadow-card transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-primary/35 hover:shadow-lift active:translate-y-0 active:scale-[0.98] ${
+                    out ? "border-dashed bg-muted text-muted-foreground" : "bg-card"
+                  }`}
+                >
+                  <span className="line-clamp-2 leading-snug font-medium">{tile.name}</span>
+                  <span className="mt-auto flex w-full flex-wrap items-end justify-between gap-x-2 gap-y-1">
+                    <span className="text-base font-semibold tabular-nums">{priceRange(tile.options, currency)}</span>
+                    {grouped ? (
+                      out ? (
+                        <StockLeft onHand="0" />
+                      ) : (
+                        <span className="rounded-full bg-secondary px-2 py-0.5 text-xs whitespace-nowrap text-secondary-foreground">
+                          {tile.options.length} options
+                        </span>
+                      )
+                    ) : (
+                      first.track_stock && first.on_hand !== null && <StockLeft onHand={first.on_hand} />
+                    )}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
         {items.length === 0 && (
           <p className="rounded-2xl border border-dashed border-input bg-card/60 px-4 py-10 text-center text-sm text-muted-foreground">

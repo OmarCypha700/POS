@@ -6,6 +6,8 @@ from decimal import Decimal
 import pytest
 
 from apps.audit.models import AuditEvent
+from apps.catalogue import services as catalogue
+from apps.catalogue.models import Variant
 from apps.inventory.models import StockLevel
 from apps.platform_core.context import tenant_context
 from apps.sales.models import SaleLine
@@ -204,3 +206,107 @@ def test_sizes_count_as_one_product_and_need_edit_permission(biz):
         v["cost_price"] is None
         for v in cashier.get(f"/api/v1/products/{coke['id']}").json()["variants"]
     )
+
+
+def test_a_product_is_created_with_its_variants_all_or_nothing(biz):
+    body = {
+        "name": "Don Simon",
+        "price": "12.00",
+        "variant_name": "Multifruit",
+        "more_variants": [
+            {"name": "Delight", "price": "10.00", "barcodes": ["111"]},
+            {"name": "delight", "price": "10.00"},
+        ],
+    }
+    resp = biz.client.post("/api/v1/products", body, format="json")
+    assert resp.json()["code"] == "duplicate_variant"
+    assert biz.client.get("/api/v1/products").json()["results"] == []
+
+    body["more_variants"][1]["name"] = "Mango"
+    resp = biz.client.post("/api/v1/products", body, format="json")
+    assert resp.status_code == 201, resp.json()
+    data = resp.json()
+    assert [v["name"] for v in data["variants"]] == ["Multifruit", "Delight", "Mango"]
+    assert by_name(data, "Delight")["barcodes"] == ["111"]
+    assert by_name(data, "Multifruit")["price"] == "12.0000"
+
+
+def test_a_first_count_of_zero_is_kept_so_the_till_can_show_out_of_stock(biz):
+    cola = product(biz.client, "Cola", "5.00")
+    cursor = biz.client.get("/api/v1/sync/pull?cursor=0").json()["cursor"]
+    body = {"variant": cola["variant_id"], "branch": str(biz.branch_id), "counted_quantity": "0"}
+    resp = biz.client.post("/api/v1/stock-adjustments", body, format="json")
+    assert resp.status_code == 201, resp.json()
+    assert resp.json()["movement"] is None
+    assert on_hand(biz, cola["variant_id"]) == Decimal("0")
+    # A till already in use receives it with its next changes.
+    changes = biz.client.get(f"/api/v1/sync/pull?cursor={cursor}").json()["changes"]
+    assert [row["variant_id"] for row in changes["stock_levels"]] == [cola["variant_id"]]
+    again = biz.client.post("/api/v1/stock-adjustments", body, format="json")
+    assert again.json()["code"] == "no_change"
+
+
+def test_an_empty_sku_is_made_from_the_names(biz):
+    body = {
+        "name": "Don Simon",
+        "price": "12.00",
+        "variant_name": "Multifruit",
+        "more_variants": [
+            {"name": "Delight", "price": "10.00"},
+            {"name": "Mango", "price": "10.00", "sku": "don-simo-deligh"},
+        ],
+    }
+    data = biz.client.post("/api/v1/products", body, format="json").json()
+    assert [v["sku"] for v in data["variants"]] == [
+        "DON-SIMO-MULTIF",
+        "DON-SIMO-DELIGH-2",
+        "don-simo-deligh",
+    ]
+    # Taken SKUs get a number; a typed one is kept as typed.
+    assert product(biz.client, "Milo 400g", "5.00")["sku"] == "MILO-400G"
+    assert product(biz.client, "Milo 400g", "5.00")["sku"] == "MILO-400G-2"
+    assert product(biz.client, "Tea", "5.00", sku="T1")["sku"] == "T1"
+    added = add_size(biz.client, data, name="Apple", price="9.00").json()
+    assert by_name(added, "Apple")["sku"] == "DON-SIMO-APPLE"
+
+
+def test_variants_can_be_put_in_order_and_tills_hear_of_it(biz):
+    body = {
+        "name": "Juice",
+        "price": "5.00",
+        "variant_name": "Mango",
+        "more_variants": [{"name": "Apple", "price": "5.00"}, {"name": "Lime", "price": "5.00"}],
+    }
+    juice = biz.client.post("/api/v1/products", body, format="json").json()
+    assert [v["name"] for v in juice["variants"]] == ["Mango", "Apple", "Lime"]  # as typed
+    cursor = biz.client.get("/api/v1/sync/pull?cursor=0").json()["cursor"]
+
+    url = f"/api/v1/products/{juice['id']}/variant-order"
+    ids = [by_name(juice, n)["id"] for n in ("Lime", "Mango", "Apple")]
+    assert biz.client.post(url, {"variants": ids[:2]}, format="json").json()["code"] == (
+        "variants_changed"
+    )
+    resp = biz.client.post(url, {"variants": ids}, format="json")
+    assert resp.status_code == 200, resp.json()
+    assert [v["name"] for v in resp.json()["variants"]] == ["Lime", "Mango", "Apple"]
+    pulled = biz.client.get(f"/api/v1/sync/pull?cursor={cursor}").json()["changes"]["variants"]
+    assert {row["name"]: row["sort_order"] for row in pulled} == {"Lime": 1, "Mango": 2, "Apple": 3}
+
+    added = add_size(biz.client, juice, name="Guava", price="5.00").json()
+    assert [v["name"] for v in added["variants"]] == ["Lime", "Mango", "Apple", "Guava"]
+
+
+def test_missing_skus_can_be_filled_in(biz):
+    juice = product(biz.client, "Juice", "5.00")
+    add_size(biz.client, juice, name="Apple", default_name="Mango", price="5.00")
+    tea = product(biz.client, "Tea", "2.00", sku="T1")
+    with tenant_context(biz.tenant_id):
+        for variant in Variant.objects.filter(product_id=juice["id"]):
+            variant.sku = None
+            variant.save()
+        assert sorted(sku for _label, sku in catalogue.fill_missing_skus()) == [
+            "JUIC-APPLE",
+            "JUIC-MANGO",
+        ]
+        assert catalogue.fill_missing_skus() == []
+    assert biz.client.get(f"/api/v1/products/{tea['id']}").json()["sku"] == "T1"

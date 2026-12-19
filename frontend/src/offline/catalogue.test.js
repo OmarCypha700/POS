@@ -128,6 +128,36 @@ describe("catalogue download", () => {
     expect(await repo.getMeta("pull_cursor")).toBe(10);
   });
 
+  it("says which scope it holds, and replaces it all when that has changed", async () => {
+    const repo = freshRepo();
+    await repo.setMeta("pull_cursor", 500);
+    await repo.setMeta("pull_scope", "member:1:1:all");
+    await repo.put("variants", { id: "v-old", product_id: "p1", cost_price: "2", server_version: 1 });
+    await repo.put("customers", { id: "c1", name: "Made here", server_version: 0 });
+    const api = fakeApi(async (url) => {
+      if (url.startsWith("/api/v1/sync/pull")) throw new ApiError({ status: 409, code: "resync_required" });
+      return { ...snapshot(), scope: "till:b1" };
+    });
+    await downloadCatalogue({ api, repo });
+    expect(api.get.mock.calls[0][0]).toContain("&scope=member%3A1%3A1%3Aall");
+    expect(await repo.get("variants", "v-old")).toBeUndefined();
+    expect(await repo.get("customers", "c1")).toBeDefined();
+    expect(await repo.getMeta("pull_scope")).toBe("till:b1");
+  });
+
+  it("keeps the catalogue it has if downloading it again fails", async () => {
+    const repo = freshRepo();
+    await repo.setMeta("pull_cursor", 500);
+    await repo.put("products", product("p1", "Still sold offline"));
+    const api = fakeApi(async (url) => {
+      const code = url.startsWith("/api/v1/sync/pull") ? "resync_required" : "network_error";
+      throw new ApiError({ status: code === "network_error" ? 0 : 409, code });
+    });
+    await expect(downloadCatalogue({ api, repo })).rejects.toMatchObject({ code: "network_error" });
+    expect(await repo.get("products", "p1")).toBeDefined();
+    expect(await repo.getMeta("pull_cursor")).toBe(500);
+  });
+
   it("keeps the old cursor when the network fails, so the next try resumes", async () => {
     const repo = freshRepo();
     await repo.setMeta("pull_cursor", 7);

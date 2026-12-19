@@ -12,6 +12,13 @@ export function unitOptions(current) {
   return current && !UNITS.includes(current) ? [...UNITS, current] : UNITS;
 }
 
+/** The order variants are listed in: as arranged, else by name with "330ml" before "1000ml".
+ * Takes products' variants ({name}) and till items ({variant_name}). */
+export function compareVariants(a, b) {
+  const name = (v) => v.variant_name ?? v.name ?? "";
+  return (a.sort_order ?? 0) - (b.sort_order ?? 0) || name(a).localeCompare(name(b), undefined, { numeric: true });
+}
+
 /** "Coke 500ml", or just "Coke" for a product without sizes. */
 export function variantLabel(product, variant) {
   return variant?.name ? `${product.name} ${variant.name}` : product.name;

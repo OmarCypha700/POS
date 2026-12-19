@@ -155,6 +155,7 @@ ACTIONS = {
         "products",
         "{actor} added the size {a.name} to {target}[ at {money:a.price}]",
     ),
+    "variant.reordered": ("products", "{actor} reordered the variants of {target}"),
     "variant.updated": ("products", "{actor} changed {variant:a.variant}"),
     "price.changed": ("products", _price),
     # Labels and in-store barcodes (step 7.1, doc 22 §5.2–5.4)

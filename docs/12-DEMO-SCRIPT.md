@@ -130,13 +130,14 @@ Accounts (all share the demo password): `owner@demo.test`, `manager@demo.test`, 
 - Open the supplier and **Record payment**: try GHS 500 first; it is refused because only GHS 388.00 is owed. Record 150 by mobile money with a reference. The history lists what was owed when the supplier was added, the goods received with the invoice number, and the payment, each with the amount owed afterwards.
 - Points: the app **records** supplier payments; it does not pay anyone. Every amount owed is a history entry, never an overwrite: the balance always equals the sum of the history. Goods received are stock movements, so the stock history shows where the rice came from. A partly received order can be closed with a reason when the rest will not come.
 
-## 8g. Sizes and barcode scanners (2 min)
+## 8g. Variants and barcode scanners (2 min)
 
-- On **Products**, find **Fanta** (Drinks): it is sold in **330ml** and **500ml**, each with its own price, SKU, barcode, cost and stock at each branch. In a demo created before 5 Dec 2026, make one: on **Key Soap** open the **⋯** menu (or the list-with-plus icon) and press **Add a size**; name the size it is sold in now (Small) and the new one (Large, GHS 11.00, barcode 6001020). Small keeps its price, stock and barcode; Large starts with no stock, so press **Count stock** on Large and type 8.
-- At the till both sizes are separate buttons ("Fanta 330ml", "Fanta 500ml"), and searching "500ml" finds the size. A sale takes stock from that size only; the receipt and the sales history show the size.
+- On **Products**, find **Fanta** (Drinks): it is sold in **330ml** and **500ml**, each with its own price, SKU, barcode, cost and stock at each branch. In a demo created before 5 Dec 2026, make one: on **Key Soap** open the **⋯** menu (or the list-with-plus icon) and press **Add a variant**; name the one it is sold in now (Small) and the new one (Large, GHS 11.00, barcode 6001020). Small keeps its price, stock and barcode; Large starts with no stock, so press **Count stock** on Large and type 8.
+- At the till there is one **Fanta** tile; tapping it lists **330ml** and **500ml** with their prices and stock. One with no stock on record is greyed but can still be sold. Searching "500ml" shows that variant's own tile. A sale takes stock from that variant only; the receipt and the sales history name it.
+- A new product with several variants is added in one go: **Add a product**, then tick **Sold in variants**.
 - **Scanner anywhere:** with a USB or Bluetooth barcode scanner (one that types like a keyboard), scan a product while the cursor is in the cash field or nowhere at all: the item goes into the sale and the field keeps what it had. Typing a number by hand is never taken for a scan. A barcode the shop does not have says "No product has the barcode …".
-- **Stock → Send stock**, stocktakes and **Suppliers** list each size on its own ("Key Soap Large"), so each size is sent, counted and ordered separately.
-- Points: sizes count as **one product** towards the plan's product limit. The first size stays for sale while the product is; other sizes can be taken off sale on their own.
+- **Stock → Send stock**, stocktakes and **Suppliers** list each variant on its own ("Key Soap Large"), so each is sent, counted and ordered separately.
+- Points: variants count as **one product** towards the plan's product limit. The first variant stays for sale while the product is; others can be taken off sale on their own.
 
 ## 8h. Reports and CSV (3 min)
 

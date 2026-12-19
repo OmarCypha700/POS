@@ -150,7 +150,7 @@ def test_export_round_trips_through_import(biz):
     text = biz.client.get("/api/v1/item-exports?branch=" + str(biz.branch_id)).content.decode()
     assert text.startswith("\ufeffname,price")
     assert "Milo 400g,35.00,Drinks,each,MILO-400,6001234567899,28.50,yes,24" in text
-    assert "Loose rice,12.00,Grocery,kg,,,9.00,yes,50" in text
+    assert "Loose rice,12.00,Grocery,kg,LOOS-RICE,,9.00,yes,50" in text
     # the same file read back is accepted by the checker (it only complains the items exist)
     errors = post(biz, text).json()["errors"]
     assert all("already used" in " ".join(e["problems"]) for e in errors)

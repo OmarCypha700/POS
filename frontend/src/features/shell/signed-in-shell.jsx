@@ -40,12 +40,15 @@ import { SyncProvider, useSync } from "@/features/sync/sync-provider";
 import { auth } from "@/services/api/auth";
 
 import { BrandMark } from "@/components/brand-mark";
+import { FormError } from "@/components/form-field";
+import { SkeletonTable } from "@/components/skeleton";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ThemeSwitch } from "@/components/theme-switch";
 
 import { navPath, pageTrail } from "./breadcrumb-logic";
 import { groupBadgeCount, groupOfPath, openGroup, toggleGroup } from "./nav-logic";
 import { useNavPrefs } from "./nav-preference";
+import { PAGE_ACCESS, canOpen, firstAllowed, openToAll } from "./page-access";
 import { ProfileMenu } from "./profile-menu";
 
 /**
@@ -56,20 +59,20 @@ const NAV_GROUPS = [
   {
     label: "Sell",
     items: [
-      { href: "/checkout/", label: "Checkout", icon: ShoppingCart, any: ["sales.sale.create"] },
-      { href: "/sales/", label: "Sales", icon: ReceiptText, any: ["sales.sale.create", "sales.sale.view"] },
+      { href: "/checkout/", label: "Checkout", icon: ShoppingCart, any: PAGE_ACCESS["/checkout/"] },
+      { href: "/sales/", label: "Sales", icon: ReceiptText, any: PAGE_ACCESS["/sales/"] },
       {
         href: "/today/",
         label: "Today",
         icon: Sun,
-        any: ["sales.sale.create", "reporting.summary.view", "expenses.expense.record"],
+        any: PAGE_ACCESS["/today/"],
       },
-      { href: "/customers/", label: "Customers", icon: Users, any: ["customers.customer.view"] },
+      { href: "/customers/", label: "Customers", icon: Users, any: PAGE_ACCESS["/customers/"] },
       {
         href: "/shifts/",
         label: "Shifts",
         icon: Clock,
-        any: ["cash_management.shift.view", "cash_management.shift.operate"],
+        any: PAGE_ACCESS["/shifts/"],
       },
     ],
   },
@@ -80,49 +83,49 @@ const NAV_GROUPS = [
         href: "/products/",
         label: "Products",
         icon: Package,
-        any: ["catalogue.product.create", "catalogue.product.edit", "inventory.stock.adjust"],
+        any: PAGE_ACCESS["/products/"],
       },
       {
         href: "/stock/",
         label: "Stock",
         icon: Boxes,
-        any: ["inventory.stock.adjust", "inventory.transfer.send", "inventory.transfer.receive"],
+        any: PAGE_ACCESS["/stock/"],
       },
-      { href: "/suppliers/", label: "Suppliers", icon: Truck, any: ["purchasing.supplier.view"] },
-      { href: "/labels/", label: "Labels", icon: Tags, any: ["labels.label.print", "labels.template.manage"] },
+      { href: "/suppliers/", label: "Suppliers", icon: Truck, any: PAGE_ACCESS["/suppliers/"] },
+      { href: "/labels/", label: "Labels", icon: Tags, any: PAGE_ACCESS["/labels/"] },
       {
         href: "/pricing/",
         label: "Pricing assistant",
         icon: Sparkles,
-        any: ["pricing.recommendation.run", "pricing.price_change.approve"],
+        any: PAGE_ACCESS["/pricing/"],
       },
     ],
   },
   {
     label: "Money",
     items: [
-      { href: "/reports/", label: "Reports", icon: ChartColumn, any: ["reporting.sales.view", "reporting.stock.view"] },
-      { href: "/payments/", label: "Payments", icon: CreditCard, any: ["payments.reconciliation.view"] },
-      { href: "/expenses/", label: "Expenses", icon: Wallet, any: ["expenses.expense.record", "expenses.expense.view"] },
-      { href: "/fees/", label: "Payment fees", icon: Percent, any: ["pricing.fees.manage"] },
-      { href: "/payment-account/", label: "Payment account", icon: Landmark, any: ["payments.account.manage"] },
+      { href: "/reports/", label: "Reports", icon: ChartColumn, any: PAGE_ACCESS["/reports/"] },
+      { href: "/payments/", label: "Payments", icon: CreditCard, any: PAGE_ACCESS["/payments/"] },
+      { href: "/expenses/", label: "Expenses", icon: Wallet, any: PAGE_ACCESS["/expenses/"] },
+      { href: "/fees/", label: "Payment fees", icon: Percent, any: PAGE_ACCESS["/fees/"] },
+      { href: "/payment-account/", label: "Payment account", icon: Landmark, any: PAGE_ACCESS["/payment-account/"] },
     ],
   },
   {
     label: "Business",
     items: [
-      { href: "/dashboard/", label: "Business", icon: Building2, any: ["organisations.organisation.view"] },
-      { href: "/staff/", label: "Staff", icon: UserCog, any: ["access_control.member.view"] },
+      { href: "/dashboard/", label: "Business", icon: Building2, any: PAGE_ACCESS["/dashboard/"] },
+      { href: "/staff/", label: "Staff", icon: UserCog, any: PAGE_ACCESS["/staff/"] },
       {
         href: "/approvals/",
         label: "Approvals",
         icon: ShieldCheck,
-        any: ["approvals.request.approve", "approvals.request.view"],
+        any: PAGE_ACCESS["/approvals/"],
       },
-      { href: "/audit/", label: "Audit log", icon: ScrollText, any: ["audit.event.view"] },
+      { href: "/audit/", label: "Audit log", icon: ScrollText, any: PAGE_ACCESS["/audit/"] },
       // Everyone: the device check is useful on every till.
-      { href: "/settings/", label: "Settings", icon: Settings, any: [] },
-      { href: "/attention/", label: "Needs attention", icon: TriangleAlert, any: [], badge: "attention" },
+      { href: "/settings/", label: "Settings", icon: Settings, any: PAGE_ACCESS["/settings/"] },
+      { href: "/attention/", label: "Needs attention", icon: TriangleAlert, any: PAGE_ACCESS["/attention/"], badge: "attention" },
     ],
   },
 ];
@@ -240,11 +243,34 @@ function AppFrame({ wide, fill, children }) {
           <Breadcrumbs items={pageTrail(pathname)} />
           <MovedNotice />
           <Notices />
-          {children}
+          <PageGuard>{children}</PageGuard>
         </main>
       </div>
     </div>
   );
+}
+
+/**
+ * Keeps a page's content off the screen unless this person may open it: nothing until the
+ * permissions are known, then the page, or a move to one that is theirs. The till moves
+ * people who cannot sell by itself, to where their work is.
+ */
+function PageGuard({ children }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { till } = useSync();
+  const permissions = till.context?.permissions;
+  const selfGuarded = openToAll(pathname) || navPath(pathname) === "/checkout/";
+  const allowed = selfGuarded || canOpen(pathname, permissions);
+  const elsewhere = !allowed && permissions ? firstAllowed(permissions) : null;
+
+  useEffect(() => {
+    if (elsewhere) router.replace(elsewhere);
+  }, [elsewhere, router]);
+
+  if (allowed) return children;
+  if (till.error) return <FormError>Could not load this device&apos;s details.</FormError>;
+  return <SkeletonTable rows={4} columns={3} />;
 }
 
 function HeaderProfile() {
@@ -282,11 +308,12 @@ function Sidebar({ closeButton = null, rail = false, onToggleRail = null }) {
   const signOut = useSignOut();
 
   const permissions = till.context?.permissions;
-  const allowed = (item) =>
-    !permissions || item.any.length === 0 || item.any.some((p) => permissions.includes(p));
-  const groups = NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter(allowed) })).filter(
-    (group) => group.items.length > 0,
-  );
+  // No menu until the permissions are known: never a moment with everything on it.
+  const groups = permissions
+    ? NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => canOpen(item.href, permissions)) })).filter(
+        (group) => group.items.length > 0,
+      )
+    : [];
   const business = till.context?.business_name;
   const attention = status?.needsAttention ?? 0;
 

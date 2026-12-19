@@ -143,7 +143,7 @@ class StockAdjustmentSerializer(serializers.Serializer):
 
 
 class StockAdjustmentResultSerializer(serializers.Serializer):
-    movement = StockMovementSerializer()
+    movement = StockMovementSerializer(allow_null=True)  # null for a first count of zero
     level = StockLevelSerializer()
 
 
@@ -167,7 +167,9 @@ class StockAdjustmentView(APIView):
         context = {"show_cost": check(actor, "catalogue.cost.view")}
         return Response(
             {
-                "movement": StockMovementSerializer(movement, context=context).data,
+                "movement": StockMovementSerializer(movement, context=context).data
+                if movement
+                else None,
                 "level": StockLevelSerializer(level).data,
             },
             status=status.HTTP_201_CREATED,

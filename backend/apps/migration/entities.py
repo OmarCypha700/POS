@@ -250,6 +250,7 @@ ENTITIES = [
             "name",
             "sku",
             "is_default",
+            "sort_order",
             "is_active",
             "cost_price",
             "current_price_id",
