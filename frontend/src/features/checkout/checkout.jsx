@@ -26,6 +26,8 @@ import { cashNeedsShift } from "@/features/shifts/shift-rule";
 import { OpenDrawer, ShiftBar, ShiftUiProvider, useOpenShift, useShiftUi } from "@/features/shifts/shift-bar";
 import { useSync } from "@/features/sync/sync-provider";
 import { activeCategories, findByBarcode, sellableItems } from "@/offline/catalogue";
+import { businessDate, planBatches, sellableBatches } from "@/offline/sales/batches";
+import { expiryText } from "@/features/stock/batch-logic";
 import { creditLimitWarning, getCustomer } from "@/offline/customers/customers";
 import { discardHeld, holdSale, refreshHeldCart } from "@/offline/sales/held";
 import { sessionStore } from "@/services/api/session-store";
@@ -38,7 +40,7 @@ import {
   discountOverLimit,
   formatQuantity,
   isValidQuantity,
-  removeLine,
+  removeLine, setBatch,
   setLineDiscount,
   setQuantity,
   stockLevel,
@@ -110,6 +112,40 @@ function VariantPicker({ tile, currency, onPick, onClose }) {
         })}
       </ul>
     </Dialog>
+  );
+}
+
+/** Which batch the cashier should hand over; another can be chosen if there is more than one. */
+function LineBatches({ line, pick, today, onChoose }) {
+  if (pick.blocked) {
+    return (
+      <p className="text-xs text-destructive" role="alert">
+        Only expired stock is on record. Remove this item.
+      </p>
+    );
+  }
+  const choices = sellableBatches(line.item.batches, today);
+  return (
+    <div className="grid gap-1 text-xs text-muted-foreground">
+      {pick.parts.map((part) => (
+        <p key={part.batch_id}>
+          Batch {part.number}, expires {expiryText(part.expiry_date)}
+          {pick.parts.length > 1 ? ` (${part.quantity})` : ""}
+        </p>
+      ))}
+      {choices.length > 1 && (
+        <select aria-label={`Batch of ${line.item.name}`} value={line.batch_id ?? ""}
+          className="h-8 justify-self-start rounded-lg border bg-card pl-2 text-xs pointer-coarse:h-11"
+          onChange={(e) => onChoose(e.target.value || null)}>
+          <option value="">Earliest expiry first</option>
+          {choices.map((b) => (
+            <option key={b.batch_id} value={b.batch_id}>
+              Batch {b.number}, {expiryText(b.expiry_date)}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
   );
 }
 
@@ -225,11 +261,27 @@ function Till({ above }) {
   }, [repo, branchId, query, shownCategory, status?.catalogueSyncedAt, salesMade]);
 
   // Keep cart lines' stock figures current as stock changes.
-  const stockById = useMemo(() => new Map(items.map((i) => [i.variant_id, i.on_hand])), [items]);
+  const stockById = useMemo(
+    () => new Map(items.map((i) => [i.variant_id, { on_hand: i.on_hand, batches: i.batches }])),
+    [items],
+  );
   const lines = cart.map((line) =>
     stockById.has(line.item.variant_id)
-      ? { ...line, item: { ...line.item, on_hand: stockById.get(line.item.variant_id) } }
+      ? { ...line, item: { ...line.item, ...stockById.get(line.item.variant_id) } }
       : line,
+  );
+  // Doc 30: which batch each line will take from, and whether only expired stock is left.
+  const batchesOn = till.context?.batches_on === true;
+  const today = businessDate(till.context?.timezone);
+  const picks = lines.map((line) =>
+    batchesOn && line.item.track_batches && isValidQuantity(line.quantity)
+      ? planBatches(line.item.batches, {
+          quantity: line.quantity,
+          today,
+          onHand: line.item.on_hand,
+          chosen: line.batch_id,
+        })
+      : null,
   );
 
   const totals = cartTotals(lines, "0", currency, saleDiscount);
@@ -238,7 +290,8 @@ function Till({ above }) {
   const overLimit = customer && creditLimitWarning(customer, customer.owed, payment.credit);
   const allValid = lines.every((line) => isValidQuantity(line.quantity));
   const canComplete =
-    lines.length > 0 && allValid && payment.canComplete && !totals.discount_error && !busy;
+    lines.length > 0 && allValid && payment.canComplete && !totals.discount_error && !busy &&
+    !picks.some((pick) => pick?.blocked);
   // Owner's rule: a cash sale needs an open shift, or no drawer count would include it.
   const { loading: shiftLoading, shift: openShift } = useOpenShift();
   const { show: showShiftDialog } = useShiftUi();
@@ -691,6 +744,10 @@ function Till({ above }) {
                   <p className="text-xs text-destructive" role="alert">{totals.discount_error.message}</p>
                 )}
                 {warning && <p className="text-xs text-warning">{warning}</p>}
+                {picks[i] && (
+                  <LineBatches line={line} pick={picks[i]} today={today}
+                    onChoose={(batchId) => setCart((c) => setBatch(c, line.item.variant_id, batchId))} />
+                )}
               </li>
             );
           })}

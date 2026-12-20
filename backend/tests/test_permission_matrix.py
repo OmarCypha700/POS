@@ -17,6 +17,7 @@ from django.urls import reverse
 
 from apps.access_control.models import Role
 from apps.access_control.templates import ROLE_TEMPLATES
+from apps.organisations.models import Organisation
 from apps.platform_core.context import tenant_context
 from apps.platform_core.policy import AUTHENTICATED, PUBLIC
 from apps.sync.models import ConflictRecord
@@ -101,6 +102,8 @@ def _guarded_calls():
 @pytest.mark.parametrize("scope", ["business", "branch"])
 def test_every_route_answers_as_the_matrix_says_for_every_role(make_business, scope):
     biz = make_business()
+    with tenant_context(biz.tenant_id):  # off by default, and its routes would answer 403
+        Organisation.objects.filter(pk=biz.organisation_id).update(modules={"batches": True})
     holds = pm.template_holds()
     people = {"business_owner": biz.client}
     for role in pm.ROLE_ORDER:

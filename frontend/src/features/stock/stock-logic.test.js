@@ -48,6 +48,30 @@ describe("differenceText", () => {
   });
 });
 
+describe("batched lines", () => {
+  it("sends one line per batch, and null for the stock in none", () => {
+    expect(
+      transferLines([
+        { variant: "v1", tracked: true, batch: "a", quantity: "2" },
+        { variant: "v1", tracked: true, batch: "none", quantity: "1" },
+        { variant: "v1", tracked: true, batch: "a", quantity: "3" },
+      ]),
+    ).toEqual([
+      { variant: "v1", batch: "a", quantity: "5" },
+      { variant: "v1", batch: null, quantity: "1" },
+    ]);
+  });
+
+  it("keeps a product's rows together while one is uncounted", () => {
+    const rows = [
+      { id: "1", variant: "soap", counted: "1" },
+      { id: "2", variant: "para", counted: "4" },
+      { id: "3", variant: "para", counted: null },
+    ];
+    expect(filterSheet(rows, "", { uncountedFirst: true }).map((l) => l.id)).toEqual(["2", "3", "1"]);
+  });
+});
+
 describe("filterSheet", () => {
   const sheet = [
     { product_name: "Rice", variant_name: "", sku: "RICE", counted: "1" },

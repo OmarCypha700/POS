@@ -19,7 +19,7 @@ from apps.customers import services as customers
 from apps.customers.models import Customer
 from apps.expenses import services as expenses
 from apps.expenses.models import ExpenseCategory
-from apps.inventory.models import StockLevel
+from apps.inventory.models import BatchLevel, StockLevel
 from apps.organisations import selectors as org_selectors
 from apps.organisations import services as organisations
 from apps.organisations.models import Tenant
@@ -700,6 +700,7 @@ def _serialize_product(p):
         "description": p.description,
         "unit": p.unit,
         "track_stock": p.track_stock,
+        "track_batches": p.track_batches,
         "is_active": p.is_active,
         "category_id": str(p.category_id) if p.category_id else None,
         "server_version": p.server_version,
@@ -777,6 +778,20 @@ def _serialize_stock(s):
     }
 
 
+def _serialize_batch_level(level):
+    """A batch's number and date never change, so they travel with its quantity."""
+    return {
+        "id": str(level.id),
+        "batch_id": str(level.batch_id),
+        "number": level.batch.number,
+        "expiry_date": level.batch.expiry_date.isoformat(),
+        "variant_id": str(level.batch.variant_id),
+        "branch_id": str(level.branch_id),
+        "on_hand": str(level.on_hand),
+        "server_version": level.server_version,
+    }
+
+
 def _pull_scope(device, membership):
     """What this device is sent, and a name for that choice. A till is shared, so what it
     downloads depends on the till and never on who is signed in: no cost prices, every
@@ -820,6 +835,10 @@ def pull(*, device, membership, cursor, limit, scope=None):
     stock_qs = StockLevel.objects.filter(**window)
     if branches is not None:
         stock_qs = stock_qs.filter(branch_id__in=branches)
+    # Sent whether or not the module is on: rows skipped now would never be sent again.
+    batch_qs = BatchLevel.objects.select_related("batch").filter(**window)
+    if branches is not None:
+        batch_qs = batch_qs.filter(branch_id__in=branches)
 
     customer_qs = Customer.objects.filter(**window) if show_customers else Customer.objects.none()
     sources = [
@@ -838,6 +857,7 @@ def pull(*, device, membership, cursor, limit, scope=None):
         ),
         ("barcodes", Barcode.objects.filter(**window), _serialize_barcode),
         ("stock_levels", stock_qs, _serialize_stock),
+        ("batch_levels", batch_qs, _serialize_batch_level),
     ]
     candidates = []
     for name, qs, serialize in sources:

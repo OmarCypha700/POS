@@ -15,6 +15,13 @@ import { useSync } from "./sync-provider";
 const EXPLAIN = {
   negative_stock: (d) =>
     `${d.product ?? "A product"} went below zero (${d.on_hand}). Count it and adjust the stock.`,
+  // Doc 30: batches and expiry.
+  expired_batch_sold: (d) =>
+    `${d.product ?? "A product"} was sold from batch ${d.batch}, which expired on ${d.expiry_date}.`,
+  batch_short: (d) =>
+    `More of ${d.product ?? "a product"} was sold from batch ${d.batch} than was on record. Count the batch.`,
+  batch_unknown: (d) =>
+    `The till named a batch of ${d.product ?? "a product"} that is not on record. The earliest one was used.`,
   price_mismatch: (d) =>
     `${d.product ?? "A product"} was sold at ${d.sold_at_price}; the price then was ${d.expected_price ?? "unknown"}.`,
   totals_mismatch: (d) => `The till's total (${d.device_total}) differed from the server's (${d.server_total}). The server's figure was kept.`,

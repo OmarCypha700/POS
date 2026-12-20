@@ -183,6 +183,10 @@ ACTIONS = {
         "{actor} changed the stock of {target} from {qty:b.on_hand} to {qty:a.on_hand}[ ({words:a.reason})]",
     ),
     "stock.opening_set": ("stock", "{actor} set the opening stock of {target} to {qty:a.on_hand}"),
+    "stock.batches_counted": (
+        "stock",
+        "{actor} counted {qty:a.quantity} of {target} into batches[ ({a.batches})]",
+    ),
     "stock_transfer.sent": ("stock", "{actor} sent transfer {a.number} to {branch:a.to_branch}"),
     "stock_transfer.received": ("stock", "{actor} received transfer {target}[: {reason}]"),
     "stock_transfer.cancelled": ("stock", "{actor} cancelled transfer {target}[: {reason}]"),
@@ -685,6 +689,7 @@ MODULE_NAMES = {
     "labels": "Price labels",
     "pricing": "Pricing assistant",
     "customer_display": "Customer screen",
+    "batches": "Batches and expiry",
 }
 FIELD_LABELS = {
     "name": "Name",
@@ -719,6 +724,7 @@ FIELD_LABELS = {
     "role_name": "Role",
     "copied_from": "Copied from",
     "track_stock": "Track stock",
+    "track_batches": "Track batches",
     "unit": "Unit",
     "sort_order": "Order",
     "code": "Code",

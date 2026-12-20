@@ -221,7 +221,7 @@ def record_payment(*, actor, supplier_id, amount, method, reference="", note="",
 # ---------------------------------------------------------------- purchase orders
 
 
-def _clean_lines(lines, *, need_cost):
+def _clean_lines(lines, *, need_cost, by_batch=False):
     """[{"variant": Variant, "quantity": n, "unit_cost": x or None}] → checked tuples."""
     if not lines:
         raise DomainError("Add at least one product.", code="no_lines")
@@ -229,9 +229,12 @@ def _clean_lines(lines, *, need_cost):
     checked = []
     for line in lines:
         variant = line["variant"]
-        if variant.id in seen:
+        key = variant.id
+        if by_batch and inventory.tracks_batches(variant):  # one line per batch
+            key = (variant.id, (line.get("batch_number") or "").strip())
+        if key in seen:
             raise DomainError(f"{variant} is listed twice.", code="duplicate_line")
-        seen.add(variant.id)
+        seen.add(key)
         if not variant.product.track_stock:
             raise DomainError(f"{variant} does not track stock.", code="stock_not_tracked")
         quantity = validate_quantity(
@@ -475,8 +478,12 @@ def receive_goods(
             }
             for line in lines
         ]
-    checked = _clean_lines(lines, need_cost=True)
+    use_batches = inventory.batches_on()
+    checked = _clean_lines(lines, need_cost=True, by_batch=use_batches)
+    arriving = {}  # a product on several batch lines is compared with the order as a whole
     for variant, quantity, _cost in checked:
+        arriving[variant] = arriving.get(variant, Decimal(0)) + quantity
+    for variant, quantity in arriving.items():
         if order is None:
             continue
         order_line = order_lines.get(variant.id)
@@ -494,6 +501,18 @@ def receive_goods(
                 extra={"variant": str(variant.id), "expected": str(still)},
             )
 
+    batches = []
+    for line, (variant, _quantity, _cost) in zip(lines, checked, strict=True):
+        batch = None
+        if use_batches and inventory.tracks_batches(variant):
+            expiry = line.get("expiry_date")
+            if expiry is not None and expiry < timezone.localdate():
+                raise DomainError(
+                    f"{variant} has already expired on {expiry.isoformat()}.", code="batch_expired"
+                )
+            batch = inventory.find_or_create_batch(variant, line.get("batch_number"), expiry)
+        batches.append(batch)
+
     total = _round(sum((q * c for _v, q, c in checked), Decimal(0)))
     currency = _currency()
     receipt = create_numbered(
@@ -509,8 +528,9 @@ def receive_goods(
         received_by=actor,
         received_at=timezone.now(),
     )
-    for variant, quantity, cost in checked:
+    for (variant, quantity, cost), batch in zip(checked, batches, strict=True):
         movement, _level = inventory.record_movement(
+            batch=batch,
             variant=variant,
             branch=branch,
             qty_delta=quantity,

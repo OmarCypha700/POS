@@ -194,6 +194,7 @@ class OrderLineSerializer(serializers.ModelSerializer):
     variant_name = serializers.CharField(source="variant.name", read_only=True)
     sku = serializers.CharField(source="variant.sku", default=None, read_only=True)
     quantity_outstanding = serializers.SerializerMethodField()
+    track_batches = serializers.BooleanField(source="variant.product.track_batches", read_only=True)
 
     class Meta:
         model = PurchaseOrderLine
@@ -207,6 +208,7 @@ class OrderLineSerializer(serializers.ModelSerializer):
             "quantity_received",
             "quantity_outstanding",
             "unit_cost",
+            "track_batches",
         ]
         read_only_fields = fields
 
@@ -257,6 +259,13 @@ class LineInSerializer(serializers.Serializer):
     variant = ScopedPrimaryKeyRelatedField(Variant)
     quantity = serializers.DecimalField(**QTY)
     unit_cost = serializers.DecimalField(required=False, allow_null=True, **MONEY)
+
+
+class DeliveryLineSerializer(LineInSerializer):
+    batch_number = serializers.CharField(
+        max_length=60, required=False, allow_blank=True, help_text="Products that track batches"
+    )
+    expiry_date = serializers.DateField(required=False, allow_null=True)
 
 
 class CreateOrderSerializer(serializers.Serializer):
@@ -379,6 +388,16 @@ class ReceiptLineSerializer(serializers.ModelSerializer):
     product_name = serializers.CharField(source="variant.product.name", read_only=True)
     variant_name = serializers.CharField(source="variant.name", read_only=True)
     sku = serializers.CharField(source="variant.sku", default=None, read_only=True)
+    batch_number = serializers.SerializerMethodField()
+    expiry_date = serializers.SerializerMethodField()
+
+    def get_batch_number(self, line) -> str | None:
+        batch = line.stock_movement.batch
+        return batch.number if batch else None
+
+    def get_expiry_date(self, line) -> str | None:
+        batch = line.stock_movement.batch
+        return batch.expiry_date.isoformat() if batch else None
 
     class Meta:
         model = GoodsReceiptLine
@@ -392,6 +411,8 @@ class ReceiptLineSerializer(serializers.ModelSerializer):
             "unit_cost",
             "order_line",
             "stock_movement",
+            "batch_number",
+            "expiry_date",
         ]
         read_only_fields = fields
 
@@ -438,7 +459,7 @@ class ReceiveSerializer(serializers.Serializer):
         allow_null=True,
         help_text="Received against this order: its supplier and branch are used",
     )
-    lines = LineInSerializer(many=True)
+    lines = DeliveryLineSerializer(many=True)
     supplier_invoice_no = serializers.CharField(max_length=60, required=False, allow_blank=True)
     invoice_date = serializers.DateField(required=False, allow_null=True)
     note = serializers.CharField(max_length=300, required=False, allow_blank=True)
@@ -463,7 +484,7 @@ class GoodsReceiptViewSet(_BranchScoped):
             return GoodsReceipt.all_tenants.none()
         qs = GoodsReceipt.objects.select_related(
             "supplier", "branch", "purchase_order", "received_by__user"
-        ).prefetch_related("lines__variant__product")
+        ).prefetch_related("lines__variant__product", "lines__stock_movement__batch")
         params = self.request.query_params
         if params.get("purchase_order"):
             qs = qs.filter(purchase_order_id=params["purchase_order"])

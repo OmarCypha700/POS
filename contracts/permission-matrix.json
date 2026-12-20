@@ -2683,6 +2683,50 @@
       ]
     },
     {
+      "path": "/api/v1/stock-batches",
+      "method": "GET",
+      "permission": "inventory.stock.view",
+      "allowed": [
+        "cashier",
+        "supervisor",
+        "stock_clerk",
+        "inventory_manager",
+        "branch_manager",
+        "general_manager",
+        "accountant",
+        "auditor",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/stock-batches/count",
+      "method": "POST",
+      "permission": "inventory.stock.adjust",
+      "allowed": [
+        "stock_clerk",
+        "inventory_manager",
+        "branch_manager",
+        "general_manager",
+        "business_owner"
+      ]
+    },
+    {
+      "path": "/api/v1/stock-batches/unbatched",
+      "method": "GET",
+      "permission": "inventory.stock.view",
+      "allowed": [
+        "cashier",
+        "supervisor",
+        "stock_clerk",
+        "inventory_manager",
+        "branch_manager",
+        "general_manager",
+        "accountant",
+        "auditor",
+        "business_owner"
+      ]
+    },
+    {
       "path": "/api/v1/stock-levels",
       "method": "GET",
       "permission": "inventory.stock.view",

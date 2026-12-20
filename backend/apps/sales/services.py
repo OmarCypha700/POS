@@ -25,7 +25,7 @@ from apps.organisations import selectors as org_selectors
 from apps.organisations import services as orgs
 from apps.payments import services as payments
 from apps.platform_core.errors import DomainError
-from apps.platform_core.models import taken_anywhere
+from apps.platform_core.models import hold_change_counter, taken_anywhere
 from apps.platform_core.money import format_money, validate_money, validate_quantity
 from apps.platform_core.policy import check
 
@@ -486,21 +486,46 @@ def record_completed_sale(
 
     # ---- stock: one ledger movement per line; flag each product that goes below zero
     lowest = OrderedDict()
-    for number, _line, variant, quantity, _price, _version in lines:
+    batches_on = inventory.batches_on()
+    for number, line, variant, quantity, _price, _version in lines:
         if not variant.product.track_stock:
             continue
-        _movement, level = inventory.record_movement(
-            variant=variant,
-            branch=register.branch,
-            qty_delta=-quantity,
-            reason=StockMovement.Reason.SALE,
-            actor=membership,
-            source_type="sale",
-            source_id=record.id,
-            unit_cost=variant.cost_price,
-            occurred_at=device_created_at,
-            note=f"Receipt {record.receipt_no} line {number}",
-        )
+        parts = [(None, quantity)]
+        if batches_on and inventory.tracks_batches(variant):
+            hold_change_counter()  # levels are read under the lock movements take
+            parts, problems = inventory.allocate_sale(
+                variant=variant,
+                branch=register.branch,
+                quantity=quantity,
+                named=[(b["batch_id"], Decimal(b["quantity"])) for b in line.get("batches", [])],
+                sold_on=inventory.business_date(device_created_at),
+            )
+            for code, batch in problems:
+                issues.append(
+                    _issue(
+                        code,
+                        "high" if code == "expired_batch_sold" else "warning",
+                        line_no=number,
+                        variant_id=str(variant.id),
+                        product=str(variant),
+                        batch=batch.number if batch else None,
+                        expiry_date=batch.expiry_date.isoformat() if batch else None,
+                    )
+                )
+        for batch, amount in parts:
+            _movement, level = inventory.record_movement(
+                variant=variant,
+                branch=register.branch,
+                qty_delta=-amount,
+                reason=StockMovement.Reason.SALE,
+                actor=membership,
+                source_type="sale",
+                source_id=record.id,
+                unit_cost=variant.cost_price,
+                occurred_at=device_created_at,
+                note=f"Receipt {record.receipt_no} line {number}",
+                batch=batch,
+            )
         lowest[variant.id] = (variant, level.on_hand)
     for variant, on_hand in lowest.values():
         if on_hand < 0:
@@ -925,16 +950,32 @@ def record_reversal(
             "occurred_at": device_created_at,
         }
         note = f"Receipt {sale.receipt_no} line {line.line_no} ({record.receipt_no})"
-        inventory.record_movement(
-            qty_delta=item["quantity"], reason=StockMovement.Reason.RETURN, note=note, **common
+        hold_change_counter()
+        parts = inventory.return_parts(
+            sale_id=sale.id,
+            reversal_ids=list(SaleReversal.objects.filter(sale=sale).values_list("id", flat=True)),
+            variant=line.variant,
+            quantity=item["quantity"],
         )
-        if not item["restock"]:
+        for batch, amount in parts:
             inventory.record_movement(
-                qty_delta=-item["quantity"],
-                reason=StockMovement.Reason.WRITE_OFF,
-                note=f"{note}: written off",
+                qty_delta=amount,
+                reason=StockMovement.Reason.RETURN,
+                note=note,
+                batch=batch,
                 **common,
             )
+            expired = batch is not None and batch.expiry_date < inventory.business_date(
+                device_created_at
+            )
+            if not item["restock"] or expired:  # expired goods never go back on the shelf
+                inventory.record_movement(
+                    qty_delta=-amount,
+                    reason=StockMovement.Reason.WRITE_OFF,
+                    note=f"{note}: written off",
+                    batch=batch,
+                    **common,
+                )
 
     audit.record(
         action=f"sale.{'voided' if kind == SaleReversal.Kind.VOID else 'returned'}",

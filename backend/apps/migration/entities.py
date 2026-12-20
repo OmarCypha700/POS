@@ -91,6 +91,7 @@ ENTITIES = [
             "business_type",  # format 1.7 (step M.0)
             "modules",
             "require_shift_for_cash",  # format 1.7 (step M.x): cash sales need an open shift
+            "expiring_soon_days",  # doc 30: when a batch counts as expiring soon
             "display_logo",  # format 1.7 (step 29.3): the shop logo
         ],
     ),
@@ -236,6 +237,7 @@ ENTITIES = [
             "description",
             "unit",
             "track_stock",
+            "track_batches",
             "is_active",
         ],
     ),
@@ -277,6 +279,12 @@ ENTITIES = [
         [*_COMMON, "server_version", "variant_id", "code", "is_active"],
     ),
     Entity(
+        390,
+        "inventory.batch",
+        "inventory.Batch",
+        [*_COMMON, "server_version", "variant_id", "number", "expiry_date"],
+    ),
+    Entity(
         400,
         "inventory.stock_movement",
         "inventory.StockMovement",
@@ -286,6 +294,7 @@ ENTITIES = [
             "branch_id",
             "qty_delta",
             "reason",
+            "batch_id",
             "source_type",
             "source_id",
             "unit_cost",
@@ -301,6 +310,12 @@ ENTITIES = [
         "inventory.stock_level",
         "inventory.StockLevel",
         [*_COMMON, "server_version", "variant_id", "branch_id", "on_hand"],
+    ),
+    Entity(
+        415,
+        "inventory.batch_level",
+        "inventory.BatchLevel",
+        [*_COMMON, "server_version", "batch_id", "branch_id", "on_hand"],
     ),
     Entity(
         420,
@@ -328,6 +343,7 @@ ENTITIES = [
             *_COMMON,
             "transfer_id",
             "variant_id",
+            "batch_id",  # doc 30
             "quantity_sent",
             "quantity_received",
             "unit_cost",
@@ -361,6 +377,7 @@ ENTITIES = [
             *_COMMON,
             "stocktake_id",
             "variant_id",
+            "batch_id",  # doc 30
             "counted",
             "expected",
             "counted_at",

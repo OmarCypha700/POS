@@ -77,10 +77,10 @@ def test_me_names_the_modules_that_are_off(make_business):
     def off():
         return owner.client.get("/api/v1/auth/me").json()["organisation"]["modules_off"]
 
-    assert off() == ["customer_display"]  # starts off (doc 29)
+    assert off() == ["batches", "customer_display"]  # both start off (docs 30, 29)
     set_modules(owner, transfers=False, customers=False)
-    assert off() == ["customers", "credit", "transfers", "customer_display"]
-    set_modules(owner, transfers=False, customers=False, customer_display=True)
+    assert off() == ["customers", "credit", "transfers", "batches", "customer_display"]
+    set_modules(owner, transfers=False, customers=False, customer_display=True, batches=True)
     assert off() == ["customers", "credit", "transfers"]
 
 

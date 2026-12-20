@@ -3,15 +3,20 @@
 Exit criterion: every stock level stays equal to the sum of its movements; large stocktake
 differences need a branch manager's approval (D12)."""
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 from django.db.models import Sum
+from django.utils import timezone
 
 from apps.approvals.models import ApprovalRequest
 from apps.audit.models import AuditEvent
-from apps.inventory.models import StockLevel, StockMovement
+from apps.inventory import services
+from apps.inventory.models import Batch, BatchLevel, StockLevel, StockMovement
+from apps.organisations.models import Organisation
 from apps.platform_core.context import tenant_context
+from tests.sync_helpers import Till
 
 pytestmark = pytest.mark.django_db
 
@@ -77,7 +82,10 @@ def send(client, shop, lines, **extra):
         {
             "from_branch": shop.main,
             "to_branch": shop.second,
-            "lines": [{"variant": v, "quantity": str(q)} for v, q in lines],
+            "lines": [
+                x if isinstance(x, dict) else {"variant": x[0], "quantity": str(x[1])}
+                for x in lines
+            ],
             **extra,
         },
         format="json",
@@ -388,3 +396,217 @@ def test_the_share_threshold_can_be_changed(shop):
     take = start(clerk, shop)
     count(clerk, take, shop.soap, 19)  # GHS 10, 100% of counted, within both now
     assert act(clerk, take, "submit").json()["status"] == "applied"
+
+
+# ---------------------------------------------------------------- batches (doc 30, stage 3)
+
+
+def _batches_on(shop, on=True):
+    with tenant_context(shop.biz.tenant_id):
+        org = Organisation.objects.get()
+        org.modules = {**(org.modules or {}), "batches": on}
+        org.save()
+
+
+def _batched(shop, stock=()):
+    """A product that records batches, with (number, days until expiry, quantity) at Main."""
+    _batches_on(shop)
+    resp = shop.owner.post(
+        "/api/v1/products",
+        {"name": "Paracetamol", "price": "20.00", "sku": "PARA", "track_batches": True},
+        format="json",
+    )
+    assert resp.status_code == 201, resp.json()
+    variant = resp.json()["variant_id"]
+    if not stock:
+        return variant, {}
+    _count(shop.owner, variant, shop.main, sum(q for _n, _d, q in stock))
+    counted = shop.owner.post(
+        "/api/v1/stock-batches/count",
+        {
+            "variant": variant,
+            "branch": shop.main,
+            "batches": [
+                {"batch_number": n, "expiry_date": _day(d), "quantity": str(q)}
+                for n, d, q in stock
+            ],
+        },
+        format="json",
+    )
+    assert counted.status_code == 201, counted.json()
+    with tenant_context(shop.biz.tenant_id):
+        return variant, {b.number: str(b.id) for b in Batch.objects.all()}
+
+
+def _day(days):
+    return (timezone.localdate() + timedelta(days=days)).isoformat()
+
+
+def _held(shop, branch):
+    with tenant_context(shop.biz.tenant_id):
+        rows = BatchLevel.objects.filter(branch_id=branch).select_related("batch")
+        return {r.batch.number: r.on_hand for r in rows}
+
+
+def _adjust(shop, variant, **body):
+    return shop.owner.post(
+        "/api/v1/stock-adjustments",
+        {"variant": variant, "branch": shop.main, **body},
+        format="json",
+    )
+
+
+def test_an_adjustment_counts_one_batch_and_cannot_take_more_than_it_holds(shop):
+    para, ids = _batched(shop, [("A", 30, 5), ("B", 90, 5)])
+    resp = _adjust(shop, para, batch=ids["A"], counted_quantity="3", reason="correction")
+    assert resp.status_code == 201, resp.json()
+    over = _adjust(shop, para, batch=ids["B"], quantity_change="-6", reason="expired")
+    assert over.json()["code"] == "not_enough_stock"
+    loose = _adjust(shop, para, quantity_change="-1", reason="damaged")
+    assert loose.json()["code"] == "not_enough_stock"  # nothing is outside a batch
+    assert _held(shop, shop.main) == {"A": 3, "B": 5}
+    assert on_hand(shop, para, shop.main) == 8
+
+
+def test_a_batch_travels_between_branches(shop):
+    para, ids = _batched(shop, [("A", 30, 5), ("B", 90, 5)])
+    resp = send(
+        shop.owner,
+        shop,
+        [
+            {"variant": para, "batch": ids["A"], "quantity": "2"},
+            {"variant": para, "batch": ids["B"], "quantity": "1"},
+        ],
+    )
+    assert resp.status_code == 201, resp.json()
+    transfer = resp.json()
+    assert {(x["batch_number"], x["expiry_date"]) for x in transfer["lines"]} == {
+        ("A", _day(30)),
+        ("B", _day(90)),
+    }
+    got = shop.owner.post(f"/api/v1/stock-transfers/{transfer['id']}/receive", {}, format="json")
+    assert got.status_code == 200, got.json()
+    assert _held(shop, shop.main) == {"A": 3, "B": 4}
+    assert _held(shop, shop.second) == {"A": 2, "B": 1}
+    too_many = send(shop.owner, shop, [{"variant": para, "batch": ids["A"], "quantity": "4"}])
+    assert too_many.json()["code"] == "not_enough_stock"
+    back = send(shop.owner, shop, [{"variant": para, "batch": ids["A"], "quantity": "1"}]).json()
+    shop.owner.post(
+        f"/api/v1/stock-transfers/{back['id']}/cancel", {"reason": "no van"}, format="json"
+    )
+    assert _held(shop, shop.main) == {"A": 3, "B": 4}
+    assert_levels_match_ledger(shop)
+
+
+def _start(shop, branch):
+    resp = shop.owner.post("/api/v1/stocktakes", {"branch": branch}, format="json")
+    assert resp.status_code == 201, resp.json()
+    return resp.json()
+
+
+def _tally(shop, take, variant, counted, **batch):
+    resp = shop.owner.post(
+        f"/api/v1/stocktakes/{take['id']}/count",
+        {"variant": variant, "counted": str(counted), **batch},
+        format="json",
+    )
+    assert resp.status_code == 200, resp.json()
+    return shop.owner.get(f"/api/v1/stocktakes/{take['id']}").json()
+
+
+def test_a_stocktake_counts_each_batch_and_one_found_on_the_shelf(shop):
+    para, ids = _batched(shop, [("B", 90, 5), ("A", 30, 5)])
+    _adjust(shop, para, quantity_change="2", reason="found")  # two in no batch
+    take = _start(shop, shop.main)
+    rows = [x["batch_number"] for x in take["lines"] if x["variant"] == para]
+    assert rows == ["A", "B", None]
+    _tally(shop, take, para, 4, batch=ids["A"])
+    _tally(shop, take, para, 5, batch=ids["B"])
+    _tally(shop, take, para, 0)
+    take = _tally(shop, take, para, 3, batch_number="C", expiry_date=_day(200))
+    # Three found under C, two fewer loose and one fewer of A: nothing differs in total.
+    assert take["totals"]["lines_counted"] == 1
+    assert take["totals"]["lines_different"] == 0
+    done = shop.owner.post(f"/api/v1/stocktakes/{take['id']}/submit", {}, format="json")
+    assert done.json()["status"] == "applied", done.json()
+    assert _held(shop, shop.main) == {"A": 4, "B": 5, "C": 3}
+    assert on_hand(shop, para, shop.main) == 12
+    assert_levels_match_ledger(shop)
+
+
+def test_with_the_module_off_stock_work_ignores_batches(shop):
+    para, ids = _batched(shop, [("A", 30, 5)])
+    _batches_on(shop, False)
+    ignored = _adjust(shop, para, batch=ids["A"], quantity_change="-1", reason="damaged")
+    assert ignored.status_code == 201
+    resp = send(shop.owner, shop, [{"variant": para, "batch": ids["A"], "quantity": "1"}])
+    assert resp.json()["lines"][0]["batch"] is None
+    take = _start(shop, shop.main)
+    assert [x["batch"] for x in take["lines"] if x["variant"] == para] == [None]
+    assert _held(shop, shop.main) == {"A": 5}
+
+
+def test_a_batch_can_be_followed_from_delivery_to_count_and_recalled(shop):
+    para, _ = _batched(shop)
+    supplier = shop.owner.post("/api/v1/suppliers", {"name": "Maker"}, format="json").json()
+    got = shop.owner.post(
+        "/api/v1/goods-receipts",
+        {
+            "supplier": supplier["id"],
+            "branch": shop.main,
+            "lines": [
+                {
+                    "variant": para,
+                    "quantity": "10",
+                    "unit_cost": "5.00",
+                    "batch_number": "B07",
+                    "expiry_date": _day(300),
+                }
+            ],
+        },
+        format="json",
+    )
+    assert got.status_code == 201, got.json()
+    till = Till(shop.owner, shop.biz.register_id)
+    listed = shop.owner.get("/api/v1/products?search=Paracetamol").json()["results"]
+    product = shop.owner.get(f"/api/v1/products/{listed[0]['id']}").json()
+    sale = till.sale([(product, 3)])
+    assert till.push_one(sale)["status"] == "accepted"
+    with tenant_context(shop.biz.tenant_id):
+        b07 = str(Batch.objects.get().id)
+    moved = send(shop.owner, shop, [{"variant": para, "batch": b07, "quantity": "4"}]).json()
+    shop.owner.post(f"/api/v1/stock-transfers/{moved['id']}/receive", {}, format="json")
+    take = _start(shop, shop.second)
+    _tally(shop, take, para, 3, batch=b07)
+    submitted = shop.owner.post(f"/api/v1/stocktakes/{take['id']}/submit", {}, format="json")
+    if submitted.json()["status"] != "applied":  # a big difference waits for approval
+        shop.owner.post(f"/api/v1/stocktakes/{take['id']}/approve", {}, format="json")
+
+    held = shop.owner.get("/api/v1/stock-batches?batch_number=b07").json()["results"]
+    assert {(r["branch"], Decimal(r["on_hand"])) for r in held} == {
+        (str(shop.main), 3),
+        (shop.second, 3),
+    }
+    moves = shop.owner.get("/api/v1/stock-movements?batch_number=b07").json()["results"]
+    assert sorted(m["reason"] for m in moves) == [
+        "receipt",
+        "sale",
+        "stocktake",
+        "transfer_in",
+        "transfer_out",
+    ]
+    assert any(sale["payload"]["sale"]["receipt_no"] in m["note"] for m in moves)
+    assert shop.owner.get("/api/v1/stock-movements?batch_number=nope").json()["results"] == []
+    with tenant_context(shop.biz.tenant_id):
+        assert services.batch_problems() == []
+
+
+def test_a_count_of_a_batched_product_has_to_say_which_batch(shop):
+    para, _ids = _batched(shop, [("A", 30, 5)])
+    resp = _adjust(shop, para, counted_quantity="5")
+    assert resp.json()["code"] == "batch_required"
+    assert on_hand(shop, para, shop.main) == 5
+    loose = _adjust(shop, para, batch=None, counted_quantity="2", reason="found")
+    assert loose.status_code == 201, loose.json()
+    assert _held(shop, shop.main) == {"A": 5}
+    assert on_hand(shop, para, shop.main) == 7

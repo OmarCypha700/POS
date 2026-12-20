@@ -18,7 +18,12 @@ export async function holdSale(repo, { context, cart, customer = null, saleDisco
     register_id: context.register_id,
     held_at: new Date(now()).toISOString(),
     held_by: context.user_name ?? null,
-    cart: cart.map(({ item, quantity, discount }) => ({ item, quantity, discount: discount ?? null })),
+    cart: cart.map(({ item, quantity, discount, batch_id }) => ({
+      item,
+      quantity,
+      discount: discount ?? null,
+      ...(batch_id ? { batch_id } : {}),
+    })),
     customer: customer ? { id: customer.id, name: customer.name } : null,
     sale_discount: saleDiscount ?? null,
     total,

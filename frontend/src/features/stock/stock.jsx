@@ -4,7 +4,7 @@ import { Dialog } from "@/components/dialog";
 import { SkeletonTable } from "@/components/skeleton";
 import { DetailScreenSkeleton } from "@/components/skeleton-screens";
 import { Eye, PackageCheck, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DataTable } from "@/components/data-table";
@@ -18,6 +18,10 @@ import { useSync } from "@/features/sync/sync-provider";
 import { errorMessage } from "@/lib/errors";
 import { api } from "@/services/api/client";
 
+import { expiryText } from "./batch-logic";
+import { BatchSelect } from "./batch-select";
+import { Batches } from "./batches";
+import { useBatchesOn } from "./batches-on";
 import {
   differenceText,
   filterSheet,
@@ -31,6 +35,10 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
 const selectClass = "h-10 rounded-lg border bg-card pl-3 text-sm shadow-xs";
 const productLabel = (line) =>
   line.variant_name ? `${line.product_name} (${line.variant_name})` : line.product_name;
+const batchText = (line) =>
+  line.batch_number ? `Batch ${line.batch_number}, expires ${expiryText(line.expiry_date)}` : "";
+const withBatch = (line) =>
+  line.batch_number ? `${productLabel(line)}, batch ${line.batch_number}` : productLabel(line);
 
 function useBranches() {
   const [branches, setBranches] = useState([]);
@@ -78,7 +86,8 @@ export function Stock() {
   const can = (code) => permissions.includes(code);
   const [chosen, setTab] = useState(null);
   const transfers = !till.context?.modules_off?.includes("transfers");
-  const tab = transfers ? (chosen ?? "transfers") : "stocktakes";
+  const batches = useBatchesOn();
+  const tab = chosen ?? (transfers ? "transfers" : "stocktakes");
   const branches = useBranches();
 
   if (!online) {
@@ -95,6 +104,7 @@ export function Stock() {
         {[
           ...(transfers ? [["transfers", "Transfers"]] : []),
           ["stocktakes", "Stocktakes"],
+          ...(batches ? [["batches", "Batches"]] : []),
         ].map(([key, label]) => (
           <Button key={key} role="tab" size="sm" aria-selected={tab === key}
             variant={tab === key ? "default" : "outline"} onClick={() => setTab(key)}>
@@ -104,6 +114,8 @@ export function Stock() {
       </div>
       {tab === "transfers" ? (
         <Transfers branches={branches} can={can} homeBranch={till.context?.branch_id} />
+      ) : tab === "batches" ? (
+        <Batches branches={branches} can={can} currency={till.context?.currency} />
       ) : (
         <Stocktakes branches={branches} can={can} homeBranch={till.context?.branch_id}
           currency={till.context?.currency} />
@@ -205,23 +217,31 @@ function NewTransfer({ branches, homeBranch, onSent }) {
   const [rows, setRows] = useState([]);
   const [note, setNote] = useState("");
   const fromId = from ?? homeBranch ?? branches[0]?.id ?? "";
+  const batchesOn = useBatchesOn();
+  const nextRow = useRef(0);
+  const setRow = (key, change) =>
+    setRows((r) => r.map((x) => (x.key === key ? { ...x, ...change } : x)));
   const { run, error, busy, setError } = useAction((transfer) => {
     setRows([]);
     setNote("");
     setOpen(false);
     onSent(transfer);
   });
-  const addRow = (product) =>
+  // A batched product can be added again, to send from a second batch.
+  const addRow = (product) => {
+    const tracked = batchesOn && Boolean(product.track_batches);
     setRows((r) =>
-      r.some((x) => x.variant === product.variant_id)
+      !tracked && r.some((x) => x.variant === product.variant_id)
         ? r
-        : [...r, { variant: product.variant_id, name: product.name, quantity: "" }],
+        : [...r, { key: (nextRow.current += 1), variant: product.variant_id, name: product.name, quantity: "", tracked, batch: "" }],
     );
+  };
   const submit = (event) => {
     event.preventDefault();
     const lines = transferLines(rows);
     if (!to) return setError("Choose the branch to send to.");
     if (!lines.length) return setError("Add at least one product with a quantity.");
+    if (rows.some((r) => r.tracked && !r.batch)) return setError("Choose a batch for each batched product.");
     return run(() =>
       api.post("/api/v1/stock-transfers", { from_branch: fromId, to_branch: to, lines, note }),
     );
@@ -256,10 +276,14 @@ function NewTransfer({ branches, homeBranch, onSent }) {
       {rows.length > 0 && (
         <ul className="grid gap-2" aria-label="Products to send">
           {rows.map((row, i) => (
-            <li key={row.variant} className="flex flex-wrap items-end gap-2 text-sm">
+            <li key={row.key} className="flex flex-wrap items-end gap-2 text-sm">
               <span className="min-w-40 flex-1">{row.name}</span>
+              {row.tracked && (
+                <BatchSelect key={fromId} id={`send-batch-${row.key}`} variant={row.variant} branch={fromId}
+                  value={row.batch} earliestFirst onChange={(batch) => setRow(row.key, { batch })} />
+              )}
               <FormField id={`send-qty-${i}`} label="Quantity" inputMode="decimal" value={row.quantity}
-                onChange={(e) => setRows((r) => r.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} />
+                onChange={(e) => setRow(row.key, { quantity: e.target.value })} />
               <Button type="button" size="sm" variant="outline"
                 onClick={() => setRows((r) => r.filter((_, j) => j !== i))}>
                 Remove
@@ -290,7 +314,7 @@ function TransferList({ rows, can, onChanged, empty }) {
   const toggle = (id, mode) => setAt((c) => (c?.id === id && c.mode === mode ? null : { id, mode }));
   const anyOpen = rows.some((t) => t.status === "sent");
   const missing = (l) => Number(l.shortfall ?? 0) > 0;
-  const items = (t) => t.lines.map((l) => `${productLabel(l)} × ${formatQuantity(l.quantity_sent)}`).join(", ");
+  const items = (t) => t.lines.map((l) => `${withBatch(l)} × ${formatQuantity(l.quantity_sent)}`).join(", ");
   const route = (t) => `${t.from_branch_name} → ${t.to_branch_name}`;
   const status = (t) => (
     <>
@@ -346,7 +370,7 @@ function TransferList({ rows, can, onChanged, empty }) {
           <ul className="grid gap-0.5">
             {t.lines.map((l) => (
               <li key={l.id}>
-                {productLabel(l)}: {formatQuantity(l.quantity_sent)} sent
+                {withBatch(l)}: {formatQuantity(l.quantity_sent)} sent
                 {l.quantity_received != null && `, ${formatQuantity(l.quantity_received)} received`}
                 {missing(l) && (
                   <span className="font-medium text-destructive"> ({formatQuantity(l.shortfall)} missing)</span>
@@ -411,7 +435,7 @@ function ReceiveForm({ transfer, onDone, onClose }) {
       className="w-[min(34rem,calc(100vw-1.5rem))]">
     <form onSubmit={submit} className="grid gap-3" aria-label={`Receive ${transfer.number}`}>
       {transfer.lines.map((l) => (
-        <FormField key={l.id} id={`recv-${l.id}`} label={`${productLabel(l)} (sent ${formatQuantity(l.quantity_sent)})`}
+        <FormField key={l.id} id={`recv-${l.id}`} label={`${withBatch(l)} (sent ${formatQuantity(l.quantity_sent)})`}
           inputMode="decimal" placeholder={formatQuantity(l.quantity_sent)} value={entered[l.id] ?? ""}
           onChange={(e) => setEntered((x) => ({ ...x, [l.id]: e.target.value }))} />
       ))}
@@ -586,6 +610,8 @@ function StocktakeSheet({ id, can, currency, onClose }) {
   const [take, setTake] = useState(null);
   const [search, setSearch] = useState("");
   const [reason, setReason] = useState("");
+  const [finding, setFinding] = useState(false);
+  const batchesOn = useBatchesOn();
   const { run, error, busy } = useAction((result) => result && setTake(result));
   const load = useCallback(() => api.get(`/api/v1/stocktakes/${id}`).then(setTake), [id]);
   useEffect(() => {
@@ -601,11 +627,19 @@ function StocktakeSheet({ id, can, currency, onClose }) {
     const text = value.trim();
     if (text === (line.counted == null ? "" : String(Number(line.counted)))) return;
     await run(async () => {
-      await api.post(`/api/v1/stocktakes/${id}/count`, { variant: line.variant, counted: text === "" ? null : text });
+      await api.post(`/api/v1/stocktakes/${id}/count`, {
+        variant: line.variant, batch: line.batch, counted: text === "" ? null : text,
+      });
       return api.get(`/api/v1/stocktakes/${id}`);
     });
   };
   const lines = filterSheet(take.lines, search, { uncountedFirst: counting });
+  // Products counted by batch: their other row is the stock in none.
+  const batched = new Set(
+    take.lines.filter((l) => l.batch || (batchesOn && l.track_batches)).map((l) => l.variant),
+  );
+  const rowName = (line) =>
+    batched.has(line.variant) ? `${productLabel(line)}, ${line.batch_number ? `batch ${line.batch_number}` : "no batch"}` : productLabel(line);
 
   return (
     <div className="grid gap-4">
@@ -671,6 +705,9 @@ function StocktakeSheet({ id, can, currency, onClose }) {
               <>
                 {productLabel(line)}
                 {line.sku && <span className="ml-1 font-mono text-xs text-muted-foreground">{line.sku}</span>}
+                {batched.has(line.variant) && (
+                  <span className="block text-xs">{batchText(line) || "No batch"}</span>
+                )}
                 <span className="block text-xs text-muted-foreground sm:hidden">
                   Recorded: {line.expected == null ? "—" : formatQuantity(line.expected)}
                 </span>
@@ -682,7 +719,7 @@ function StocktakeSheet({ id, can, currency, onClose }) {
             header: "Counted",
             cell: (line) =>
               counting && can("inventory.stock.adjust") ? (
-                <input aria-label={`Counted ${productLabel(line)}`} inputMode="decimal"
+                <input aria-label={`Counted ${rowName(line)}`} inputMode="decimal"
                   defaultValue={line.counted == null ? "" : String(Number(line.counted))}
                   key={`${line.id}-${line.counted}`}
                   onBlur={(e) => saveCount(line, e.target.value)}
@@ -712,6 +749,19 @@ function StocktakeSheet({ id, can, currency, onClose }) {
         rows={lines}
         rowKey={(line) => line.id}
       />
+      {counting && can("inventory.stock.adjust") && batchesOn && batched.size > 0 && (
+        <Button size="sm" variant="outline" className="justify-self-start" onClick={() => setFinding(true)}>
+          Add a batch found on the shelf
+        </Button>
+      )}
+      {finding && (
+        <FoundBatch id={id} lines={take.lines.filter((l) => batched.has(l.variant))}
+          onClose={() => setFinding(false)}
+          onSaved={(updated) => {
+            setTake(updated);
+            setFinding(false);
+          }} />
+      )}
       {counting && can("inventory.stock.adjust") && (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={busy || totals.lines_counted === 0} onClick={() => act("submit")}>
@@ -726,5 +776,45 @@ function StocktakeSheet({ id, can, currency, onClose }) {
         <p className="text-sm text-muted-foreground">Applied {when(take.applied_at)}. The differences are in the stock history.</p>
       )}
     </div>
+  );
+}
+
+/** A batch on the shelf that the sheet has no row for. */
+function FoundBatch({ id, lines, onClose, onSaved }) {
+  const products = [...new Map(lines.map((l) => [l.variant, productLabel(l)]))];
+  const [form, setForm] = useState({ variant: products[0]?.[0] ?? "", batch_number: "", expiry_date: "", counted: "" });
+  const set = (name) => (e) => setForm({ ...form, [name]: e.target.value });
+  const { run, error, busy } = useAction(onSaved);
+  return (
+    <Dialog open onClose={onClose} title="Add a batch found on the shelf">
+      <form className="grid gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(async () => {
+            await api.post(`/api/v1/stocktakes/${id}/count`, form);
+            return api.get(`/api/v1/stocktakes/${id}`);
+          });
+        }}>
+        <div className="grid gap-1.5">
+          <Label htmlFor="found-product">Product</Label>
+          <select id="found-product" className={selectClass} value={form.variant} onChange={set("variant")}>
+            {products.map(([variant, name]) => (
+              <option key={variant} value={variant}>{name}</option>
+            ))}
+          </select>
+        </div>
+        <FormField id="found-number" label="Batch number" required maxLength={60}
+          value={form.batch_number} onChange={set("batch_number")} />
+        <FormField id="found-expiry" label="Expiry date" type="date" required
+          value={form.expiry_date} onChange={set("expiry_date")} />
+        <FormField id="found-counted" label="Counted quantity" inputMode="decimal" required
+          value={form.counted} onChange={set("counted")} />
+        <FormError>{error}</FormError>
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" disabled={busy}>{busy ? "Saving…" : "Add to the count"}</Button>
+          <Button type="button" size="sm" variant="outline" onClick={onClose}>Close</Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

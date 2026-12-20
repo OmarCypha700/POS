@@ -126,7 +126,7 @@ A failure in one event does not roll back others; ordering dependencies (e.g. a 
 | Domain | Policy | ConflictRecord raised when |
 |---|---|---|
 | Sales, returns, tenders | Immutable facts. A structurally valid completed cash sale is **always accepted.** Corrections are reversal events. | Price used ≠ current price version by more than tolerance; discount over cashier limit without approval; sale from a revoked device/membership; register scope mismatch |
-| Stock | Ledger movements are always appended; never overwritten. Server recomputes StockLevel projection. | Resulting stock on hand < 0 (`negative_stock`) — manager resolves via stocktake/adjustment |
+| Stock | Ledger movements are always appended; never overwritten. Server recomputes StockLevel projection. | Resulting stock on hand < 0 (`negative_stock`) — manager resolves via stocktake/adjustment. With batches (doc 30): `expired_batch_sold`, `batch_short`, `batch_unknown`; the sale is always kept |
 | Electronic payments | Offline: only `pending` attempts can exist; never marked paid offline (PRD §9.3) | n/a — sale stays with an unpaid/pending tender until verified online |
 | Catalogue text (name, category) | Online-only edits with `If-Match` server version → 412 on stale | Offline-edited fields (later phases) with stale base version → manager chooses |
 | Prices | Online-only, via approvals; devices receive PriceVersions | Sale referencing expired price version (see Sales) |

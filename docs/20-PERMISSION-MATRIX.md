@@ -260,6 +260,9 @@ Each endpoint and the permission it needs; who holds it is in §1. `GET /api/v1/
 | GET | `/api/v1/shifts` | `cash_management.shift.view` |
 | GET | `/api/v1/shifts/{pk}` | `cash_management.shift.view` |
 | POST | `/api/v1/stock-adjustments` | `inventory.stock.adjust` |
+| GET | `/api/v1/stock-batches` | `inventory.stock.view` |
+| POST | `/api/v1/stock-batches/count` | `inventory.stock.adjust` |
+| GET | `/api/v1/stock-batches/unbatched` | `inventory.stock.view` |
 | GET | `/api/v1/stock-levels` | `inventory.stock.view` |
 | GET | `/api/v1/stock-levels/{pk}` | `inventory.stock.view` |
 | GET | `/api/v1/stock-movements` | `inventory.stock.view` |

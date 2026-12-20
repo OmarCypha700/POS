@@ -47,10 +47,17 @@ export function transferLines(rows) {
   for (const row of rows) {
     const quantity = toBig(row.quantity);
     if (!row.variant || quantity === null || quantity.lte(0)) continue;
-    const before = merged.get(row.variant);
-    merged.set(row.variant, before ? before.plus(quantity) : quantity);
+    // A batched product is one line per batch; `batch` is null for the stock in none.
+    const batch = row.tracked ? (row.batch === "none" ? null : row.batch) : undefined;
+    const key = `${row.variant}/${batch ?? ""}`;
+    const before = merged.get(key);
+    merged.set(key, {
+      variant: row.variant,
+      ...(batch === undefined ? {} : { batch }),
+      quantity: before ? before.quantity.plus(quantity) : quantity,
+    });
   }
-  return [...merged].map(([variant, quantity]) => ({ variant, quantity: quantity.toString() }));
+  return [...merged.values()].map((line) => ({ ...line, quantity: line.quantity.toString() }));
 }
 
 /** A count sheet line's difference as a signed text ("+2", "-1.5", "0"), or "" if not counted. */
@@ -70,7 +77,10 @@ export function filterSheet(lines, search, { uncountedFirst = false } = {}) {
       )
     : lines;
   if (!uncountedFirst) return found;
-  return [...found.filter((l) => l.counted == null), ...found.filter((l) => l.counted != null)];
+  // A product's batch rows stay together, above the finished ones while any is uncounted.
+  const waiting = new Set(found.filter((l) => l.counted == null).map((l) => l.variant ?? l));
+  const isWaiting = (l) => waiting.has(l.variant ?? l);
+  return [...found.filter(isWaiting), ...found.filter((l) => !isWaiting(l))];
 }
 
 export const TRANSFER_STATUS = { sent: "In transit", received: "Received", cancelled: "Cancelled" };

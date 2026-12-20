@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/domain/money";
 import { formatQuantity } from "@/features/checkout/cart";
+import { expiryText } from "@/features/stock/batch-logic";
+import { useBatchesOn } from "@/features/stock/batches-on";
 import { ProductSearch } from "@/features/stock/stock";
 import { useSync } from "@/features/sync/sync-provider";
 import { errorMessage } from "@/lib/errors";
@@ -331,21 +333,33 @@ function RecordPayment({ supplier, ctx }) {
 
 // ------------------------------------------------------------------ shared line editor
 
-function LineEditor({ rows, setRows, needCost, idPrefix, currency }) {
+function LineEditor({ rows, setRows, needCost, idPrefix, currency, batches = false }) {
   const add = (product) =>
     setRows((r) =>
       r.some((x) => x.variant === product.variant_id)
         ? r
-        : [...r, { variant: product.variant_id, name: product.name, quantity: "", unit_cost: "" }],
+        : [
+            ...r,
+            {
+              variant: product.variant_id,
+              name: product.name,
+              quantity: "",
+              unit_cost: "",
+              track_batches: product.track_batches,
+            },
+          ],
     );
   const set = (i, key, value) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [key]: value } : x)));
+  // The same product again, for a delivery that came in more than one batch.
+  const split = (i) =>
+    setRows((r) => r.toSpliced(i + 1, 0, { ...r[i], quantity: "", batch_number: "", expiry_date: "" }));
   return (
     <div className="grid gap-2">
       <ProductSearch onPick={add} id={`${idPrefix}-product`} />
       {rows.length > 0 && (
         <ul className="grid gap-2" aria-label="Products">
           {rows.map((row, i) => (
-            <li key={row.variant} className="flex flex-wrap items-end gap-2 text-sm">
+            <li key={`${row.variant}-${i}`} className="flex flex-wrap items-end gap-2 text-sm">
               <span className="min-w-40 flex-1">{row.name}</span>
               <FormField id={`${idPrefix}-qty-${i}`} label="Quantity" inputMode="decimal" value={row.quantity}
                 onChange={(e) => set(i, "quantity", e.target.value)} />
@@ -353,6 +367,18 @@ function LineEditor({ rows, setRows, needCost, idPrefix, currency }) {
                 label={`Unit cost${needCost && !row.costFromOrder ? "" : " (optional)"}`}
                 placeholder={row.agreed_cost ? String(Number(row.agreed_cost)) : ""}
                 onChange={(e) => set(i, "unit_cost", e.target.value)} />
+              {batches && row.track_batches && (
+                <>
+                  <FormField id={`${idPrefix}-batch-${i}`} label="Batch number" maxLength={60}
+                    value={row.batch_number ?? ""} onChange={(e) => set(i, "batch_number", e.target.value)} />
+                  <FormField id={`${idPrefix}-expiry-${i}`} label="Expiry date" type="date"
+                    value={row.expiry_date ?? ""} onChange={(e) => set(i, "expiry_date", e.target.value)} />
+                  <Button type="button" size="sm" variant="outline" aria-label={`Another batch of ${row.name}`}
+                    onClick={() => split(i)}>
+                    Another batch
+                  </Button>
+                </>
+              )}
               <Button type="button" size="sm" variant="outline" onClick={() => setRows((r) => r.filter((_, j) => j !== i))}>
                 Remove
               </Button>
@@ -650,6 +676,7 @@ function Receipts({ ctx }) {
                 {r.lines.map((l) => (
                   <li key={l.id}>
                     {lineName(l)}: {formatQuantity(l.quantity)} at {formatMoney(l.unit_cost, r.currency)}
+                    {l.batch_number && ` · batch ${l.batch_number}, expires ${expiryText(l.expiry_date)}`}
                   </li>
                 ))}
               </ul>
@@ -674,6 +701,7 @@ function ReceiveGoods({ ctx, order = null, onDone }) {
   const [note, setNote] = useState("");
   const branchId = order?.branch ?? branch ?? ctx.homeBranch ?? ctx.branches[0]?.id ?? "";
   const [done, setDone] = useState(null);
+  const batches = useBatchesOn();
   const { run, error, busy, setError } = useAction((receipt) => {
     setDone(receipt);
     ctx.reload();
@@ -694,7 +722,7 @@ function ReceiveGoods({ ctx, order = null, onDone }) {
   const submit = (e) => {
     e.preventDefault();
     if (!supplier) return setError("Choose the supplier.");
-    const cleaned = cleanLines(rows, { needCost: true });
+    const cleaned = cleanLines(rows, { needCost: true, batches });
     if (cleaned.error) return setError(cleaned.error);
     return run(() =>
       api.post("/api/v1/goods-receipts", {
@@ -716,7 +744,8 @@ function ReceiveGoods({ ctx, order = null, onDone }) {
       ) : (
         <SupplierBranch ctx={ctx} supplier={supplier} setSupplier={setSupplier} branch={branchId} setBranch={setBranch} idPrefix="gr" />
       )}
-      <LineEditor rows={rows} setRows={setRows} needCost idPrefix={order ? `gr-${order.id}` : "gr"} currency={ctx.currency} />
+      <LineEditor rows={rows} setRows={setRows} needCost idPrefix={order ? `gr-${order.id}` : "gr"} currency={ctx.currency}
+        batches={batches} />
       <div className="flex flex-wrap gap-3">
         <FormField id="gr-invoice" label="Supplier's invoice number (optional)" value={invoice} onChange={(e) => setInvoice(e.target.value)} />
         <div className="flex-1">

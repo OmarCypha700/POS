@@ -18,6 +18,40 @@ from apps.platform_core.models import (
 QUANTITY = {"max_digits": 14, "decimal_places": 3}
 
 
+class Batch(VersionedModel, TenantOwnedModel):
+    """One batch of a product: the maker's number and when it expires (doc 30). Only
+    products with `track_batches` have them."""
+
+    variant = models.ForeignKey("catalogue.Variant", on_delete=models.PROTECT, related_name="+")
+    number = models.CharField(max_length=60)
+    expiry_date = models.DateField()  # usable through this day
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "variant", "number"], name="batch_number_unique"
+            )
+        ]
+
+
+class BatchLevel(VersionedModel, TenantOwnedModel):
+    """How much of a batch a branch holds. StockLevel stays the total: what it holds beyond
+    its batches is stock "with no batch", worked out and never stored."""
+
+    batch = models.ForeignKey(Batch, on_delete=models.PROTECT, related_name="levels")
+    branch = models.ForeignKey("organisations.Branch", on_delete=models.PROTECT, related_name="+")
+    on_hand = models.DecimalField(default=0, **QUANTITY)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["batch", "branch"], name="batch_level_unique")
+        ]
+
+    @property
+    def policy_branch_id(self):
+        return self.branch_id
+
+
 class StockMovement(AppendOnlyModel, TenantOwnedModel):
     """Ordered by `seq` (from the global change counter), never by timestamp: several
     movements can share a timestamp, and a ledger's running balance needs a strict order."""
@@ -38,12 +72,15 @@ class StockMovement(AppendOnlyModel, TenantOwnedModel):
         TRANSFER_IN = "transfer_in"  # received from another branch, or a cancelled transfer
         STOCKTAKE = "stocktake"  # a counted difference, applied
         RECEIPT = "receipt"  # goods received from a supplier (step 4.7)
-        # receipt arrives with goods received (step 4.7)
+        BATCH_ASSIGNED = "batch_assigned"  # counted into a batch; the total is unchanged
 
     variant = models.ForeignKey("catalogue.Variant", on_delete=models.PROTECT, related_name="+")
     branch = models.ForeignKey("organisations.Branch", on_delete=models.PROTECT, related_name="+")
     qty_delta = models.DecimalField(**QUANTITY)
     reason = models.CharField(max_length=20, choices=Reason.choices)
+    batch = models.ForeignKey(
+        Batch, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     source_type = models.CharField(max_length=50, blank=True)  # e.g. "sale"
     source_id = models.UUIDField(null=True, blank=True)
     unit_cost = MoneyField(null=True, blank=True)
@@ -127,6 +164,9 @@ class StockTransfer(TenantOwnedModel):
 class StockTransferLine(TenantOwnedModel):
     transfer = models.ForeignKey(StockTransfer, on_delete=models.PROTECT, related_name="lines")
     variant = models.ForeignKey("catalogue.Variant", on_delete=models.PROTECT, related_name="+")
+    batch = models.ForeignKey(  # doc 30: null when not in a batch
+        Batch, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     quantity_sent = models.DecimalField(**QUANTITY)
     quantity_received = models.DecimalField(null=True, blank=True, **QUANTITY)
     unit_cost = MoneyField(null=True, blank=True)  # the product's cost when sent
@@ -178,6 +218,9 @@ class Stocktake(TenantOwnedModel):
 class StocktakeLine(TenantOwnedModel):
     stocktake = models.ForeignKey(Stocktake, on_delete=models.PROTECT, related_name="lines")
     variant = models.ForeignKey("catalogue.Variant", on_delete=models.PROTECT, related_name="+")
+    batch = models.ForeignKey(  # doc 30: a batched product has a row per batch and one without
+        Batch, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     counted = models.DecimalField(null=True, blank=True, **QUANTITY)  # None: not counted yet
     expected = models.DecimalField(null=True, blank=True, **QUANTITY)  # records when counted
     counted_at = models.DateTimeField(null=True, blank=True)
@@ -188,7 +231,16 @@ class StocktakeLine(TenantOwnedModel):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["stocktake", "variant"], name="stocktake_line_unique")
+            models.UniqueConstraint(
+                fields=["stocktake", "variant"],
+                condition=models.Q(batch__isnull=True),
+                name="stocktake_line_unique",
+            ),
+            models.UniqueConstraint(
+                fields=["stocktake", "variant", "batch"],
+                condition=models.Q(batch__isnull=False),
+                name="stocktake_line_batch_unique",
+            ),
         ]
 
     @property

@@ -34,6 +34,8 @@ EVENT_SCHEMAS = {
     ("sale.returned", 2): "sale.returned.v2.schema.json",
     # Step 6.3: a tender may name the provider payment that paid it.
     ("sale.completed", 8): "sale.completed.v8.schema.json",
+    # Doc 30: a line may name the batches it was taken from.
+    ("sale.completed", 9): "sale.completed.v9.schema.json",
     # Step 6.4: a refund may go back through the provider, to the payment it names.
     ("sale.voided", 3): "sale.voided.v3.schema.json",
     ("sale.returned", 3): "sale.returned.v3.schema.json",

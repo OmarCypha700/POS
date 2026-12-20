@@ -30,6 +30,7 @@ class OrganisationSerializer(serializers.ModelSerializer):
             "use_shifts",
             "shifts_on",
             "require_shift_for_cash",
+            "expiring_soon_days",
             "currency",
             "locale",
             "timezone",
@@ -38,6 +39,7 @@ class OrganisationSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+        extra_kwargs = {"expiring_soon_days": {"min_value": 1, "max_value": 730}}
 
     def get_shifts_on(self, org) -> bool:
         return services.shifts_on(org)

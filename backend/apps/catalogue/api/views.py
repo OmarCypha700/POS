@@ -98,6 +98,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "description",
             "unit",
             "track_stock",
+            "track_batches",
             "is_active",
             "category",
             "variant_id",
@@ -155,6 +156,7 @@ class ProductWriteSerializer(serializers.Serializer):
     description = serializers.CharField(required=False, allow_blank=True)
     unit = serializers.CharField(max_length=20, required=False)
     track_stock = serializers.BooleanField(required=False)
+    track_batches = serializers.BooleanField(required=False)
     is_active = serializers.BooleanField(required=False)
     category = serializers.UUIDField(required=False, allow_null=True)
     sku = serializers.CharField(max_length=64, required=False, allow_null=True, allow_blank=True)

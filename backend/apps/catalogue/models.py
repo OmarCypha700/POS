@@ -45,6 +45,7 @@ class Product(VersionedModel, TenantOwnedModel):
     description = models.TextField(blank=True)
     unit = models.CharField(max_length=20, default="each")  # each, kg, litre, pack...
     track_stock = models.BooleanField(default=True)
+    track_batches = models.BooleanField(default=False)  # doc 30; needs track_stock
     is_active = models.BooleanField(default=True)
 
     class Meta:

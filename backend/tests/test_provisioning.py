@@ -349,7 +349,7 @@ def test_setup_dedicated_takes_a_business_type():
     with tenant_context(Tenant.objects.get().id):
         organisation = Organisation.objects.get()
         assert organisation.business_type == "pharmacy"
-        assert organisation.modules == {"credit": False, "pricing": False}
+        assert organisation.modules == {"credit": False, "pricing": False, "batches": True}
 
 
 @pytest.mark.django_db

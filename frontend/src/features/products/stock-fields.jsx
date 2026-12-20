@@ -1,4 +1,5 @@
 import { Label } from "@/components/ui/label";
+import { useBatchesOn } from "@/features/stock/batches-on";
 
 import { unitOptions } from "./variant-logic";
 
@@ -6,7 +7,8 @@ import { unitOptions } from "./variant-logic";
  * "Count stock for this item" and the unit it is sold in (doc 27 §5.7), for the add and edit
  * forms. `wasCounted` is what the saved product says, so changing it can be explained first.
  */
-export function StockFields({ idPrefix, counted, onCountedChange, unit, wasCounted }) {
+export function StockFields({ idPrefix, counted, onCountedChange, unit, wasCounted, wasBatched }) {
+  const batches = useBatchesOn();
   const noteId = `${idPrefix}-count-note`;
   let note = "Turn off for services and food made to order: selling it raises no stock warning.";
   if (wasCounted === true && !counted) {
@@ -40,6 +42,12 @@ export function StockFields({ idPrefix, counted, onCountedChange, unit, wasCount
         <p id={noteId} role="status" className="text-xs text-muted-foreground">
           {note}
         </p>
+        {batches && counted && (
+          <label className="mt-1 flex items-center gap-2">
+            <input type="checkbox" name="track_batches" defaultChecked={wasBatched} />
+            Record batch numbers and expiry dates
+          </label>
+        )}
       </div>
     </>
   );

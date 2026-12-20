@@ -17,9 +17,11 @@ import { variantLabel } from "@/features/products/variant-logic";
  * @property {string} currency
  * @property {boolean} track_stock
  * @property {string|null} on_hand       decimal string at the till's branch; null if unknown
+ * @property {boolean} track_batches
+ * @property {object[]} batches          the branch's batches of it (doc 30)
  */
 
-function toItem(product, variant, stock) {
+function toItem(product, variant, stock, batches = []) {
   return {
     product_id: product.id,
     variant_id: variant.id,
@@ -35,6 +37,8 @@ function toItem(product, variant, stock) {
     currency: variant.currency,
     track_stock: product.track_stock,
     on_hand: stock ? stock.on_hand : null,
+    track_batches: Boolean(product.track_batches),
+    batches,
   };
 }
 
@@ -77,6 +81,13 @@ export async function sellableItems(repo, { branchId = null, search = "", catego
     const hits = await repo.query("barcodes", { index: "code", equals: search.trim() });
     barcodeVariant = hits.find((b) => b.is_active)?.variant_id ?? null;
   }
+  // Read once for the whole branch, however many products there are.
+  const held = new Map();
+  if (branchId) {
+    for (const row of await repo.query("batch_levels", { index: "branch_id", equals: branchId })) {
+      held.set(row.variant_id, [...(held.get(row.variant_id) ?? []), row]);
+    }
+  }
   const items = [];
   for (const variant of variants) {
     const product = byId.get(variant.product_id);
@@ -90,7 +101,7 @@ export async function sellableItems(repo, { branchId = null, search = "", catego
         variant.id === barcodeVariant;
       if (!matches) continue;
     }
-    items.push(toItem(product, variant, await stockFor(repo, variant.id, branchId)));
+    items.push(toItem(product, variant, await stockFor(repo, variant.id, branchId), held.get(variant.id)));
   }
   return items.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -106,7 +117,10 @@ export async function findByBarcode(repo, code, { branchId = null } = {}) {
   const variant = await repo.get("variants", barcode.variant_id);
   const product = variant && (await repo.get("products", variant.product_id));
   if (!product?.is_active || !variant.is_active || variant.price == null) return null;
-  return toItem(product, variant, await stockFor(repo, variant.id, branchId));
+  const batches = branchId
+    ? await repo.query("batch_levels", { index: "[variant_id+branch_id]", equals: [variant.id, branchId] })
+    : [];
+  return toItem(product, variant, await stockFor(repo, variant.id, branchId), batches);
 }
 
 /** When the catalogue was last brought up to date on this device (ISO string or null). */

@@ -79,6 +79,9 @@ class Organisation(TenantOwnedModel):
     )
     modules = models.JSONField(blank=True, default=dict, db_default={})
 
+    # Doc 30: a batch within this many days of its expiry date counts as expiring soon.
+    expiring_soon_days = models.PositiveSmallIntegerField(default=90, db_default=90)
+
     def __str__(self):
         return self.trading_name or self.legal_name
 

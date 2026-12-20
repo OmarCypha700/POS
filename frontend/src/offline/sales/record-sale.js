@@ -7,6 +7,7 @@ import { allocateTenders, DiscountError, priceSale, TENDER_METHODS } from "@/dom
 import { creditSaleEntry } from "../customers/customers";
 import { openShiftId } from "../shifts/shifts";
 import { validateEvent } from "../sync/events";
+import { businessDate, planBatches } from "./batches";
 
 /**
  * Record a completed sale on this device (doc 06 §4, doc 11 §4.2, doc 13 §4).
@@ -123,7 +124,7 @@ export async function recordSale({
     throw new SaleError("no_customer", "Choose the customer who will owe this amount.");
   }
 
-  const lines = cart.map(({ item, quantity, discount }) => ({
+  const lines = cart.map(({ item, quantity, discount, batch_id: chosenBatch }) => ({
     id: uuidv7(),
     variant_id: item.variant_id,
     name: item.name,
@@ -132,6 +133,10 @@ export async function recordSale({
     price_version_id: item.price_version_id ?? null,
     ...(discount ? { discount: { type: discount.type, value: String(discount.value) } } : {}),
     track_stock: item.track_stock,
+    // Kept only until the batches are picked, inside the transaction.
+    ...(context.batches_on && item.track_stock && item.track_batches
+      ? { pick: { chosen: chosenBatch ?? null } }
+      : {}),
   }));
   const wholeSale = saleDiscount ? { type: saleDiscount.type, value: String(saleDiscount.value) } : null;
   let totals;
@@ -152,7 +157,7 @@ export async function recordSale({
     );
   }
 
-  const stores = ["meta", "sales", "outbox", "stock_levels", "customers", "customer_entries", "shifts"];
+  const stores = ["meta", "sales", "outbox", "stock_levels", "batch_levels", "customers", "customer_entries", "shifts"];
   return repo.transaction(stores, async () => {
     const customer = customerId ? await repo.get("customers", customerId) : null;
     if (customerId && !customer) {
@@ -163,6 +168,24 @@ export async function recordSale({
     const createdAt = new Date(now()).toISOString();
     const eventId = uuidv7();
     const receiptNo = receiptNumber(context, seq);
+    const today = businessDate(context.timezone, new Date(now()));
+    const atBranch = (store, variantId) =>
+      repo.query(store, { index: "[variant_id+branch_id]", equals: [variantId, context.branch_id] });
+    for (const line of lines) {
+      if (!line.pick) continue;
+      const [level] = await atBranch("stock_levels", line.variant_id);
+      const plan = planBatches(await atBranch("batch_levels", line.variant_id), {
+        quantity: line.quantity,
+        today,
+        onHand: level?.on_hand ?? null,
+        chosen: line.pick.chosen,
+      });
+      if (plan.blocked) {
+        throw new SaleError("expired_batch", `${line.name} has only expired stock. It cannot be sold.`);
+      }
+      delete line.pick;
+      if (plan.parts.length) line.batches = plan.parts;
+    }
     const saleTenders = tenders.map((t, i) => ({
       id: uuidv7(),
       ...t,
@@ -175,7 +198,14 @@ export async function recordSale({
       type: "sale.completed",
       // v8 (step 6.3) when a tender names a provider payment; v7 (step 4.5) when a manager
       // approved without internet; otherwise v6 as before. v8 allows both.
-      schema: tenders.some((t) => t.payment_attempt_id) ? 8 : approvals.some((a) => a.offline) ? 7 : 6,
+      // v9 (doc 30) when a line names batches.
+      schema: lines.some((l) => l.batches)
+        ? 9
+        : tenders.some((t) => t.payment_attempt_id)
+          ? 8
+          : approvals.some((a) => a.offline)
+            ? 7
+            : 6,
       device_seq: seq,
       device_created_at: createdAt,
       payload: {
@@ -185,7 +215,12 @@ export async function recordSale({
           seller_membership_id: context.seller_membership_id,
           receipt_no: receiptNo,
           currency,
-          lines: lines.map(({ track_stock: _ignored, ...line }) => line),
+          lines: lines.map(({ track_stock: _ignored, batches, ...line }) => ({
+            ...line,
+            ...(batches
+              ? { batches: batches.map((b) => ({ batch_id: b.batch_id, quantity: b.quantity })) }
+              : {}),
+          })),
           tenders: saleTenders,
           totals: { subtotal: totals.subtotal, discount_total: totals.discount_total, total: totals.total },
           ...(wholeSale ? { discount: wholeSale } : {}),
@@ -265,6 +300,11 @@ export async function recordSale({
     // Show the till the stock it will have once the server applies this sale. The next pull
     // replaces these numbers with the server's.
     for (const line of lines) {
+      for (const part of line.batches ?? []) {
+        const rows = await atBranch("batch_levels", line.variant_id);
+        const held = rows.find((r) => r.batch_id === part.batch_id);
+        await repo.put("batch_levels", { ...held, on_hand: new Big(held.on_hand).minus(part.quantity).toFixed(3) });
+      }
       if (!line.track_stock) continue;
       const [level] = await repo.query("stock_levels", {
         index: "[variant_id+branch_id]",

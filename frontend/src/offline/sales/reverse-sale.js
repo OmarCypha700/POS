@@ -7,6 +7,7 @@ import { TENDER_METHODS } from "@/domain/sale";
 
 import { openShiftId } from "../shifts/shifts";
 import { validateEvent } from "../sync/events";
+import { businessDate } from "./batches";
 import { receiptNumber } from "./record-sale";
 
 /**
@@ -74,6 +75,7 @@ export function returnableSale(sale, { local = [], fromServer = false } = {}) {
     quantity: line.quantity,
     net_total: line.net_total ?? line.line_total,
     track_stock: line.track_stock ?? true,
+    batches: line.batches ?? [], // only a sale made on this till knows them
     returned: new Big(returned[line.id] ?? 0).toFixed(),
   }));
   const tenders = (sale.tenders?.length ? sale.tenders : [{ method: "cash", amount: sale.tendered, change: sale.change }])
@@ -234,7 +236,7 @@ export async function recordReversal({
 
   const type = kind === "void" ? "sale.voided" : "sale.returned";
   const key = kind === "void" ? "void" : "return";
-  const stores = ["meta", "reversals", "outbox", "stock_levels", "customer_entries", "shifts"];
+  const stores = ["meta", "reversals", "outbox", "stock_levels", "batch_levels", "customer_entries", "shifts"];
   return repo.transaction(stores, async () => {
     const shiftId = await openShiftId(repo, context);
     const seq = ((await repo.getMeta("device_seq")) ?? 0) + 1;
@@ -346,13 +348,39 @@ export async function recordReversal({
     // Show the stock the till will have once the server applies this; the next pull
     // replaces it with the server's figure.
     for (const line of record.lines) {
-      if (!line.restock || byId.get(line.sale_line_id).track_stock === false) continue;
+      const sold = byId.get(line.sale_line_id);
+      if (!line.restock || sold.track_stock === false) continue;
+      // Back into the batches it came from, latest first. Expired goods are written off.
+      let back = new Big(line.quantity);
+      let expired = new Big(0);
+      const today = businessDate(context.timezone, new Date(now()));
+      let already = new Big(sold.returned ?? 0); // earlier returns filled the latest first
+      for (const part of [...(sold.batches ?? [])].reverse()) {
+        const used = already.lt(part.quantity) ? already : new Big(part.quantity);
+        already = already.minus(used);
+        const room = new Big(part.quantity).minus(used);
+        const amount = back.lt(room) ? back : room;
+        if (amount.lte(0)) continue;
+        back = back.minus(amount);
+        if (part.expiry_date < today) {
+          expired = expired.plus(amount);
+          continue;
+        }
+        const rows = await repo.query("batch_levels", {
+          index: "[variant_id+branch_id]",
+          equals: [line.variant_id, context.branch_id],
+        });
+        const held = rows.find((r) => r.batch_id === part.batch_id);
+        if (held) {
+          await repo.put("batch_levels", { ...held, on_hand: new Big(held.on_hand).plus(amount).toFixed(3) });
+        }
+      }
       const [level] = await repo.query("stock_levels", {
         index: "[variant_id+branch_id]",
         equals: [line.variant_id, context.branch_id],
       });
       if (level) {
-        await repo.put("stock_levels", { ...level, on_hand: new Big(level.on_hand).plus(line.quantity).toFixed(3) });
+        await repo.put("stock_levels", { ...level, on_hand: new Big(level.on_hand).plus(line.quantity).minus(expired).toFixed(3) });
       }
     }
     return record;

@@ -38,6 +38,20 @@ export function noticeItems(context) {
       ttl: null,
     });
   }
+  const expiry = context?.expiry_notice;
+  if (expiry) {
+    const counted = (n) => (n === 1 ? "1 batch" : `${n} batches`);
+    const parts = [];
+    if (expiry.expired) parts.push(`${counted(expiry.expired)} expired`);
+    if (expiry.soon) parts.push(`${counted(expiry.soon)} expiring within ${expiry.days} days`);
+    items.push({
+      id: `expiry:${expiry.expired}:${expiry.soon}`,
+      tone: expiry.expired ? "alert" : "info",
+      title: "Expiry dates",
+      text: `${parts.join(", ")}. See Stock, Batches.`,
+      ttl: DAY_MS, // asked again tomorrow while the stock is still there
+    });
+  }
   return items;
 }
 

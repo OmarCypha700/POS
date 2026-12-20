@@ -55,7 +55,11 @@ def test_each_type_starts_with_its_switches_off(api, business_type):
     assert api.get("/api/v1/organisation").json()["business_type"] == business_type
     rows = [r for r in api.get(FEATURES).json() if r["key"] != "shifts"]
     assert {r["key"] for r in rows if r["choice"] is False} == STARTS_OFF[business_type]
-    assert all(r["choice"] is None for r in rows if r["key"] not in STARTS_OFF[business_type])
+    on = set(modules.BUSINESS_TYPE_ON.get(business_type, ()))  # doc 30: pharmacy, batches
+    assert {r["key"] for r in rows if r["choice"] is True} == on
+    assert all(
+        r["choice"] is None for r in rows if r["key"] not in STARTS_OFF[business_type] | on
+    )
     assert next(r for r in api.get(FEATURES).json() if r["key"] == "shifts")["choice"] is None
 
 
@@ -104,7 +108,7 @@ def test_local_setup_takes_a_type(settings, monkeypatch):
     with tenant_context(Tenant.objects.get(name="Corner Chemist")):
         org = Organisation.objects.get()
         assert org.business_type == "pharmacy"
-        assert org.modules == {"credit": False, "pricing": False}
+        assert org.modules == {"credit": False, "pricing": False, "batches": True}
 
 
 def test_the_tables_cover_every_type():

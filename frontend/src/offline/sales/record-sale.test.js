@@ -190,3 +190,46 @@ describe("recording a sale offline", () => {
     expect(await repo.count("outbox")).toBe(0);
   });
 });
+
+describe("selling from batches (doc 30)", () => {
+  const PARA = { ...MILO, track_batches: true };
+  const context = { ...CONTEXT, batches_on: true, timezone: "Africa/Accra" };
+  const at = () => new Date("2026-12-20T10:00:00Z").getTime();
+  const batch = (n, expiry_date, on_hand) => ({
+    id: `level-${n}`,
+    batch_id: `01930000-0000-7000-8000-00000000b00${n}`,
+    number: `B${n}`,
+    expiry_date,
+    variant_id: PARA.variant_id,
+    branch_id: CONTEXT.branch_id,
+    on_hand,
+    server_version: n,
+  });
+  const sell = (repo, quantity) =>
+    recordSale({ repo, context, cart: [{ item: PARA, quantity }], tendered: "1000", now: at });
+
+  it("names the earliest batches in a v9 event and takes them off the till's own figures", async () => {
+    const repo = freshRepo();
+    await seedStock(repo, PARA);
+    await repo.bulkPut("batch_levels", [batch(1, "2027-09-30", "7.000"), batch(2, "2027-01-15", "3.000")]);
+    await sell(repo, "5");
+
+    const [{ event }] = await repo.query("outbox");
+    expect(event.schema).toBe(9);
+    expect(event.payload.sale.lines[0].batches).toEqual([
+      { batch_id: batch(2).batch_id, quantity: "3" },
+      { batch_id: batch(1).batch_id, quantity: "2" },
+    ]);
+    const held = await repo.query("batch_levels");
+    expect(held.map((b) => [b.number, b.on_hand])).toEqual([["B1", "5.000"], ["B2", "0.000"]]);
+  });
+
+  it("refuses a product whose only stock is expired, and saves nothing", async () => {
+    const repo = freshRepo();
+    await seedStock(repo, PARA);
+    await repo.bulkPut("batch_levels", [batch(1, "2026-12-19", "10.000")]);
+    await expect(sell(repo, "1")).rejects.toMatchObject({ code: "expired_batch" });
+    expect(await repo.query("outbox")).toEqual([]);
+    expect((await repo.query("stock_levels"))[0].on_hand).toBe("10.000");
+  });
+});

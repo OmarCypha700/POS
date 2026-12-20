@@ -8,6 +8,7 @@ import { FormError, FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/errors";
 import { api } from "@/services/api/client";
+import { useBatchesOn } from "@/features/stock/batches-on";
 
 import { CategorySelect, NEW_CATEGORY } from "./category-select";
 import { StockFields } from "./stock-fields";
@@ -76,6 +77,7 @@ export function QuickAddProduct({ categories, canCost, canStock, canEditCategori
   const [categoryId, setCategoryId] = useState(null);
   const [newCategory, setNewCategory] = useState("");
   const [counted, setCounted] = useState(true);
+  const batches = useBatchesOn();
   // Variant rows, by number; null for a product sold one way only.
   const [rows, setRows] = useState(null);
   const nextRow = useRef(2);
@@ -104,6 +106,7 @@ export function QuickAddProduct({ categories, canCost, canStock, canEditCategori
         category,
         unit: values.unit,
         track_stock: counted,
+        ...(batches ? { track_batches: counted && values.track_batches === "on" } : {}),
         ...first.fields,
         ...(rows ? { variant_name: first.name, more_variants: others.map((v) => ({ name: v.name, ...v.fields })) } : {}),
       });

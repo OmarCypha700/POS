@@ -8,4 +8,5 @@ export const PULL_STORE_MAP = {
   variants: "variants",
   barcodes: "barcodes",
   stock_levels: "stock_levels",
+  batch_levels: "batch_levels",
 };

@@ -53,6 +53,7 @@ export function pickableVariants(products, { trackedOnly = false } = {}) {
         product_id: product.id,
         name: variantLabel(product, variant),
         sku: variant.sku ?? null,
+        ...(product.track_batches ? { track_batches: true } : {}),
       });
     }
   }

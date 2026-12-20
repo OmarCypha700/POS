@@ -65,6 +65,9 @@ async function loadTillContext(repo) {
       require_shift_for_cash: me.organisation.require_shift_for_cash ?? false,
       // Step M.1: modules the business turned off. An older server sends none.
       modules_off: me.organisation.modules_off ?? [],
+      batches_on: me.organisation.batches_on === true,
+      expiring_soon_days: me.organisation.expiring_soon_days ?? 90,
+      expiry_notice: me.expiry_notice ?? null,
       user_name: me.user.display_name,
       user_email: me.user.email ?? null,
       user_phone: me.user.phone ?? null,

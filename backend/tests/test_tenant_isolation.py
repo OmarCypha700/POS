@@ -22,12 +22,19 @@ from apps.cash_management.models import CashMovement, DrawerOpening, Shift
 from apps.catalogue.models import Category, Product
 from apps.customers.models import Customer
 from apps.expenses.models import Expense, ExpenseCategory
-from apps.inventory.models import StockLevel, StockMovement, Stocktake, StockTransfer
+from apps.inventory.models import (
+    Batch,
+    BatchLevel,
+    StockLevel,
+    StockMovement,
+    Stocktake,
+    StockTransfer,
+)
 from apps.labels.models import LabelPrintJob, LabelTemplate
 from apps.migration import report
 from apps.migration.models import MoveReport
 from apps.migration.package import database_totals
-from apps.organisations.models import Branch, DisplaySlide, Register
+from apps.organisations.models import Branch, DisplaySlide, Organisation, Register
 from apps.payments.models import PaymentAttempt, ProviderAccount, ProviderRefund
 from apps.platform_core.context import tenant_context
 from apps.pricing.models import PaymentFeeSchedule, PriceRecommendationRun
@@ -97,6 +104,17 @@ def two_tenants(make_business):
         format="json",
     )
     assert stock.status_code == 201, stock.json()
+    # Batches (doc 30) are on for both, so their lists answer; only A has a batch.
+    for business in (a, b):
+        with tenant_context(business.tenant_id):
+            Organisation.objects.filter(pk=business.organisation_id).update(
+                modules={"batches": True}
+            )
+    with tenant_context(a.tenant_id):
+        batch = Batch.objects.create(
+            variant_id=product.json()["variant_id"], number="A-LOT", expiry_date="2030-01-31"
+        )
+        BatchLevel.objects.create(batch=batch, branch_id=a.branch_id, on_hand=1)
     till = Till(a.client, a.register_id)
     # Sell more than the 10 in stock so the sale also raises a conflict record.
     pushed = till.push_one(till.sale([(product.json(), 11)]))
@@ -249,6 +267,8 @@ def two_tenants(make_business):
             ApprovalRequest: ApprovalRequest.objects.get(pk=asked.json()["request"]["id"]).pk,
             ApprovalDelegation: delegation.pk,
             CashMovement: CashMovement.objects.get(pk=movement["payload"]["movement"]["id"]).pk,
+            Batch: batch.pk,
+            BatchLevel: BatchLevel.objects.get(batch=batch).pk,
             StockLevel: StockLevel.objects.get(pk=stock.json()["level"]["id"]).pk,
             StockMovement: StockMovement.objects.get(pk=stock.json()["movement"]["id"]).pk,
             Sale: Sale.objects.get(pk=pushed["sale_id"]).pk,

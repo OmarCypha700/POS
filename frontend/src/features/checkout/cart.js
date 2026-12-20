@@ -41,6 +41,15 @@ export function changeQuantity(cart, variantId, delta) {
   });
 }
 
+/** The batch the cashier chose to sell from first; null for the earliest expiry. */
+export function setBatch(cart, variantId, batchId) {
+  return cart.map((line) => {
+    if (line.item.variant_id !== variantId) return line;
+    const { batch_id: _old, ...rest } = line;
+    return batchId ? { ...rest, batch_id: batchId } : rest;
+  });
+}
+
 export function removeLine(cart, variantId) {
   return cart.filter((line) => line.item.variant_id !== variantId);
 }

@@ -154,6 +154,19 @@ describe("local database upgrades", () => {
     await repo.close();
   });
 
+  it("adds batches (version 11) and downloads everything again, keeping unsent sales", async () => {
+    const tenant = "upgrade-batches";
+    const old = openTenantDb(tenant, { upTo: 10 });
+    await old.table("meta").put({ key: "pull_cursor", value: "42" });
+    await old.table("sales").put({ id: "s1", device_seq: 1, sync_status: "pending" });
+    old.close();
+    const repo = createDexieRepository(openTenantDb(tenant));
+    expect(await repo.query("batch_levels")).toEqual([]);
+    expect(await repo.query("sales")).toHaveLength(1);
+    expect(await repo.getMeta("pull_cursor")).toBeUndefined();
+    await repo.close();
+  });
+
   it("keeps unsent sales across a future schema version", async () => {
     // Simulates the next release adding a version: unsent sales must survive it.
     const tenant = uniqueTenant();

@@ -186,6 +186,7 @@ class MeSerializer(serializers.Serializer):
     # {what, at, by, by_me, mode} for owners: the latest change to the payment account in the
     # last week (connected, keys_replaced, changed); null when there was none or for others.
     payment_account_notice = serializers.DictField(required=False, allow_null=True)
+    expiry_notice = serializers.DictField(required=False, allow_null=True)
     display_version = serializers.CharField(required=False)
     # Step 8.4: {state, plan, valid_until, grace_until}, or null where licences don't apply.
     licence = serializers.DictField(required=False, allow_null=True)
@@ -267,6 +268,9 @@ class MeView(APIView):
                     "require_shift_for_cash": org.require_shift_for_cash,
                     # Step M.1 (doc 27): the modules turned off; cached for offline too.
                     "modules_off": modules.turned_off_keys(org),
+                    # Doc 30: said positively, so an app newer than its server shows nothing.
+                    "batches_on": modules.is_on("batches", org),
+                    "expiring_soon_days": org.expiring_soon_days,
                 },
                 "device": {
                     "id": str(device.id),

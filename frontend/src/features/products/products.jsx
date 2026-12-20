@@ -15,6 +15,8 @@ import { formatAmount, formatMoney } from "@/domain/money";
 import { trailHref } from "@/features/audit/audit-logic";
 import { formatQuantity } from "@/features/checkout/cart";
 import { StaleLabelsNotice } from "@/features/labels/stale-labels-notice";
+import { BatchSelect, batchValue } from "@/features/stock/batch-select";
+import { useBatchesOn } from "@/features/stock/batches-on";
 import { useSync } from "@/features/sync/sync-provider";
 import { errorMessage } from "@/lib/errors";
 import { api } from "@/services/api/client";
@@ -34,6 +36,7 @@ import { ReorderVariants } from "./reorder-variants";
  */
 export function Products() {
   const { till, online, syncNow } = useSync();
+  const batchesOn = useBatchesOn();
   const permissions = till.context?.permissions ?? [];
   const can = (code) => permissions.includes(code);
   const [branches, setBranches] = useState([]);
@@ -260,7 +263,8 @@ export function Products() {
     const { product, variant } = openRow;
     if (open.mode === "count") {
       const id = variantId(openRow);
-      return <CountStock variantId={id} label={nameOf(openRow)} branchId={branchId} onHand={state.onHand.get(id) ?? null} onDone={done} />;
+      return <CountStock variantId={id} label={nameOf(openRow)} branchId={branchId} onHand={state.onHand.get(id) ?? null} onDone={done}
+        tracked={batchesOn && Boolean(product.track_batches)} />;
     }
     if (open.mode === "order") return <ReorderVariants product={product} onDone={done} />;
     if (open.mode === "size") return <AddSize product={product} canCost={canCost} onDone={done} />;
@@ -449,11 +453,13 @@ function EditProduct({ product, categories, canCost, onDone }) {
   const [categoryId, setCategoryId] = useState(product.category);
   const sized = hasSizes(product);
   const [counted, setCounted] = useState(product.track_stock);
+  const batches = useBatchesOn();
   const { submit, error, busy } = useSubmit(async (values) => {
     await api.patch(`/api/v1/products/${product.id}`, {
       name: values.name,
       unit: values.unit,
       track_stock: counted,
+      ...(batches ? { track_batches: counted && values.track_batches === "on" } : {}),
       category: categoryId,
       is_active: values.is_active === "on",
       // With variants, price, SKU, barcodes and cost belong to each one.
@@ -487,7 +493,8 @@ function EditProduct({ product, categories, canCost, onDone }) {
         </>
       )}
       <StockFields idPrefix={`edit-${p}`} counted={counted} onCountedChange={setCounted}
-        unit={product.unit} wasCounted={product.track_stock} />
+        unit={product.unit} wasCounted={product.track_stock}
+        wasBatched={product.track_batches} />
       <label className="flex items-center gap-2 self-end text-sm">
         <input type="checkbox" name="is_active" defaultChecked={product.is_active} /> For sale
       </label>
@@ -595,9 +602,11 @@ export const ADJUST_REASONS = [
   { value: "correction", label: "Correction of a mistake" },
 ];
 
-function CountStock({ variantId, label, branchId, onHand, onDone }) {
+function CountStock({ variantId, label, branchId, onHand, onDone, tracked = false }) {
+  const [batch, setBatch] = useState("");
   const { submit, error, busy } = useSubmit(async (values) => {
     await api.post("/api/v1/stock-adjustments", {
+      ...(tracked ? { batch: batchValue(batch) } : {}),
       variant: variantId,
       branch: branchId,
       counted_quantity: values.counted,
@@ -609,8 +618,14 @@ function CountStock({ variantId, label, branchId, onHand, onDone }) {
   return (
     <form onSubmit={submit} aria-label={`Count stock of ${label}`}
       className="grid gap-3 sm:grid-cols-2">
+      {tracked && (
+        <div className="sm:col-span-2">
+          <BatchSelect id={`batch-${p}`} variant={variantId} branch={branchId} value={batch} onChange={setBatch} />
+          <p className="mt-1 text-xs text-muted-foreground">The count is of this batch only.</p>
+        </div>
+      )}
       <FormField id={`count-${p}`} name="counted" label="Counted quantity" inputMode="decimal"
-        hint={onHand === null ? "First count becomes opening stock" : `Recorded: ${formatQuantity(onHand)}`} required />
+        hint={tracked ? undefined : onHand === null ? "First count becomes opening stock" : `Recorded: ${formatQuantity(onHand)}`} required />
       <div className="grid gap-1.5">
         <Label htmlFor={`reason-${p}`}>Reason</Label>
         <select id={`reason-${p}`} name="reason" defaultValue="adjustment"

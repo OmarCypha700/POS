@@ -5,6 +5,7 @@ from .api.views import (
     ItemExportView,
     ItemImportView,
     StockAdjustmentView,
+    StockBatchViewSet,
     StockLevelViewSet,
     StockMovementViewSet,
     StocktakeViewSet,
@@ -12,6 +13,7 @@ from .api.views import (
 )
 
 router = SimpleRouter(trailing_slash=False)
+router.register("stock-batches", StockBatchViewSet, basename="stock-batch")
 router.register("stock-levels", StockLevelViewSet, basename="stock-level")
 router.register("stock-movements", StockMovementViewSet, basename="stock-movement")
 router.register("stock-transfers", StockTransferViewSet, basename="stock-transfer")

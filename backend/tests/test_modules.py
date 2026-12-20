@@ -17,8 +17,8 @@ def on(choices, entitlements=SHIFTS_PLAN):
 
 def test_with_no_choices_everything_the_plan_has_is_on():
     # Except what starts off: the customer screen, until the owner turns it on (doc 29).
-    assert on({}) == set(modules.BY_KEY) - {"customer_display"}
-    assert on({"customer_display": True}) == set(modules.BY_KEY)
+    assert on({}) == set(modules.BY_KEY) - {"customer_display", "batches"}
+    assert on({"customer_display": True, "batches": True}) == set(modules.BY_KEY)
 
 
 def test_the_plan_limits_what_can_be_on():

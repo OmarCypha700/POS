@@ -17,7 +17,7 @@ const toBig = (value) => {
 };
 
 /** Lines ready to send, or { error } naming the first problem. `needCost`: goods received. */
-export function cleanLines(rows, { needCost }) {
+export function cleanLines(rows, { needCost, batches = false }) {
   const lines = [];
   for (const row of rows) {
     const quantity = toBig(row.quantity);
@@ -27,7 +27,13 @@ export function cleanLines(rows, { needCost }) {
       return { error: `The cost of ${row.name} is not a number.` };
     }
     if (needCost && cost === null && !row.costFromOrder) return { error: `Type the cost of ${row.name}.` };
+    const batched = batches && row.track_batches;
+    const number = String(row.batch_number ?? "").trim();
+    if (batched && (!number || !row.expiry_date)) {
+      return { error: `Give the batch number and expiry date of ${row.name}.` };
+    }
     lines.push({
+      ...(batched ? { batch_number: number, expiry_date: row.expiry_date } : {}),
       variant: row.variant,
       quantity: quantity.toString(),
       ...(cost !== null ? { unit_cost: cost.toString() } : {}),
@@ -55,6 +61,7 @@ export function rowsFromOrder(order) {
     .filter((line) => new Big(line.quantity_outstanding).gt(0))
     .map((line) => ({
       variant: line.variant,
+      ...(line.track_batches ? { track_batches: true } : {}),
       name: line.variant_name ? `${line.product_name} (${line.variant_name})` : line.product_name,
       quantity: new Big(line.quantity_outstanding).toString(),
       unit_cost: "",

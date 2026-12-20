@@ -1,8 +1,11 @@
 import base64
+from datetime import timedelta
+from decimal import Decimal
 
-from django.db.models import Q
+from django.db.models import F, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_field
 from rest_framework import mixins, serializers, status, viewsets
@@ -13,11 +16,14 @@ from rest_framework.views import APIView
 
 from apps.catalogue.models import Variant
 from apps.organisations.models import Branch
+from apps.platform_core.errors import DomainError
 from apps.platform_core.fields import ScopedPrimaryKeyRelatedField
 from apps.platform_core.policy import check, get_actor, scope_branch_ids
 
 from .. import importer, services
 from ..models import (
+    Batch,
+    BatchLevel,
     StockLevel,
     StockMovement,
     Stocktake,
@@ -52,10 +58,15 @@ class StockLevelSerializer(serializers.ModelSerializer):
 
 class StockMovementSerializer(serializers.ModelSerializer):
     unit_cost = serializers.SerializerMethodField()
+    batch_number = serializers.CharField(source="batch.number", default=None, read_only=True)
+    expiry_date = serializers.DateField(source="batch.expiry_date", default=None, read_only=True)
 
     class Meta:
         model = StockMovement
         fields = [
+            "batch",
+            "batch_number",
+            "expiry_date",
             "id",
             "variant",
             "branch",
@@ -124,9 +135,189 @@ class StockMovementViewSet(_BranchScopedViewSet):
     pagination_ordering = "-seq"
     required_permissions = {"list": "inventory.stock.view", "retrieve": "inventory.stock.view"}
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if getattr(self, "swagger_fake_view", False):
+            return qs
+        qs = qs.select_related("batch")
+        number = self.request.query_params.get("batch_number")
+        if number:  # a recall: everything that ever happened to it
+            qs = qs.filter(batch__number__iexact=number.strip())
+        return qs
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("branch", str),
+            OpenApiParameter("variant", str),
+            OpenApiParameter("product", str),
+            OpenApiParameter("batch_number", str),
+        ]
+    )
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
     def get_serializer_context(self):
         show = check(get_actor(self.request), "catalogue.cost.view")
         return {**super().get_serializer_context(), "show_cost": show}
+
+
+class BatchLevelSerializer(serializers.ModelSerializer):
+    batch_number = serializers.CharField(source="batch.number", read_only=True)
+    expiry_date = serializers.DateField(source="batch.expiry_date", read_only=True)
+    days_left = serializers.SerializerMethodField()
+    variant = serializers.UUIDField(source="batch.variant_id", read_only=True)
+    product_name = serializers.CharField(source="batch.variant.product.name", read_only=True)
+    variant_name = serializers.CharField(source="batch.variant.name", read_only=True)
+    cost_value = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BatchLevel
+        fields = [
+            "id",
+            "batch",
+            "batch_number",
+            "expiry_date",
+            "days_left",
+            "variant",
+            "product_name",
+            "variant_name",
+            "branch",
+            "on_hand",
+            "cost_value",
+        ]
+        read_only_fields = fields
+
+    def get_days_left(self, obj) -> int:
+        """Below zero means expired; 0 means today is the last day."""
+        return (obj.batch.expiry_date - timezone.localdate()).days
+
+    def get_cost_value(self, obj) -> str | None:
+        cost = obj.batch.variant.cost_price
+        if not self.context.get("show_cost") or cost is None:
+            return None
+        return str((cost * obj.on_hand).quantize(Decimal("0.01")))
+
+
+class BatchCountLineSerializer(serializers.Serializer):
+    batch_number = serializers.CharField(max_length=60)
+    expiry_date = serializers.DateField()
+    quantity = serializers.DecimalField(**QTY)
+
+
+class BatchCountSerializer(serializers.Serializer):
+    variant = ScopedPrimaryKeyRelatedField(Variant)
+    branch = ScopedPrimaryKeyRelatedField(Branch)
+    batches = BatchCountLineSerializer(many=True, max_length=100)
+
+
+class BatchCountResultSerializer(serializers.Serializer):
+    unbatched = serializers.DecimalField(**QTY)
+
+
+class UnbatchedSerializer(serializers.Serializer):
+    variant = serializers.UUIDField()
+    product_name = serializers.CharField()
+    variant_name = serializers.CharField()
+    branch = serializers.UUIDField()
+    unbatched = serializers.DecimalField(**QTY)
+
+
+class StockBatchViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    """What each branch holds of each batch, soonest to expire first (doc 30)."""
+
+    serializer_class = BatchLevelSerializer
+    isolation_model = BatchLevel
+    pagination_ordering = "expiry"
+    required_permissions = {
+        "list": "inventory.stock.view",
+        "unbatched": "inventory.stock.view",
+        "count": "inventory.stock.adjust",
+    }
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return BatchLevel.all_tenants.none()
+        services.require_batches()
+        qs = (
+            BatchLevel.objects.select_related("batch__variant__product")
+            .exclude(on_hand=0)
+            .annotate(expiry=F("batch__expiry_date"))
+        )
+        branches = scope_branch_ids(get_actor(self.request), "inventory.stock.view")
+        if branches is not None:
+            qs = qs.filter(branch_id__in=branches)
+        params = self.request.query_params
+        for param, field in (("branch", "branch_id"), ("variant", "batch__variant_id")):
+            if params.get(param):
+                qs = qs.filter(**{field: params[param]})
+        if params.get("batch_number"):
+            qs = qs.filter(batch__number__iexact=params["batch_number"].strip())
+        within = params.get("within")
+        if within and within.isdigit():
+            last = timezone.localdate() + timedelta(days=min(int(within), 3650))
+            qs = qs.filter(batch__expiry_date__lte=last)
+        if params.get("expired") == "true":
+            qs = qs.filter(batch__expiry_date__lt=timezone.localdate())
+        return qs
+
+    def get_serializer_context(self):
+        show = check(get_actor(self.request), "catalogue.cost.view")
+        return {**super().get_serializer_context(), "show_cost": show}
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("branch", str),
+            OpenApiParameter("variant", str),
+            OpenApiParameter("batch_number", str),
+            OpenApiParameter("within", int, description="Expiring in this many days or expired"),
+            OpenApiParameter("expired", bool),
+        ]
+    )
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @extend_schema(
+        parameters=[OpenApiParameter("branch", str)],
+        responses=UnbatchedSerializer(many=True),
+    )
+    @action(detail=False, pagination_class=None)
+    def unbatched(self, request):
+        """Batch-tracked stock not fully in batches, at one branch or all you can see."""
+        services.require_batches()
+        branches = Branch.objects.all().order_by("name")
+        allowed = scope_branch_ids(get_actor(request), "inventory.stock.view")
+        if allowed is not None:
+            branches = branches.filter(pk__in=allowed)
+        wanted = request.query_params.get("branch")
+        if wanted:
+            branches = branches.filter(pk=serializers.UUIDField().run_validation(wanted))
+        rows = [
+            {
+                "variant": variant.id,
+                "product_name": variant.product.name,
+                "variant_name": variant.name,
+                "branch": branch.id,
+                "unbatched": left,
+            }
+            for branch in branches
+            for variant, left in services.unbatched_at(branch)
+        ]
+        return Response(UnbatchedSerializer(rows, many=True).data)
+
+    @extend_schema(request=BatchCountSerializer, responses={201: BatchCountResultSerializer})
+    @action(detail=False, methods=["post"])
+    def count(self, request):
+        data = BatchCountSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        values = data.validated_data
+        variant, branch = values["variant"], values["branch"]
+        services.assign_batches(
+            actor=get_actor(request), variant=variant, branch=branch, entries=values["batches"]
+        )
+        left = services.unbatched(variant, branch)
+        return Response(
+            BatchCountResultSerializer({"unbatched": left}).data, status=status.HTTP_201_CREATED
+        )
 
 
 class StockAdjustmentSerializer(serializers.Serializer):
@@ -139,6 +330,9 @@ class StockAdjustmentSerializer(serializers.Serializer):
         choices=list(services.ADJUST_REASONS),
         required=False,
         help_text="adjustment (either way), correction, damaged, expired, theft, found",
+    )
+    batch = ScopedPrimaryKeyRelatedField(
+        Batch, required=False, allow_null=True, help_text="Left out: the stock in no batch"
     )
 
 
@@ -163,6 +357,17 @@ class StockAdjustmentView(APIView):
         actor = get_actor(request)
         if not check(actor, "inventory.stock.adjust", branch_id=values["branch"].id):
             raise PermissionDenied("You cannot adjust stock at this branch.")
+        # A count that does not say which batch may mean the whole product (an app from
+        # before batches), and would be added on top of the batches.
+        if (
+            "batch" not in request.data
+            and values.get("counted_quantity") is not None
+            and services.holds_batches(values["variant"], values["branch"])
+        ):
+            raise DomainError(
+                "This product is counted by batch. Update the app, then choose the batch.",
+                code="batch_required",
+            )
         movement, level = services.adjust_stock(actor=actor, **values)
         context = {"show_cost": check(actor, "catalogue.cost.view")}
         return Response(
@@ -184,12 +389,17 @@ class TransferLineSerializer(serializers.ModelSerializer):
     variant_name = serializers.CharField(source="variant.name", read_only=True)
     sku = serializers.CharField(source="variant.sku", default=None, read_only=True)
     shortfall = serializers.SerializerMethodField()
+    batch_number = serializers.CharField(source="batch.number", default=None, read_only=True)
+    expiry_date = serializers.DateField(source="batch.expiry_date", default=None, read_only=True)
 
     class Meta:
         model = StockTransferLine
         fields = [
             "id",
             "variant",
+            "batch",
+            "batch_number",
+            "expiry_date",
             "product_name",
             "variant_name",
             "sku",
@@ -240,6 +450,7 @@ class TransferSerializer(serializers.ModelSerializer):
 class SendLineSerializer(serializers.Serializer):
     variant = ScopedPrimaryKeyRelatedField(Variant)
     quantity = serializers.DecimalField(**QTY)
+    batch = ScopedPrimaryKeyRelatedField(Batch, required=False, allow_null=True)
 
 
 class SendTransferSerializer(serializers.Serializer):
@@ -287,7 +498,7 @@ class StockTransferViewSet(
             return StockTransfer.all_tenants.none()
         qs = StockTransfer.objects.select_related(
             "from_branch", "to_branch", "sent_by__user", "received_by__user"
-        ).prefetch_related("lines__variant__product")
+        ).prefetch_related("lines__variant__product", "lines__batch")
         branches = scope_branch_ids(get_actor(self.request), "inventory.stock.view")
         if branches is not None:
             qs = qs.filter(Q(from_branch_id__in=branches) | Q(to_branch_id__in=branches))
@@ -362,12 +573,19 @@ class StocktakeLineSerializer(serializers.ModelSerializer):
     )
     difference = serializers.DecimalField(read_only=True, **QTY)
     unit_cost = serializers.SerializerMethodField()
+    batch_number = serializers.CharField(source="batch.number", default=None, read_only=True)
+    expiry_date = serializers.DateField(source="batch.expiry_date", default=None, read_only=True)
+    track_batches = serializers.BooleanField(source="variant.product.track_batches", read_only=True)
 
     class Meta:
         model = StocktakeLine
         fields = [
             "id",
             "variant",
+            "batch",
+            "batch_number",
+            "expiry_date",
+            "track_batches",
             "product_name",
             "variant_name",
             "sku",
@@ -426,7 +644,7 @@ class StocktakeSerializer(serializers.ModelSerializer):
     def get_totals(self, obj) -> dict:
         totals = services.stocktake_totals(obj)
         return {
-            "lines_total": obj.lines.count(),
+            "lines_total": len({line.variant_id for line in obj.lines.all()}),
             "lines_counted": totals["lines_counted"],
             "lines_different": totals["lines_different"],
             "percent_different": (
@@ -452,8 +670,13 @@ class StocktakeDetailSerializer(StocktakeSerializer):
 
     @extend_schema_field(StocktakeLineSerializer(many=True))
     def get_lines(self, obj):
-        lines = obj.lines.select_related("variant__product", "counted_by__user").order_by(
-            "variant__product__name", "variant__name"
+        lines = obj.lines.select_related(
+            "variant__product", "counted_by__user", "batch"
+        ).order_by(
+            "variant__product__name",
+            "variant__name",
+            "variant_id",
+            F("batch__expiry_date").asc(nulls_last=True),  # the stock in no batch last
         )
         return StocktakeLineSerializer(lines, many=True, context=self.context).data
 
@@ -469,6 +692,9 @@ class StartStocktakeSerializer(serializers.Serializer):
 class CountSerializer(serializers.Serializer):
     variant = serializers.UUIDField()
     counted = serializers.DecimalField(allow_null=True, help_text="null clears the count", **QTY)
+    batch = serializers.UUIDField(required=False, allow_null=True)
+    batch_number = serializers.CharField(required=False, max_length=60, help_text="A batch found")
+    expiry_date = serializers.DateField(required=False)
 
 
 class StocktakeViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -554,6 +780,9 @@ class StocktakeViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
             stocktake_id=pk,
             variant_id=data.validated_data["variant"],
             counted=data.validated_data["counted"],
+            batch_id=data.validated_data.get("batch"),
+            batch_number=data.validated_data.get("batch_number"),
+            expiry_date=data.validated_data.get("expiry_date"),
         )
         return Response(StocktakeLineSerializer(line, context=self.get_serializer_context()).data)
 

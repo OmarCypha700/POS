@@ -17,7 +17,15 @@ from apps.subscriptions import services as subscriptions
 from . import barcodes as barcode_rules
 from .models import Barcode, Category, PriceVersion, Product, Variant
 
-PRODUCT_FIELDS = ["name", "description", "unit", "track_stock", "is_active", "category_id"]
+PRODUCT_FIELDS = [
+    "name",
+    "description",
+    "unit",
+    "track_stock",
+    "track_batches",
+    "is_active",
+    "category_id",
+]
 CATEGORY_FIELDS = ["name", "sort_order", "is_active"]
 MAX_CATEGORIES = 100  # one level, shown as buttons on the till (doc 13 D10)
 
@@ -207,6 +215,7 @@ def create_product(
     barcodes=(),
     cost_price=None,
     track_stock=True,
+    track_batches=False,
     category=None,
     variant_name="",  # only shapes a generated SKU; add_variant names the variant
     reserved_skus=(),
@@ -216,6 +225,8 @@ def create_product(
     price = validate_money(price, currency, field="Price")
     if cost_price is not None:
         cost_price = validate_money(cost_price, currency, field="Cost price")
+    if track_batches and not track_stock:
+        raise DomainError("Batches need stock to be counted.", code="batches_need_stock")
     sku = sku or generate_sku(name, variant_name, reserved_skus)
     _ensure_unique_sku(sku)
 
@@ -224,6 +235,7 @@ def create_product(
         description=description,
         unit=unit,
         track_stock=track_stock,
+        track_batches=track_batches,
         category=_resolve_category(category),
     )
     variant = Variant.objects.create(product=product, sku=sku, cost_price=cost_price)
@@ -296,6 +308,10 @@ def update_product(
         subscriptions.check_limit("limits.products", Product.objects.filter(is_active=True).count())
     for field, value in changes.items():
         setattr(product, field, value)
+    if not product.track_stock:
+        if changes.get("track_batches"):
+            raise DomainError("Batches need stock to be counted.", code="batches_need_stock")
+        product.track_batches = False
     product.save()
 
     variant_changed = False

@@ -98,6 +98,13 @@ MODULES = (
         permissions=("inventory.transfer.send", "inventory.transfer.receive"),
     ),
     Module(
+        "batches",
+        "Batches and expiry",
+        "record batch numbers and expiry dates, and see what is about to expire. "
+        "Transfers, stocktakes and adjustments do not move batches yet.",
+        starts_off=True,
+    ),
+    Module(
         "labels",
         "Price labels",
         "Print shelf labels and barcodes.",
@@ -295,9 +302,16 @@ BUSINESS_TYPE_OFF = {
 }
 
 
+# Modules that are off by default but that a type starts with (doc 30 §4.1).
+BUSINESS_TYPE_ON = {"pharmacy": ("batches",)}
+
+
 def starting_switches(business_type):
     """The `modules` value a new business of this type starts with; blank gives all on."""
-    return {key: False for key in BUSINESS_TYPE_OFF.get(business_type, ())}
+    return {
+        **{key: False for key in BUSINESS_TYPE_OFF.get(business_type, ())},
+        **{key: True for key in BUSINESS_TYPE_ON.get(business_type, ())},
+    }
 
 
 def business_types():

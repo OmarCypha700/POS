@@ -18,6 +18,7 @@ ORGANISATION_FIELDS = [
     "phone",
     "receipt_footer",
     "use_shifts",
+    "expiring_soon_days",
     "require_shift_for_cash",
     "vat_registered",
     "currency",

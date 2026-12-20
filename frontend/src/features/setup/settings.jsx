@@ -58,6 +58,9 @@ export function Settings() {
       </div>
       {online && permissions.includes("organisations.organisation.edit") && <ReceiptDetails />}
       {online && permissions.includes("organisations.organisation.edit") && <FeaturesCard />}
+      {online && permissions.includes("organisations.organisation.edit") && till.context.batches_on && (
+        <ExpiryCard />
+      )}
       {online && permissions.includes("organisations.display.manage") && <DisplayCard />}
       {online && permissions.includes("access_control.role.view") && <RolesCard />}
       {online && permissions.includes("approvals.request.view") && <ApprovalRulesCard />}
@@ -303,6 +306,49 @@ function ReceiptDetails() {
           <div>
             <Button type="submit" disabled={busy || !form.trading_name.trim()}>{busy ? "Saving…" : "Save"}</Button>
           </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Doc 30: how early a batch counts as expiring soon. */
+function ExpiryCard() {
+  const { till, reloadTill } = useSync();
+  const [days, setDays] = useState(String(till.context.expiring_soon_days ?? 90));
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setDone("");
+    try {
+      await organisationApi.updateOrganisation({ expiring_soon_days: Number(days) });
+      reloadTill();
+      setDone("Saved.");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Expiry dates</CardTitle>
+        <CardDescription>A batch this close to its expiry date is shown as expiring soon.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={save} className="grid max-w-lg gap-3">
+          <FormField id="settings-expiring-days" label="Days before expiry" type="number" min={1} max={730}
+            required value={days} onChange={(e) => setDays(e.target.value)} />
+          <FormError>{error}</FormError>
+          {done && <p className="text-sm text-muted-foreground" role="status">{done}</p>}
+          <Button type="submit" className="justify-self-start" disabled={busy}>Save</Button>
         </form>
       </CardContent>
     </Card>

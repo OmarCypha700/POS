@@ -275,3 +275,66 @@ describe("voids and returns on the till (step 4.4)", () => {
     expect(entry.event.schema).toBe(1);
   });
 });
+
+describe("returns to batches (doc 30)", () => {
+  const PARA = { ...MILO, track_batches: true };
+  const context = { ...CONTEXT, batches_on: true, timezone: "Africa/Accra" };
+  const batch = (n, expiry_date, on_hand) => ({
+    id: `level-${n}`,
+    batch_id: `01930000-0000-7000-8000-00000000b00${n}`,
+    number: `B${n}`,
+    expiry_date,
+    variant_id: PARA.variant_id,
+    branch_id: CONTEXT.branch_id,
+    on_hand,
+    server_version: n,
+  });
+
+  /** Sells 3 from the earlier batch and 2 from the later. */
+  async function sellTwoBatches() {
+    const repo = freshRepo();
+    await seedStock(repo, PARA);
+    await repo.bulkPut("batch_levels", [batch(1, "2027-01-15", "3.000"), batch(2, "2027-09-30", "7.000")]);
+    const sale = await recordSale({
+      repo, context, cart: [{ item: PARA, quantity: "5" }], tendered: "1000",
+      now: () => Date.parse("2026-12-20T10:00:00Z"),
+    });
+    return { repo, sale };
+  }
+
+  async function giveBack(repo, sale, quantity, amount, on) {
+    await recordReversal({
+      repo, context, kind: "return", sale: await returnable(repo, sale),
+      items: [{ line_id: sale.lines[0].id, quantity, restock: true }],
+      refunds: [{ method: "cash", amount }], reason: "Wrong item",
+      now: () => Date.parse(on),
+    });
+  }
+
+  async function sellAndReturn(returnedOn) {
+    const { repo, sale } = await sellTwoBatches();
+    await giveBack(repo, sale, "3", "105.00", returnedOn);
+    const held = await repo.query("batch_levels");
+    const [stock] = await repo.query("stock_levels");
+    return { batches: held.map((b) => b.on_hand), stock: stock.on_hand };
+  }
+
+  it("refills the later-expiring batch first", async () => {
+    expect(await sellAndReturn("2026-12-21T10:00:00Z")).toEqual({
+      batches: ["1.000", "7.000"], stock: "8.000",
+    });
+  });
+
+  it("does not fill the same batch twice over two returns", async () => {
+    const { repo, sale } = await sellTwoBatches();
+    await giveBack(repo, sale, "2", "70.00", "2026-12-21T10:00:00Z");
+    await giveBack(repo, sale, "3", "105.00", "2026-12-21T11:00:00Z");
+    expect((await repo.query("batch_levels")).map((b) => b.on_hand)).toEqual(["3.000", "7.000"]);
+  });
+
+  it("leaves expired goods out of stock", async () => {
+    expect(await sellAndReturn("2027-02-01T10:00:00Z")).toEqual({
+      batches: ["0.000", "7.000"], stock: "7.000",
+    });
+  });
+});
